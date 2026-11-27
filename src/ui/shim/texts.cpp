@@ -3,9 +3,9 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
-// The order of the cases is the order of the enum "Text" in rust/crates/araeplay-desktop-logic/src/backend.rs.
+// The order of the cases is the order of the enum "Text" in rust/crates/flutterplay-desktop-logic/src/backend.rs.
 QString text(std::uint8_t id, const QString &detail, std::int32_t number)
 {
     switch (id) {
@@ -126,12 +126,12 @@ QString trayPreviousText()
 
 QString trayShowWindowText()
 {
-    return i18nc("@action:inmenu", "Show araeplay");
+    return i18nc("@action:inmenu", "Show flutterplay");
 }
 
 QString trayHideWindowText()
 {
-    return i18nc("@action:inmenu", "Hide araeplay");
+    return i18nc("@action:inmenu", "Hide flutterplay");
 }
 
 QString trayMiniPlayerText()
@@ -191,7 +191,7 @@ QString globalShortcutLabel(const QString &id)
         return i18nc("@action", "Speed Down");
     }
     if (id == QLatin1String("showWindow")) {
-        return i18nc("@action", "Show araeplay");
+        return i18nc("@action", "Show flutterplay");
     }
     if (id == QLatin1String("showMiniPlayer")) {
         return i18nc("@action", "Show Mini Player");
@@ -201,4 +201,4 @@ QString globalShortcutLabel(const QString &id)
     }
     return {};
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

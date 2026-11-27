@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_search.cpp to the Rust object Search (crate araeplay_desktop, module search). The core runs as in
+// The port of src/ui/glue/autotests/tst_search.cpp to the Rust object Search (crate flutterplay_desktop, module search). The core runs as in
 // the application: the Rust Backend connects to the fake server. The case names are the same as in the C++ test. Each case has its own
 // folders. The contract case compares the metaobject of the Rust object with Search.json.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/search.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/search.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "ui/shim/sortspec.h"
 #include "testing/fakenavidrome.h"
@@ -25,8 +25,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -66,7 +66,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -209,7 +209,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (Search.json: the properties, the methods, and the enum State of the shim).
     void theContractOfSearchStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Search.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Search.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "Search.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

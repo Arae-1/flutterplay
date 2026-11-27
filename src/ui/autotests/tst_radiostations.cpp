@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_radiostations.cpp to the Rust list model RadioStations (crate araeplay_desktop, module radio).
+// The port of src/ui/glue/autotests/tst_radiostations.cpp to the Rust list model RadioStations (crate flutterplay_desktop, module radio).
 // The core runs on the fake server, as in the application. The case names are the names of tst_radiostations.cpp.
 //
 // DIFFERENCES FROM tst_radiostations.cpp (see the report of the slice):
@@ -10,15 +10,15 @@
 //  - The scripted audio player does not open the stream. The case checks the address that the player was given (scripted_current_url)
 //    and sets the position with scripted_set_position.
 //  - isValidStreamUrl is an instance method of the Rust object (cxx-qt has no static invokable). The case calls it on the object.
-#include "araeplay_desktop/src/annotations.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/bookmarks.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/radio.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/annotations.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/bookmarks.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/radio.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -37,8 +37,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -110,7 +110,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -347,7 +347,7 @@ private Q_SLOTS:
     /// The Rust list model has the contract of the C++ class (RadioStations.json: the properties, the methods, the signals, and the roles).
     void theContractOfRadioStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/RadioStations.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/RadioStations.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "RadioStations.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

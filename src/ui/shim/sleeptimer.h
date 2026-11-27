@@ -2,11 +2,11 @@
 #pragma once
 
 // The texts of the Rust object SleepTimer (the msgids of sleeptimer.cpp, the same contexts). The rules are in
-// araeplay_desktop_logic::sleep_timer. The numbers come from the core.
+// flutterplay_desktop_logic::sleep_timer. The numbers come from the core.
 
 #include <QString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The badge of hours and minutes that are left, for example "1h05".
 QString sleepBadgeHoursText(int hours, int minutes);
@@ -22,4 +22,4 @@ QString sleepEndOfSongStatus();
 QString sleepEndOfAlbumStatus();
 /// The status line of a timer that waits for the end of the queue.
 QString sleepEndOfQueueStatus();
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

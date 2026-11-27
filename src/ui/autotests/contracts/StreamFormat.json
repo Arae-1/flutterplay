@@ -16,7 +16,7 @@
         },
         {
             "returns": "QString",
-            "signature": "playing(Araeplay::StreamInfo)"
+            "signature": "playing(Flutterplay::StreamInfo)"
         },
         {
             "returns": "QString",
@@ -24,7 +24,7 @@
         },
         {
             "returns": "QString",
-            "signature": "source(Araeplay::Song)"
+            "signature": "source(Flutterplay::Song)"
         }
     ],
     "properties": [

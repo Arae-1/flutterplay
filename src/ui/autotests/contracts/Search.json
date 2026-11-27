@@ -62,7 +62,7 @@
         {
             "name": "songSort",
             "notify": "songSortChanged()",
-            "type": "Araeplay::SortSpec",
+            "type": "Flutterplay::SortSpec",
             "writable": true
         }
     ],

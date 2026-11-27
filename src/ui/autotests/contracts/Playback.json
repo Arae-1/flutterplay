@@ -71,49 +71,49 @@
         {
             "name": "controller",
             "notify": "",
-            "type": "Araeplay::PlaybackController*",
+            "type": "Flutterplay::PlaybackController*",
             "writable": false
         },
         {
             "name": "queue",
             "notify": "",
-            "type": "Araeplay::PlayQueueModel*",
+            "type": "Flutterplay::PlayQueueModel*",
             "writable": false
         },
         {
             "name": "schedule",
             "notify": "",
-            "type": "Araeplay::QueueSchedule*",
+            "type": "Flutterplay::QueueSchedule*",
             "writable": false
         },
         {
             "name": "sharing",
             "notify": "",
-            "type": "Araeplay::QueueSharing*",
+            "type": "Flutterplay::QueueSharing*",
             "writable": false
         },
         {
             "name": "equalizer",
             "notify": "",
-            "type": "Araeplay::Equalizer*",
+            "type": "Flutterplay::Equalizer*",
             "writable": false
         },
         {
             "name": "replayGain",
             "notify": "",
-            "type": "Araeplay::ReplayGain*",
+            "type": "Flutterplay::ReplayGain*",
             "writable": false
         },
         {
             "name": "currentLinks",
             "notify": "",
-            "type": "Araeplay::SongLinks*",
+            "type": "Flutterplay::SongLinks*",
             "writable": false
         },
         {
             "name": "group",
             "notify": "",
-            "type": "Araeplay::GroupPlayback*",
+            "type": "Flutterplay::GroupPlayback*",
             "writable": false
         },
         {

@@ -14,7 +14,7 @@
 #include <algorithm>
 #include <memory>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 namespace
 {
@@ -65,8 +65,8 @@ bool MockHttpServer::start()
         if (m_useTls) {
             auto *server = new QSslServer(this);
             QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
-            configuration.setLocalCertificate(QSslCertificate(readResource(QStringLiteral(":/araeplay/testing/testcert.pem")), QSsl::Pem));
-            configuration.setPrivateKey(QSslKey(readResource(QStringLiteral(":/araeplay/testing/testkey.pem")), QSsl::Rsa, QSsl::Pem));
+            configuration.setLocalCertificate(QSslCertificate(readResource(QStringLiteral(":/flutterplay/testing/testcert.pem")), QSsl::Pem));
+            configuration.setPrivateKey(QSslKey(readResource(QStringLiteral(":/flutterplay/testing/testkey.pem")), QSsl::Rsa, QSsl::Pem));
             server->setSslConfiguration(configuration);
             m_server = server;
         } else {
@@ -291,4 +291,4 @@ void MockHttpServer::sendUnsized(QTcpSocket *socket, const MockResponse &respons
     }
     step();
 }
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

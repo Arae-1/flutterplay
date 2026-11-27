@@ -5,7 +5,7 @@
 #include <QObject>
 #include <QtGlobal>
 
-namespace Araeplay
+namespace Flutterplay
 {
 Q_NAMESPACE
 
@@ -17,6 +17,6 @@ enum class GroupMode : quint8 {
     HostControl = 2,
 };
 Q_ENUM_NS(GroupMode)
-} // namespace Araeplay
+} // namespace Flutterplay
 
-Q_DECLARE_METATYPE(Araeplay::GroupMode)
+Q_DECLARE_METATYPE(Flutterplay::GroupMode)

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/groupmeta.h"
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 std::unique_ptr<Notice> makeNotice(const QString &memberName, int action)
 {
@@ -44,4 +44,4 @@ std::unique_ptr<GuestError> makeGuestError(int value)
 {
     return std::make_unique<GuestError>(static_cast<GuestError>(value));
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

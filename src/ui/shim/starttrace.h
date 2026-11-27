@@ -7,9 +7,9 @@
 /// Trace of the start of a song. The category is off by default. Each line has the milliseconds since the request and the id of the song.
 Q_DECLARE_LOGGING_CATEGORY(startLog)
 
-namespace Araeplay
+namespace Flutterplay
 {
-/// The steps of the start of a song. A request begins with begin(). Each step writes one line when the category "araeplay.start" has the
+/// The steps of the start of a song. A request begins with begin(). Each step writes one line when the category "flutterplay.start" has the
 /// level debug. A step writes at most one line for each request.
 ///
 /// All functions must run in the thread of the user interface. The functions do nothing when the category is off.
@@ -54,4 +54,4 @@ public:
     /// Write the line of a step. "detail" is added to the line. Return true when the line was written.
     static bool step(Step step, const QString &detail = QString());
 };
-} // namespace Araeplay
+} // namespace Flutterplay

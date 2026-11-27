@@ -33,7 +33,7 @@ int main(int argc, char *argv[])
                       QStringLiteral("bytes"), QStringLiteral("0")});
     parser.process(app);
 
-    Araeplay::Testing::FakeNavidrome server(parser.value(QStringLiteral("artists")).toInt(),
+    Flutterplay::Testing::FakeNavidrome server(parser.value(QStringLiteral("artists")).toInt(),
                                             parser.value(QStringLiteral("albums")).toInt(),
                                             parser.value(QStringLiteral("songs")).toInt());
     server.controlEnabled = true;
@@ -43,13 +43,13 @@ int main(int argc, char *argv[])
     QTemporaryDir directory;
     const int streamSeconds = parser.value(QStringLiteral("stream-seconds")).toInt();
     if (streamSeconds > 0 && parser.isSet(QStringLiteral("stream-unsized"))) {
-        server.streamData = Araeplay::Testing::silentMp3(streamSeconds);
+        server.streamData = Flutterplay::Testing::silentMp3(streamSeconds);
         server.streamUnsized = true;
         server.streamBytesPerSecond = parser.value(QStringLiteral("stream-rate")).toInt();
     } else if (streamSeconds > 0) {
         const QString path = directory.filePath(QStringLiteral("clicks.wav"));
         QFile file(path);
-        if (!Araeplay::writeClickTrack(path, streamSeconds) || !file.open(QIODevice::ReadOnly)) {
+        if (!Flutterplay::writeClickTrack(path, streamSeconds) || !file.open(QIODevice::ReadOnly)) {
             QTextStream(stderr) << "Cannot write the click track.\n";
             return 1;
         }

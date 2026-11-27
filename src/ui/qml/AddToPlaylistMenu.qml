@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls as QQC2
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// A submenu that adds a song or a list of songs to a playlist.
 QQC2.Menu {

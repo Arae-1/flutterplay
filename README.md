@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# araeplay
+# flutterplay
 
 A desktop music player for [Navidrome](https://www.navidrome.org/). It uses Qt 6, KDE Frameworks 6, and Kirigami.
 It runs on Linux and is developed for KDE Plasma.

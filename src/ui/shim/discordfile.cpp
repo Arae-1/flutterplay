@@ -5,7 +5,7 @@
 
 #include <KConfigGroup>
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace
 {
@@ -89,4 +89,4 @@ void discordSync(const DiscordFile &file)
     file.sync();
 }
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

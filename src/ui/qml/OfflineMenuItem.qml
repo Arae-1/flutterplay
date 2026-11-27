@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The checkable menu item that stores an album, a playlist, or a song in the offline cache.
 /// The check mark shows the pin of the item itself. It does not show that the item is ready because another pin holds it.

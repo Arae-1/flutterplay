@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// A small card that shows how the activity looks for the song of the user.
 Rectangle {

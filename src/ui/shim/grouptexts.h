@@ -6,7 +6,7 @@
 
 #include <QString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The text for a value of GroupGuestTransport::Error. Empty for Error::None and for an unknown value.
 QString groupErrorText(int reason);
@@ -32,4 +32,4 @@ QString groupNotificationTitle();
 QString groupReconnectedText();
 QString groupSuggestedToGroupText();
 QString groupUnavailableText();
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

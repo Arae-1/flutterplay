@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The window with the settings of the application. It is not modal. The main window makes one instance and shows it again when
 /// the user asks for the settings. The window closes into hiding, so the pages keep their state.
@@ -38,7 +38,7 @@ Kirigami.ApplicationWindow {
             return;
         }
         currentCategory = id;
-        const component = Qt.createComponent("local.arae.araeplay.app", pages[id]);
+        const component = Qt.createComponent("local.arae.flutterplay.app", pages[id]);
         pageStack.clear();
         pageStack.push(component.createObject(null));
     }

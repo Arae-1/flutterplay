@@ -3,9 +3,9 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
-// The order of the cases is the order of the enum OfflineText in rust/crates/araeplay-desktop-logic/src/offline_text.rs.
+// The order of the cases is the order of the enum OfflineText in rust/crates/flutterplay-desktop-logic/src/offline_text.rs.
 QString offlineText(std::uint8_t id, std::int32_t number)
 {
     switch (id) {
@@ -73,4 +73,4 @@ QString offlineText(std::uint8_t id, std::int32_t number)
         return {};
     }
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

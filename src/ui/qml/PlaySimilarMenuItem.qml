@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The menu item "Play similar": replace the queue with songs that are like a song or an artist (see Playback::playSimilar()).
 /// The server finds the songs, so the item is off in offline mode.

@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_trayicon.cpp to the Rust object TrayIcon (crate araeplay_desktop, module tray) and CloseToTray.
+// The port of src/ui/glue/autotests/tst_trayicon.cpp to the Rust object TrayIcon (crate flutterplay_desktop, module tray) and CloseToTray.
 // The tests use the fake server, the scripted player, a fake Tray backend, and a private session bus for the D-Bus availability check.
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
-#include "araeplay_desktop/src/tray.cxxqt.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/tray.cxxqt.h"
 #include "ui/shim/recordsdata.h"
 #include "ui/shim/traywindow.h"
 #include "testing/fakenavidrome.h"
@@ -37,8 +37,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 using namespace Qt::StringLiterals;
 
 namespace
@@ -170,7 +170,7 @@ private Q_SLOTS:
         QVERIFY(image.save(icons.filePath(u"trayicontest.png"_s)));
         QIcon::setFallbackSearchPaths({icons.path()});
 
-        const QByteArray bytes = Araeplay::Shim::trayIconArgb(u"trayicontest"_s, 4);
+        const QByteArray bytes = Flutterplay::Shim::trayIconArgb(u"trayicontest"_s, 4);
         QCOMPARE(bytes.size(), 4 * 4 * 4);
         // Qt draws with premultiplied alpha, so a color can differ by one step after the conversion.
         const auto near = [&bytes](int index, int expected) {
@@ -182,13 +182,13 @@ private Q_SLOTS:
             QVERIFY(near(pixel * 4 + 2, 20));
             QVERIFY(near(pixel * 4 + 3, 30));
         }
-        QVERIFY(Araeplay::Shim::trayIconArgb(u"no-such-icon-name"_s, 4).isEmpty());
+        QVERIFY(Flutterplay::Shim::trayIconArgb(u"no-such-icon-name"_s, 4).isEmpty());
     }
 
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C");
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
         QVERIFY(m_config.isValid());
@@ -212,7 +212,7 @@ private Q_SLOTS:
     void toolTipWithoutASongShowsTheName()
     {
         Fixture f;
-        QCOMPARE(f.tray->fakeTooltipTitle(), QStringLiteral("araeplay"));
+        QCOMPARE(f.tray->fakeTooltipTitle(), QStringLiteral("flutterplay"));
         QVERIFY(f.tray->fakeTooltipSubtitle().isEmpty());
     }
 
@@ -252,7 +252,7 @@ private Q_SLOTS:
         f.playback->playSongList(songVariants({song(0)}));
         QTRY_COMPARE_WITH_TIMEOUT(f.tray->fakeTooltipTitle(), QStringLiteral("Song 0000-0-00"), waitMs);
         queueOf(f).clear();
-        QTRY_COMPARE_WITH_TIMEOUT(f.tray->fakeTooltipTitle(), QStringLiteral("araeplay"), waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(f.tray->fakeTooltipTitle(), QStringLiteral("flutterplay"), waitMs);
         QVERIFY(f.tray->fakeTooltipSubtitle().isEmpty());
     }
 
@@ -393,13 +393,13 @@ private Q_SLOTS:
 
         f.tray->setWindow(&f.window);
         QVERIFY(f.tray->fakeMenuEnabled(QStringLiteral("toggleWindow")));
-        QCOMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show araeplay"));
+        QCOMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show flutterplay"));
         f.tray->fakeActivate();
         QVERIFY(f.window.isVisible());
-        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Hide araeplay"));
+        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Hide flutterplay"));
         f.tray->fakeActivate();
         QVERIFY(!f.window.isVisible());
-        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show araeplay"));
+        QTRY_COMPARE(f.tray->fakeMenuLabel(QStringLiteral("toggleWindow")), QStringLiteral("Show flutterplay"));
 
         f.tray->fakeTriggerMenu(QStringLiteral("toggleWindow"));
         QVERIFY(f.window.isVisible());
@@ -670,7 +670,7 @@ private Q_SLOTS:
 
     void theContractOfTrayIconStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/TrayIcon.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/TrayIcon.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "TrayIcon.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

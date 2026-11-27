@@ -8,7 +8,7 @@
 #include <QMetaProperty>
 #include <QTime>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 namespace
 {
@@ -80,4 +80,4 @@ QVariant dailyPlayCount(const QVariantMap &fields)
 {
     return makeGadget<DailyPlayCount>(fields);
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

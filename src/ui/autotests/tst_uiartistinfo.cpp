@@ -16,7 +16,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;
@@ -96,7 +96,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void theOptionIsOffAtFirstSoThePageShowsNothingAndAsksNothing()
@@ -143,8 +143,8 @@ private Q_SLOTS:
         QTRY_VERIFY(shows(toggle));
         QCOMPARE(toggle->property("text").toString(), QStringLiteral("Show more"));
         const qreal collapsed = biography->height();
-        // With ARAEPLAY_SHOT_DIR set, the test saves an image of the page.
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        // With FLUTTERPLAY_SHOT_DIR set, the test saves an image of the page.
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QTest::qWait(500);
             QVERIFY(fixture.window->grabWindow().save(QDir(directory).filePath(QStringLiteral("ArtistInfo.png"))));

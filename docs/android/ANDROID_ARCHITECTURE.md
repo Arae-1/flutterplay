@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# araeplay for Android: architecture and technical decisions
+# flutterplay for Android: architecture and technical decisions
 
 This document gives the technical decisions for the Android app.
 The product and UX design is in [ANDROID_DESIGN.md](ANDROID_DESIGN.md).
@@ -14,12 +14,12 @@ Date of all version checks in this document: 2026-11-25.
 |---|---|
 | UI | Jetpack Compose with Material 3 Expressive (Compose Material3 1.5.0) |
 | Core | The Rust core of the repository, used through UniFFI (Kotlin bindings, library mode) |
-| Audio | Media3 ExoPlayer, behind the `AudioPlayer` trait of `araeplay-platform` |
+| Audio | Media3 ExoPlayer, behind the `AudioPlayer` trait of `flutterplay-platform` |
 | Background playback | A `MediaSessionService` with the foreground service type `mediaPlayback` |
 | Secrets | Android Keystore, behind the `SecretStore` trait |
 | Plain HTTP | Allowed for any host in the network security config. The app enforces the per-URL confirmation itself |
 | ABIs | `arm64-v8a` (release and debug), `x86_64` (emulator) |
-| Application ID | `local.arae.araeplay` |
+| Application ID | `local.arae.flutterplay` |
 | SDK | `minSdk` 36, `compileSdk` 37, `targetSdk` 37 |
 | Rust to Android build | `cargo-ndk`, called from a Gradle task |
 | Build place | Only the remote builder. Never on the laptop |
@@ -114,30 +114,30 @@ android/                      Gradle project (outside the Cargo workspace, see R
   settings.gradle.kts
   build.gradle.kts            top level (KGP classpath, plugin versions)
   gradle/libs.versions.toml   version catalog
-  app/                        the application module (package local.arae.araeplay)
-rust/crates/araeplay-android  the UniFFI crate (cdylib). RUST_PLAN.md names it.
+  app/                        the application module (package local.arae.flutterplay)
+rust/crates/flutterplay-android  the UniFFI crate (cdylib). RUST_PLAN.md names it.
 rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed by UniFFI 0.32, see section 5.3)
 ```
 
-- The Rust workspace stays where it is. The crate `araeplay-android` is a member of the workspace.
-  It depends on `araeplay_core` and on the platform crate `araeplay_platform` (traits).
+- The Rust workspace stays where it is. The crate `flutterplay-android` is a member of the workspace.
+  It depends on `flutterplay_core` and on the platform crate `flutterplay_platform` (traits).
   No other core crate depends on UniFFI (RUST_PLAN.md section 4.1, rule 1).
 - The file `rust/rust-toolchain.toml` pins Rust 1.100.0. Add the targets `aarch64-linux-android` and `x86_64-linux-android`.
-- `araeplay_theme` has the cargo feature `cxx` (on by default). It holds the cxx bridge for the desktop app.
+- `flutterplay_theme` has the cargo feature `cxx` (on by default). It holds the cxx bridge for the desktop app.
   The types (`Hct`, `ColorSet`, `Scheme`, `Palette`, `QtPalette`) are plain Rust types in `types.rs`. The bridge (`bridge.rs`) holds copies
   of them and converts with `From`. The bridge functions only convert and call the plain functions. `build.rs` runs `CxxQtBuilder` only with the feature.
-  `cxx`, `cxx-qt-build`, and `araeplay_cxx_unify` are optional dependencies of the feature.
-  `araeplay_android` depends on the crate with `default-features = false`, so the Android build has no Qt and no cxx.
+  `cxx`, `cxx-qt-build`, and `flutterplay_cxx_unify` are optional dependencies of the feature.
+  `flutterplay_android` depends on the crate with `default-features = false`, so the Android build has no Qt and no cxx.
   `tools/mobile/check-core-boundary.sh` checks the dependency tree of this case.
-- The module `material.rs` of `araeplay_theme` gives the Material 3 colour roles: `material_from_source(seed)` and
+- The module `material.rs` of `flutterplay_theme` gives the Material 3 colour roles: `material_from_source(seed)` and
   `material_from_image(rgba, width, height)`. Both return a `MaterialPalette` (the light and the dark `MaterialScheme`).
   The functions use `hct.rs` and `with_contrast`. They move the tone of `primary` and `error` until they reach 4.5:1 on every surface and on their `on` colour
   (this fixes `primary` at run time, ANDROID_DESIGN.md, section 6). For the containers, `secondary`, and `tertiary`, the `on` colour moves.
   Every text pair reaches 4.5:1.
   A grey seed or an image with no clear colour gives a neutral scheme.
-  `araeplay_android` exports them through UniFFI (`material_palette_from_seed`, `material_palette_from_image`; the types are remote records).
-  Kotlin has the package `local.arae.araeplay.core`. The Rust tests of the contrast rule run for many seeds (`tests/material.rs`).
-- The crate `araeplay_android` (milestone A3) has these modules: `handle.rs` (`CoreHandle`, the `UpdateListener` trait, `AppPaths`),
+  `flutterplay_android` exports them through UniFFI (`material_palette_from_seed`, `material_palette_from_image`; the types are remote records).
+  Kotlin has the package `local.arae.flutterplay.core`. The Rust tests of the contrast rule run for many seeds (`tests/material.rs`).
+- The crate `flutterplay_android` (milestone A3) has these modules: `handle.rs` (`CoreHandle`, the `UpdateListener` trait, `AppPaths`),
   `session.rs` (the view of the session, the sign-in problem kinds), `secrets.rs` (the foreign `ForeignSecretStore` trait and the adapter to
   the `SecretStore` trait), `player.rs` (`SilentPlayer`, the player of the core until A5), `library.rs` (A4: the rows, the pages, the filters, and the sort tables), `theme.rs`, and `tls.rs`
   (only for Android: the start of the TLS verifier, section 7.4).
@@ -160,7 +160,7 @@ Follow RUST_PLAN.md section 4.2. Short form:
   `sign_in_again`, `forget_server`), and the enum `CoreUpdate` with only the updates that the screens use. The first case is
   `Session` (a `SessionView`: phase, server, user, plain HTTP flag, and a `Problem` with a flat `ProblemKind`).
   Each milestone adds the cases that its screens need. This differs from the sketch in RUST_PLAN.md section 4.2.
-  The thread `araeplay-updates` reads the `UpdateStream` and calls `UpdateListener.on_update`. It sends a session view only when the view changes.
+  The thread `flutterplay-updates` reads the `UpdateStream` and calls `UpdateListener.on_update`. It sends a session view only when the view changes.
 - Decided at A4: the library queries are `suspend fun` methods of `CoreHandle`. They read the library cache of the core (SQLite), not the server.
   The rows are slim records (`AlbumRow`, `ArtistRow`, `SongRow`, `GenreRow`, `PlaylistRow`) with the id of the cover and the letter of the section
   (`section`, from the sort key of the core, so Kotlin has no sort rules). A list is a range: `albums(filter, offset, limit)` gives an `AlbumPage`
@@ -178,7 +178,7 @@ Follow RUST_PLAN.md section 4.2. Short form:
   `PlaylistRename`, `PlaylistDelete`, `PlaylistRemoveAt`, `PlaylistMove`, `PlaylistSetPublic`). A write goes to the server first. The core then changes its cache and sends `LibraryChanged`,
   so a list reads its rows again. `PlaylistMove` is the exception: the core changes its cache first and sends the whole order to the server after that, so the UI moves the row in its loaded pages
   at once (`PagedList.move`). A playlist write that fails sends `PlaylistFailed` and changes nothing on the server (a failed move leaves the new order in the cache, as on the desktop).
-  `PlaylistRow` has `is_public` and `owned`. The core decides `owned` (`Playlist::is_owned_by` of `araeplay_types`: the owner is empty or the user name of the session),
+  `PlaylistRow` has `is_public` and `owned`. The core decides `owned` (`Playlist::is_owned_by` of `flutterplay_types`: the owner is empty or the user name of the session),
   so Kotlin has no rule for it, and the desktop uses the same function. `ListFilter.own_playlists_only` selects the playlists of the user (the picker uses it). The handle gives the user name of
   the session to the conversion (`ListFilter::into_query`).
 - Decided at the playlist milestone (messages): `CoreHandle::start` no longer drops the failure updates. The module `notices.rs` turns an `Update` into a `NoticeView` (`PlaylistFailed`, `FavouriteFailed`,
@@ -204,11 +204,11 @@ Follow RUST_PLAN.md section 4.2. Short form:
   so it stays out of `updates`. `NoticeView` has `PinFailed { kind, id, reason }` and the three `Redownload*` cases. `SessionView.pending_writes` is the count of the writes that wait for the server.
   The module `offline.rs` holds the slim views. The core does not export `ConfirmFolder` and the move of the folder: the app sets the folder at each start. A sign out (`ForgetServer`) deletes the downloaded files of the profile.
   An async call of the core that needs tokio shall enter the runtime of the core (`Core::on_runtime`). The tests of the crate that read the handle poll the calls with `test_support::block_on` (no tokio on the thread), as Kotlin does.
-- Decided at offline O4 (see OFFLINE_DESIGN.md, sections 9.2 and 9.3): `CoreHandle` has `set_download_network_allowed` and `set_download_limit`. `AraeplayApplication.startOffline` sends the default folder (chosen), the network rule
+- Decided at offline O4 (see OFFLINE_DESIGN.md, sections 9.2 and 9.3): `CoreHandle` has `set_download_network_allowed` and `set_download_limit`. `FlutterplayApplication.startOffline` sends the default folder (chosen), the network rule
   (`downloadNetworkAllowed(wifiOnly, metered)` from the setting and `NetworkMeter`), and the limit at each start and at each change. `CoreSession.pins` is the list of the pins. It reads again when the revision or the counts of the files change.
   The package `offline` has `OfflineJobService` (a user-initiated data transfer job: the notification with the progress of the run, "Pause", and "Resume"), `OfflineJobScheduler` (schedules the job while files wait and an activity is visible),
   `DownloadsNotification` (channel "downloads", low importance), and `DownloadsActionReceiver`. The rules of the job and of the pin states are pure functions in `data/OfflineRules.kt` (JVM tests). `PinToggle` is the toggle of the album and the playlist screens.
-- Decided at offline O6 (see OFFLINE_DESIGN.md, sections 4.3 to 4.7 and 11): the package `ui/downloads` has the screen "Downloads" and the dialog "Download all again". `AraeplayApplication` sends the download quality (`downloadQualityKey`) and the saved manual offline mode at each start, ends the automatic offline mode when `NetworkMeter.returned` fires, and owns `setWorkOffline`, `downloadNow`, and `downloadsRequested` (the notification opens the screen). `CoreSession.visible(filter)` adds `playable_only` in offline mode, and `reloadOnLibraryChange` reads the lists again when the mode changes. `OfflineBar` sits above the navigation in `AraeplayApp` and consumes the status bar inset while it shows.
+- Decided at offline O6 (see OFFLINE_DESIGN.md, sections 4.3 to 4.7 and 11): the package `ui/downloads` has the screen "Downloads" and the dialog "Download all again". `FlutterplayApplication` sends the download quality (`downloadQualityKey`) and the saved manual offline mode at each start, ends the automatic offline mode when `NetworkMeter.returned` fires, and owns `setWorkOffline`, `downloadNow`, and `downloadsRequested` (the notification opens the screen). `CoreSession.visible(filter)` adds `playable_only` in offline mode, and `reloadOnLibraryChange` reads the lists again when the mode changes. `OfflineBar` sits above the navigation in `FlutterplayApp` and consumes the status bar inset while it shows.
 - Decided at the play modes milestone (ANDROID_DESIGN.md, section 7.10.1): `CoreHandle` has `set_shuffle_style`, `set_repeat_count`, `set_stop_after_current`, `set_auto_continue`, `set_pitch_correction`,
   and `play_similar(song_id)`. `play_similar` is async: it reads the song from the cache with `Core::song_details`, so the command has the seed song that the core needs (`Command::PlaySimilar { id, seed }`).
   `PlayerView` has `shuffle_style` (`ShuffleStyleView`), `repeat_count`, `stop_after_current`, `auto_continue`, and `pitch_correction`. The core keeps the values. The screens show them from the `PlayerView`.
@@ -256,9 +256,9 @@ Reasons:
 
 Build steps (the Gradle task `buildRust` runs them from the `rust/` directory):
 
-1. `cargo ndk -t arm64-v8a -t x86_64 -o ../android/app/src/main/jniLibs build --release -p araeplay_android`.
+1. `cargo ndk -t arm64-v8a -t x86_64 -o ../android/app/src/main/jniLibs build --release -p flutterplay_android`.
    Set `ANDROID_NDK_HOME` to the NDK r30 path. Set `CARGO_NDK_PLATFORM=36` (the minimum SDK).
-2. `cargo run -p uniffi-bindgen generate --library <path to the arm64 libaraeplay_android.so> --language kotlin --out-dir <generated dir>`.
+2. `cargo run -p uniffi-bindgen generate --library <path to the arm64 libflutterplay_android.so> --language kotlin --out-dir <generated dir>`.
    The library mode reads the metadata from the library. The UniFFI manual says the metadata does not depend on the architecture,
    but conditional code in the crate can change it. Use the arm64 library, because it is the release target.
 3. Add the generated directory as a Kotlin source directory (AGP 9: `android.sourceSets["main"].kotlin.directories`).
@@ -275,7 +275,7 @@ The rules were checked against the libraries, not guessed:
 
 - JNA 5.19.1 (AAR) has no consumer rules. The file keeps `com.sun.jna.**` and the classes that implement JNA types, and has `-dontwarn java.awt.**`
   (JNA refers to AWT; Android has none). The Kotlin configuration page of the UniFFI manual has no ProGuard section (the other pages were not checked). JNA finds structures, callbacks, and fields by name.
-- The UniFFI bindings (`local.arae.araeplay.core.**`) are kept with all members. They declare the JNA structures, the callback interfaces, and the library interface.
+- The UniFFI bindings (`local.arae.flutterplay.core.**`) are kept with all members. They declare the JNA structures, the callback interfaces, and the library interface.
 - `rustls-platform-verifier` 0.2.0 (AAR, the Kotlin part) has no consumer rules. The Rust library calls its classes through JNI, so R8 sees no use in Kotlin.
   The file keeps `org.rustls.platformverifier.**`. Check: `mapping.txt` maps these classes to themselves, and `usage.txt` does not list them.
 - `TlsVerifier.startVerifier` (JNI, called by the Rust library): the file keeps the native methods of `TlsVerifier`.
@@ -305,7 +305,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
 ### 6.2 Service and session
 
 - Decided at A5: the ExoPlayer does not live in the service. The core calls `AudioPlayer::load` from the first start of the app, and `Platform::player` is a factory that
-  `Core::start` runs in `Application.onCreate`, long before any service exists. So `ExoAudioPlayer` belongs to the `Application` (`AraeplayApplication.audio`) and creates its
+  `Core::start` runs in `Application.onCreate`, long before any service exists. So `ExoAudioPlayer` belongs to the `Application` (`FlutterplayApplication.audio`) and creates its
   ExoPlayer at the first load (on the main thread). The `PlaybackService` of milestone A6 builds its `MediaSession` around that player (`ExoAudioPlayer.player()`),
   and it does not create or release the player. A6 needs no change of `ExoAudioPlayer`. The session shall not call the player directly: a forwarding player (`CoreSessionPlayer`, see "Decided at A6" below) sends
   play, pause, next, previous, and seek to the core commands, because the core holds the queue and the state.
@@ -333,7 +333,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
   - The list of active apps (the Task Manager, Android 13 and newer). Source: developer.android.com/develop/background-work/services/fgs/handle-user-stopping.
   When the user presses "Stop", the system removes the whole app from memory, removes the back stack, stops the media playback, removes the notification, and
   keeps the app in the history. The system sends no callback. Tested at A6 on the emulator `araeplay-api37` (Android 17): the "Stop" button of the
-  dialog "Active apps" (the entry "N app is active" in the quick settings) and `adb shell cmd activity stop-app local.arae.araeplay` give the same result.
+  dialog "Active apps" (the entry "N app is active" in the quick settings) and `adb shell cmd activity stop-app local.arae.flutterplay` give the same result.
   The process ends, the service and the notification are gone, and the exit reason is `REASON_USER_REQUESTED` (sub reason `STOP_APP`). After the next start
   of the app nothing plays and no service runs: the core does not resume playback by itself.
   The app does nothing for this case. It cannot, because there is no callback.
@@ -358,9 +358,9 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
     so this matters. The object lives as long as the application, because its constructor adds a listener to ExoPlayer that only `release` removes, and `release` would
     release ExoPlayer. It reads `isPlaying` from ExoPlayer, so the default `onTaskRemoved` sees the real state.
   - The title, artist, and album of the notification come from the queue of the core (`currentEntryId` joined to its `QueueRow`), because the media items have only a token and an
-    address. The cover address of the metadata is `araeplay-cover:<cover id>`. It has no login token, because other controller apps can read the metadata. `CoverBitmapLoader` (the
+    address. The cover address of the metadata is `flutterplay-cover:<cover id>`. It has no login token, because other controller apps can read the metadata. `CoverBitmapLoader` (the
     bitmap loader of the session) asks the core for the real address and loads it through Coil, so the OkHttp client with the plain-HTTP rule and the cover caches apply.
-  - The Stop command: `SessionCommand("local.arae.araeplay.STOP")` and a `CommandButton` (`ICON_STOP`) in the media button preferences of the session. Trusted controllers (the media
+  - The Stop command: `SessionCommand("local.arae.flutterplay.STOP")` and a `CommandButton` (`ICON_STOP`) in the media button preferences of the session. Trusted controllers (the media
     notification, the system, this app) get the command in `onConnectAsync`, because the default commands have no custom command and the button would be disabled. The command calls
     `pause`, then `queue_clear` of the core (the core unloads the file, ExoPlayer clears its items, and the notification goes), then `pauseAllPlayersAndStopSelf()`.
     Not `stopSelf()`: the service stays in the foreground state for 10 minutes after a pause, and `stopSelf()` ends the service only when playback is not ongoing.
@@ -383,7 +383,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
   gives the routes and `MediaRoute2Info.getName()` gives the name. The page says that a router with no registered route callback is not registered in the system and all its
   calls do nothing, so `OutputDevice` registers a `RouteCallback` (feature `FEATURE_LIVE_AUDIO`, no active scan) and a `ControllerCallback`.
   `showSystemOutputSwitcher()` (API level 34) opens the system output switcher. It returns false when the app is in the background. The page names a variant with a session token
-  (version 36.1) that the system prefers. The variant with the token is used since A6 (`OutputDevice`): the service puts `MediaSession.getPlatformToken()` in `AraeplayApplication.playbackSessionToken`.
+  (version 36.1) that the system prefers. The variant with the token is used since A6 (`OutputDevice`): the service puts `MediaSession.getPlatformToken()` in `FlutterplayApplication.playbackSessionToken`.
   The reference page says "Added in version 36.1" for this variant, and `api-versions.xml` of `android-37.2` says `since="36.1"`. The minimum SDK is 36 (36.0), so the call is guarded with
   `Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1` (both exist since level 36). Without a token (no service) or on 36.0, the call without argument is used.
   An invalid token throws `IllegalArgumentException`: the code then uses the call without argument.
@@ -408,10 +408,10 @@ Checked against the documentation of Media3 1.11.1 (developer.android.com, 2026-
   the new song at `onMediaItemTransition`. The audio sink holds a short buffer, so the first part of the new song (as long as the buffer of the sink; the length is not measured) can play with the gain of the old song.
   This is a known limit. It is not corrected, because Media3 gives no hook at the sample where the next file starts.
 - The app keeps the options in DataStore (`ReplayGainSettings`: mode, preamp, songs without data, prevent clipping), and sends them with `set_replay_gain` at each start and at each change
-  (`AraeplayApplication.startAudioOptions`). The core does not keep them. The default is the mode "Off".
+  (`FlutterplayApplication.startAudioOptions`). The core does not keep them. The default is the mode "Off".
 - Test hooks: `ExoAudioPlayer.appliedGainDb` and `gainProcessedBytes`. `ReplayGainTest` reads them.
 
-Lyrics (milestone L). The core finds the lyrics (`Core::lyrics`, `araeplay_core::lyrics`). The order of the sources: the files of the downloads (the downloader asks the same lookup
+Lyrics (milestone L). The core finds the lyrics (`Core::lyrics`, `flutterplay_core::lyrics`). The order of the sources: the files of the downloads (the downloader asks the same lookup
 and stores the answer with each pinned song), then the server, then lrclib.net only when `set_lookup_on_lrclib(true)`. The server call is `getLyricsBySongId` when the server
 lists the extension `songLyrics`, else the older `getLyrics` with the artist and the title (checked on opensubsonic.github.io/docs/endpoints/getlyricsbysongid: the parameter
 `id`; the answer `lyricsList` with `structuredLyrics`, each with `lang`, `synced`, `offset`, and `line` entries with `start` in ms and `value`). The core applies `offset`, sorts the lines, and
@@ -425,10 +425,10 @@ keeps a bounded cache in memory (50 songs, "no lyrics" included). A failed looku
 
 ### 6.5 Play modes
 
-The core has the logic of the modes (`araeplay-queue` `PlaybackModes`, `araeplay-playback` `PlaybackController`, and `araeplay-core`). The app has no rule for them. It sets a mode and reads the state.
+The core has the logic of the modes (`flutterplay-queue` `PlaybackModes`, `flutterplay-playback` `PlaybackController`, and `flutterplay-core`). The app has no rule for them. It sets a mode and reads the state.
 
 - Which mode is kept where. The core keeps no setting. As for ReplayGain (section 6.4), the app keeps the values that the user wants after a restart and sends them at each start and at each change:
-  `AppSettings.playModes` (`PlayModeSettings`: `shuffleStyle`, `repeatCount`, `autoContinue`, `pitchCorrection`) in DataStore, and `AraeplayApplication.startAudioOptions` sends each field with its own `distinctUntilChanged`
+  `AppSettings.playModes` (`PlayModeSettings`: `shuffleStyle`, `repeatCount`, `autoContinue`, `pitchCorrection`) in DataStore, and `FlutterplayApplication.startAudioOptions` sends each field with its own `distinctUntilChanged`
   collector. The screens (the overflow sheet, the sheet of the Queue screen, and Settings, Playback) write the setting through `PlayModeControls`. They never call the core for these four values.
   So there is one path from a tap to the core, and the player state shows the result. `stop after song` is a one-shot flag of the core: the screens call `set_stop_after_current` and nothing is kept.
   The shuffle and the repeat mode are not kept (as before this milestone).
@@ -493,16 +493,16 @@ Decision:
      Tests: `core_tests/plain_http.rs`. The stream and cover URLs come from the address of the open session, so they are always confirmed.
    - OkHttp: `PlainHttpInterceptor` (a network interceptor, so each redirect is checked) asks `CoreHandle.allows_request`. This allows `https`, and an `http`
      address with the same scheme, host, and port as the open session. `createHttpClient` makes the client. Tests: `PlainHttpInterceptorTest`.
-   - Coil: not needed at A3 (no cover is shown). Milestone A4 gives Coil the client of `AraeplayApplication.httpClient`. Milestone A5 gives it to Media3.
-   - Redirects in the core (gap from A3, closed): the redirect rule of the reqwest transport (`araeplay_api`, shared with the desktop app) stops a redirect
+   - Coil: not needed at A3 (no cover is shown). Milestone A4 gives Coil the client of `FlutterplayApplication.httpClient`. Milestone A5 gives it to Media3.
+   - Redirects in the core (gap from A3, closed): the redirect rule of the reqwest transport (`flutterplay_api`, shared with the desktop app) stops a redirect
      from `https` to `http`. It also stops a redirect from an `http` address to another `http` origin (scheme, host, and port) unless the user confirmed that origin.
      A redirect inside the same origin and a redirect from `http` to `https` go on. The transport holds `ConfirmedOrigins`. The core fills it from the profile of
      the open session with the rule of `ServerProfile` (`set_profile`), and clears it when the session ends. A blocked redirect gives a `Network` error with the code
      `network_code::UNCONFIRMED_REDIRECT` and the text "Blocked redirect: the server redirects to an http address that you did not confirm".
-     The UI shows it like the other network errors. Tests: `araeplay-api/tests/redirects.rs`.
+     The UI shows it like the other network errors. Tests: `flutterplay-api/tests/redirects.rs`.
    - Redirects of downloads (gap F14 of [OFFLINE_DESIGN.md](OFFLINE_DESIGN.md), closed at O1): the downloader of the core (`ReqwestDownloader`, reqwest) uses the same
-     function (`araeplay_api::redirect_policy`) with a clone of the same `ConfirmedOrigins`. A blocked redirect gives a failed file with the code `Network`
-     (the downloader shows no other code for a failed transfer). Tests: `araeplay-offline/tests/redirects.rs` (http cases) and `araeplay-api/tests/redirects.rs` (https cases).
+     function (`flutterplay_api::redirect_policy`) with a clone of the same `ConfirmedOrigins`. A blocked redirect gives a failed file with the code `Network`
+     (the downloader shows no other code for a failed transfer). Tests: `flutterplay-offline/tests/redirects.rs` (http cases) and `flutterplay-api/tests/redirects.rs` (https cases).
 
 Android 17 changes for apps that target 37: Certificate Transparency is on by default (certificates from public CAs are logged,
 so Let's Encrypt and similar work). Certificates from user-added CAs are exempt by default. Encrypted Client Hello is on when the library supports it.
@@ -528,27 +528,27 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
 - The core uses reqwest with rustls. reqwest 0.13 creates `rustls_platform_verifier::Verifier` (the certificate checker of the system)
   when the client starts. On Android the verifier calls the JVM, so it needs the application context and a small Kotlin component.
   Source: the README and `src/android.rs` of `rustls-platform-verifier` 0.7.1.
-- Setup (A3): `rust/crates/araeplay-android/src/tls.rs` has the JNI function `start_verifier` (macro `jni_mangle`). It calls
+- Setup (A3): `rust/crates/flutterplay-android/src/tls.rs` has the JNI function `start_verifier` (macro `jni_mangle`). It calls
   `rustls_platform_verifier::android::init_with_env`. Kotlin: `TlsVerifier.start(context)` loads the library with `System.loadLibrary` (JNA does not bind
-  JNI methods) and calls it. `AraeplayApplication.onCreate` calls it before it starts the core. Without it the TLS path panics.
+  JNI methods) and calls it. `FlutterplayApplication.onCreate` calls it before it starts the core. Without it the TLS path panics.
 - Gradle: the AAR `org.rustls:rustls-platform-verifier` has the version of the crate `rustls-platform-verifier-android` in `Cargo.lock` (the build file
   reads it). The Maven repository of the project is in `settings.gradle.kts`, limited to the group `org.rustls`. There is no R8 rule yet (no minification).
 - Tested on the emulator (by hand, against public hosts; no host name is in the repository): a sign in to a public https host gets through the TLS
   handshake (the error is "the server gave an answer that the app cannot use"). A sign in to a host with a self-signed certificate shows
-  "The certificate of the server is not trusted". Not tested: an https login that succeeds, because `araeplay-fakeserver` has no TLS option
+  "The certificate of the server is not trusted". Not tested: an https login that succeeds, because `flutterplay-fakeserver` has no TLS option
   (the C++ `MockHttpServer` can do TLS with the test certificate, but the binary does not expose it, and the system would not trust that certificate).
 
 ## 8. Images and colours
 
 - Covers: Coil 3.6.3 (`coil-compose`, `coil-network-okhttp`). The core builds the cover URL. Use the same OkHttp client as the player
   (with the plain-HTTP interceptor). Size the request to the displayed size.
-  Implementation (A4): `AraeplayApplication` is the `SingletonImageLoader.Factory`. The loader has `OkHttpNetworkFetcherFactory` with
-  `AraeplayApplication.httpClient` and a disk cache of 128 MiB in `cacheDir/covers`. `CoverImage` asks the core for the address with the smallest
+  Implementation (A4): `FlutterplayApplication` is the `SingletonImageLoader.Factory`. The loader has `OkHttpNetworkFetcherFactory` with
+  `FlutterplayApplication.httpClient` and a disk cache of 128 MiB in `cacheDir/covers`. `CoverImage` asks the core for the address with the smallest
   server size (64, 128, 256, 512, or 1024 pixels) that is not below the displayed width. Each address has a new login salt, so the address cannot be
   the cache key. The request sets `memoryCacheKey` and `diskCacheKey` from the server, the cover id, and the size. The address holds the token:
   the app installs no Coil logger and logs no address.
 - Colour sources (`ui/theme/`, `ColorSource`): `Wallpaper`, `Seed(argb)`, and `AlbumArt(cover)`. `buildColorScheme(context, source, dark, pureBlack)`
-  is the one function that builds every scheme of the app. `AraeplayTheme` calls it.
+  is the one function that builds every scheme of the app. `FlutterplayTheme` calls it.
   - Wallpaper: `dynamicLightColorScheme(context)` and `dynamicDarkColorScheme(context)`.
   - Seed: the Rust function `material_palette_from_seed`. The six presets are in `SeedPresets` (the hues of the mockup). The custom colour comes with A7.
   - Album art: `CoverPixels.fromBitmap` scales the cover to 128 by 128 px and gives RGBA bytes (not premultiplied) to
@@ -560,7 +560,7 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
   album art (orange, blue, grey, no cover), each in light, dark, and pure black. The test runs on the emulator
   (`ColorSchemesContrastTest`), because the wallpaper colours need the system and the other colours need the Rust library.
   `RustColorSchemeTest` (JVM) checks the mapping of the roles.
-- The Rust call for an album cover runs in a coroutine on `Dispatchers.Default` (A4). `AraeplayTheme` keeps the scheme that it has until the new one is
+- The Rust call for an album cover runs in a coroutine on `Dispatchers.Default` (A4). `FlutterplayTheme` keeps the scheme that it has until the new one is
   ready. The wallpaper and the seed schemes are fast and build in the composition. `buildColorScheme` stays synchronous for the tests.
 
 ## 9. State and navigation in the app
@@ -585,30 +585,30 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
 
 - Decided at A7 (Settings):
   - DataStore (preferences, `androidx.datastore:datastore-preferences` 1.3.0, checked against the DataStore page and the Maven metadata) holds all settings of the UI in the file `settings`
-    (`SettingsRepository`, one instance in `AraeplayApplication`; the keys are in `AppSettings.kt`). The value `AppSettings` is plain data in one `StateFlow`. `AraeplayRoot` waits for the first
+    (`SettingsRepository`, one instance in `FlutterplayApplication`; the keys are in `AppSettings.kt`). The value `AppSettings` is plain data in one `StateFlow`. `FlutterplayRoot` waits for the first
     read, then provides the values with `LocalSettings`, so a change shows in Home, the bar, the pill, and the player at once. A damaged file gives the defaults.
     The lists (tabs, tiles, sections) are one text each (`Name:1,Name:0`); a name that a later version adds goes to the end, an unknown name goes.
   - The bottom bar editor keeps 2 to 4 tabs on (`AppSettings.withTab`). The drag handle is the hand made drag of the Queue screen. No library.
   - Playback quality: DataStore keeps two sets, each with a maximum bit rate (Original, 320, 256, 192, 128, 96) and a transcode format (Server default, MP3, Opus):
     `wifi_*` and `mobile_*` (`AppSettings.wifi` and `AppSettings.mobile`, the class `StreamQuality`). The old keys `max_bit_rate` and `transcode_format` are the start value of both sets
     when a new key is missing (`SettingsKeys.read`), and the next write removes them. The core keeps one active pair (`Shared`), as before. It does not know the networks.
-    `AraeplayApplication` sends the active pair with the one call `CoreHandle.set_stream_quality` (`StreamFormatView`, the command `SetStreamQuality`: the limit and the format change together, so a stream address never mixes the new limit with the old format) at the start
+    `FlutterplayApplication` sends the active pair with the one call `CoreHandle.set_stream_quality` (`StreamFormatView`, the command `SetStreamQuality`: the limit and the format change together, so a stream address never mixes the new limit with the old format) at the start
     and at each change of the settings or the network. The core adds `maxBitRate` and `format=mp3` or `format=opus` to each stream address. The server default adds no format of this setting.
     The address of a stream without a limit and without a format keeps `format=raw` (the original file). The address of a stream with a limit and the server default has `maxBitRate` and no `format`.
     The two settings go together: `maxBitRate=128&format=opus`. A change applies to the next stream address (the core refreshes the address of the next song). The song that plays goes on.
   - The active set: `NetworkMeter` (package `network`) registers `ConnectivityManager.registerDefaultNetworkCallback` (permission `ACCESS_NETWORK_STATE`) and reads `NetworkCapabilities.hasCapability(NET_CAPABILITY_NOT_METERED)` in `onCapabilitiesChanged`. The reference pages (checked on 2026-11-26) say: since Android 8 the system calls `onCapabilitiesChanged` right after `onAvailable`; `onLost` of a default-network callback comes only when no other network satisfies the request. `NET_CAPABILITY_TEMPORARILY_NOT_METERED` (API 30) is for networks that are metered in general and unmetered for now; the page says that most apps shall use `NET_CAPABILITY_NOT_METERED`, so the rule ignores the other one. A network without the capability is metered and uses the set "Mobile data".
     The rule is used instead of the transport type (`TRANSPORT_WIFI`, `TRANSPORT_CELLULAR`) because it is the signal of the system for "this network costs data": it also covers a Wi-Fi hotspot that the user marked as metered,
     roaming, and Ethernet or a VPN over Wi-Fi without a limit. The value is "metered" until the system reports a network. `activeStreamQuality` (pure, `data/StreamQuality.kt`) combines the settings and the state of the network
-    and repeats no value. `AraeplayApplication.streamQuality` shows a set only after the core has it; the chip of the player and the tests read it. The test seam is `NetworkMeter.forceMetered`.
+    and repeats no value. `FlutterplayApplication.streamQuality` shows a set only after the core has it; the chip of the player and the tests read it. The test seam is `NetworkMeter.forceMetered`.
   - The chip of a transcoded stream: `stream_is_transcoded` (Rust, the rule of the core: a limit is set and the bit rate of the song is above it, or a format is set and the suffix of the file of the song is another format; `seek_url` uses the same rule). The chip then shows the chosen format (or the delivered codec for the server default) and
     bit rate from `StreamView`, the note "(transcoded)", and the colour `tertiary-container`. The core fills the bit rate when the player reports none (`stream_bit_rate` in `stream_urls.rs`): the rate of the player, else the limit of the stream, else the default rate of the format (MP3 192, Opus 128, the default transcodings of Navidrome), and for a stream that the server sends as it is, the rate of the file. The chip shows no number when none is known. The fake server serves a WAV click track whatever the limit or the format is, so the instrumented test checks the note.
     The fake server logs the `format` and the `maxBitRate` of each "stream" request (`streamCalls` in the control state), and `SettingsTest` reads the log to check the address.
-  - Cache: the Coil disk cache (`AraeplayApplication.coverCache`) shows its size and clears (with the memory cache). The limit (64 MiB to 1 GiB) is read when the cache is built, so a new limit
+  - Cache: the Coil disk cache (`FlutterplayApplication.coverCache`) shows its size and clears (with the memory cache). The limit (64 MiB to 1 GiB) is read when the cache is built, so a new limit
     applies at the next start (`DiskCache.maxSize` is read only). The core has no call to clear or measure its own cache, so Settings does not show it.
   - Album art as colour source works now: `rememberCurrentCoverPixels` loads the cover of the current song (`loadCoverBitmap`, shared with the notification) and gives the pixels to the theme.
     The custom seed colour is the seventh swatch (hue slider and hex field, ANDROID_DESIGN.md section 6). The image of the design shows six swatches.
   - Server page: address, user, the confirmation of plain HTTP (only for an `http` address), and "Sign out" with a confirmation dialog.
-  - The debug start options (`theme_mode` and others) are gone with `ShellInput`: tests write the settings through `AraeplayApplication.settings`.
+  - The debug start options (`theme_mode` and others) are gone with `ShellInput`: tests write the settings through `FlutterplayApplication.settings`.
 
 ### 9.1 Press feedback and popups (decided after A8)
 
@@ -655,7 +655,7 @@ Popups (Compose Material3 1.5.0, names checked in the sources `Menu.kt`, `MenuDe
 ### 9.2 Motion (decided after the motion round)
 
 The motion scheme of the app is Material 3 Expressive. `AppMotionScheme` (`ui/theme/Motion.kt`) is `MotionScheme.expressive()`.
-`AraeplayTheme` passes it to `MaterialExpressiveTheme` explicitly. (`MaterialExpressiveTheme` uses the expressive scheme without the
+`FlutterplayTheme` passes it to `MaterialExpressiveTheme` explicitly. (`MaterialExpressiveTheme` uses the expressive scheme without the
 argument, but only at the top of a tree. The app sets it, so the tree does not depend on that rule.) The sources of Material3 1.5.0 give the springs:
 spatial specs are `fast` (damping 0.6, stiffness 800), `default` (0.8, 380) and `slow` (0.8, 200). Effects specs are `fast` (1.0, 3800),
 `default` (1.0, 1600) and `slow` (1.0, 800). A spatial spec can overshoot, an effects spec cannot.
@@ -671,7 +671,7 @@ Rule: a position, a size, a scale, or a shape uses a spatial spec. A colour or a
 | Change between two tabs | `NavTransitions.forward` and `back` (the entries of the tabs have the metadata `TabMetadata`) | `defaultSpatialSpec` (scale from 0.92), `defaultEffectsSpec` (fade in), `fastEffectsSpec` (fade out). Peers have no direction |
 | Back gesture on a screen | `NavTransitions.predictiveBack` | The screen follows the finger: it scales to 0.9 and slides out. No fade. See the exceptions |
 | Round corner of a leaving screen | `ScreenFrame` (decorator of every entry) | `fastSpatialSpec` (0 to 28 dp) |
-| Bottom bar and pill hide and show | `AraeplayApp` | `defaultSpatialSpec` (slide), the pill also scales from 0.9 |
+| Bottom bar and pill hide and show | `FlutterplayApp` | `defaultSpatialSpec` (slide), the pill also scales from 0.9 |
 | Active tab: indicator, width of the slots | `BottomBar` | `defaultSpatialSpec`. One indicator sits behind the slots. Its place and its width are the mean of the slot rectangles, weighted by the active share of each slot, so it slides and changes its width with the overshoot of the spring |
 | Label and icon colour of a tab | `BottomBar` | the same spring (the share of the label is the active share) |
 | A slot that enters the bar later | `BottomBar` (`rememberPresence`) | `defaultSpatialSpec` (the weight grows from 0) |
@@ -685,7 +685,7 @@ Rule: a position, a size, a scale, or a shape uses a spatial spec. A colour or a
 | Shuffle and repeat keys | `QuietKey` | `fastSpatialSpec` (shape from the circle to a rounded square), `fastEffectsSpec` (container and icon colour). The icon swap of repeat uses `SwappedIcon` (`fastSpatialSpec` and `fastEffectsSpec`) |
 | Thumb of the progress line | `SeekBar` | `fastSpatialSpec` (the width goes from 4 dp to 2 dp while the finger drags) |
 | Wave of the progress line | `LinearWavyProgressIndicator` | The component animates its amplitude by itself (a `tween` inside Material3), so the wave flattens when the song pauses |
-| Colours of the theme | `animateColorScheme` (`AraeplayTheme.kt`) and `ColorScheme.lerp` | `ThemeColorSpec` (see the exceptions) |
+| Colours of the theme | `animateColorScheme` (`FlutterplayTheme.kt`) and `ColorScheme.lerp` | `ThemeColorSpec` (see the exceptions) |
 | Cover image | `CoverImage` | The crossfade of Coil, 300 ms times the animation scale of the system (see the exceptions) |
 | Loading | `LoadingIndicator` (lists, the button of the sign-in screen) | The component |
 | Menus | `DropdownMenuPopup` | Material3: `FastSpatial` (scale) and `FastEffects` (alpha) |
@@ -727,7 +727,7 @@ Material3 1.5.0 and Foundation 1.13 have only `Modifier.nonInteractiveScrollbar`
 Core: `CoreHandle.sections(kind: ListKind, filter: ListFilter)` gives a list of `SectionStart(letter, offset)`. The store makes it with one SQL query
 (`LibraryStore::sections`): it reads the first character of `sort_key` of each row in the order of the list, and it groups the rows in runs of the same letter.
 A letter that comes twice in the order (a symbol that sorts after `z`, the section `#`) gives two sections, and the list shows a header at the start of each.
-The function `section_of` of the store crate (`araeplay-store`, `sort.rs`) is the only rule for the letter. The rows (`AlbumRow.section` and the others) and the index use it,
+The function `section_of` of the store crate (`flutterplay-store`, `sort.rs`) is the only rule for the letter. The rows (`AlbumRow.section` and the others) and the index use it,
 so they cannot disagree. The answer is empty when the order is not by name (the ORDER BY of the query does not start with `sort_key`): a year, a count, the order of an album or of a playlist.
 Kotlin has no sort rule. An empty index means that the list has no letters, no headers, and no bubble.
 
@@ -762,15 +762,15 @@ Checks: `ListLayoutTest`, `FastScrollMathTest`, and `PagedListTest` (JVM); `Fast
 
 ## 10. Build and run (only on the remote builder)
 
-Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.sh` (see its header):
+Never build on the laptop. Use `/home/nova/flutterplay-build-lxc/remote-build-cat.sh` (see its header):
 
 ```sh
-/home/nova/araeplay-build-lxc/remote-build-cat.sh sync
-/home/nova/araeplay-build-lxc/remote-build-cat.sh run 'cd android && ./gradlew --no-daemon assembleDebug'
-/home/nova/araeplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/debug/app-debug.apk
+/home/nova/flutterplay-build-lxc/remote-build-cat.sh sync
+/home/nova/flutterplay-build-lxc/remote-build-cat.sh run 'cd android && ./gradlew --no-daemon assembleDebug'
+/home/nova/flutterplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-- `fetch` copies the file to `/home/nova/araeplay-build-lxc/fetched/`. Then run `adb install -r` on the laptop (see MOBILE_TESTING.md).
+- `fetch` copies the file to `/home/nova/flutterplay-build-lxc/fetched/`. Then run `adb install -r` on the laptop (see MOBILE_TESTING.md).
 - Each remote command shall finish within about 9 minutes. For a longer job, start a `nohup` job and poll it.
 - The builder container needs: JDK 17 or newer, the Android SDK (platform `android-37.x`, build tools 37.0.0, NDK `30.0.16248370`),
   `cargo-ndk` 4.1.2, and a persistent `GRADLE_USER_HOME` (for example `/work/.gradle`). Milestone 0 checks and installs them.
@@ -778,31 +778,31 @@ Never build on the laptop. Use `/home/nova/araeplay-build-lxc/remote-build-cat.s
 - Use the Gradle wrapper with Gradle 9.9.2 (`gradle-wrapper.properties`). AGP 9.5.2 needs Gradle 9.6.0 or newer.
 - Signing: the APK for sideload needs a signature. Debug builds use the standard debug key. Release builds use a local key
   that is not in the repository (decided at A8):
-  - The keystore is a PKCS12 file outside the repository. On the builder it is `/work/.android/araeplay-release/release.p12`
-    (mode 700 for the folder, 600 for the file; `/work` is the bind mount, so it persists; `rsync --delete` of `sync` touches only `/work/araeplay`).
+  - The keystore is a PKCS12 file outside the repository. On the builder it is `/work/.android/flutterplay-release/release.p12`
+    (mode 700 for the folder, 600 for the file; `/work` is the bind mount, so it persists; `rsync --delete` of `sync` touches only `/work/flutterplay`).
     Keep a copy of the file and of the passwords in a safe place: an update of an installed app needs the same key.
   - Gradle reads four values from `$GRADLE_USER_HOME/gradle.properties` (on the builder `/work/.gradle/gradle.properties`, mode 600; on a laptop
-    `~/.gradle/gradle.properties`) or from environment variables of the same names: `ARAEPLAY_KEYSTORE` (path of the file),
-    `ARAEPLAY_KEYSTORE_PASSWORD`, `ARAEPLAY_KEY_ALIAS`, and `ARAEPLAY_KEY_PASSWORD`. The key alias is `araeplay-release`.
+    `~/.gradle/gradle.properties`) or from environment variables of the same names: `FLUTTERPLAY_KEYSTORE` (path of the file),
+    `FLUTTERPLAY_KEYSTORE_PASSWORD`, `FLUTTERPLAY_KEY_ALIAS`, and `FLUTTERPLAY_KEY_PASSWORD`. The key alias is `flutterplay-release`.
   - Create the keystore once. Put the password in a file with mode 600 and give the file to `keytool`, so that no password is on a command line:
-    `keytool -genkeypair -keystore release.p12 -storetype PKCS12 -alias araeplay-release -keyalg RSA -keysize 4096 -validity 10000
-    -dname "CN=araeplay release, O=araeplay" -storepass:file pw.tmp -keypass:file pw.tmp`. Write the four lines into `gradle.properties`, then delete `pw.tmp`.
+    `keytool -genkeypair -keystore release.p12 -storetype PKCS12 -alias flutterplay-release -keyalg RSA -keysize 4096 -validity 10000
+    -dname "CN=flutterplay release, O=flutterplay" -storepass:file pw.tmp -keypass:file pw.tmp`. Write the four lines into `gradle.properties`, then delete `pw.tmp`.
   - `app/build.gradle.kts` makes the `release` signing config only when all four values exist. The task `checkReleaseSigning` runs before
     `preReleaseBuild`. It stops a release build with a clear message when a value or the keystore file is missing. A debug build does not depend
     on it, because AGP would otherwise make an unsigned release APK without an error.
   - Build and check the release APK:
     ```sh
-    /home/nova/araeplay-build-lxc/remote-build-cat.sh run 'nohup /work/gw.sh release assembleRelease > /dev/null 2>&1 &'
-    /home/nova/araeplay-build-lxc/remote-build-cat.sh run 'tail -3 /work/logs/release.log'
-    /home/nova/araeplay-build-lxc/remote-build-cat.sh run '/work/Android/Sdk/build-tools/37.0.0/apksigner verify --print-certs android/app/build/outputs/apk/release/app-release.apk'
-    /home/nova/araeplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/release/app-release.apk
+    /home/nova/flutterplay-build-lxc/remote-build-cat.sh run 'nohup /work/gw.sh release assembleRelease > /dev/null 2>&1 &'
+    /home/nova/flutterplay-build-lxc/remote-build-cat.sh run 'tail -3 /work/logs/release.log'
+    /home/nova/flutterplay-build-lxc/remote-build-cat.sh run '/work/Android/Sdk/build-tools/37.0.0/apksigner verify --print-certs android/app/build/outputs/apk/release/app-release.apk'
+    /home/nova/flutterplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/release/app-release.apk
     ```
     (`/work/gw.sh` is the helper on the builder. It sets `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME`, and writes `/work/logs/<name>.log`.)
 - Release shrinking (R8): see section 5.3 and the file `android/app/proguard-rules.pro`.
 
 ### App icon
 
-- The source is `android/icon-source/araeplay-icon.svg` (a circle with a radial gradient, a faint ellipse, and the butterfly in two paths).
+- The source is `android/icon-source/flutterplay-icon.svg` (a circle with a radial gradient, a faint ellipse, and the butterfly in two paths).
   The other design files stay outside the repository.
 - Run `tools/mobile/make-icon-resources.py` after you change the SVG. It writes `drawable/ic_launcher_background.xml`,
   `drawable/ic_launcher_foreground.xml`, `drawable/ic_notification.xml`, and `mipmap-anydpi/ic_launcher.xml`. Do not edit these files by hand.
@@ -832,9 +832,9 @@ Commit after each milestone (the main chat commits).
 | Id | Task | Done when |
 |---|---|---|
 | A0 | Builder check. Install or check JDK 17 or newer, the Android SDK, NDK r30, `cargo-ndk` 4.1.2, and the Gradle cache on the builder. Create the empty `android/` Gradle project with the versions of section 2 | `./gradlew --no-daemon assembleDebug` builds an APK on the builder. `tools/mobile/check-mobile-env.sh` passes on the laptop |
-| A1 | Skeleton with a Hello screen that calls the Rust core. Create the crates `araeplay-android` and `uniffi-bindgen`. Add the `buildRust` task. Show the core version string in a Compose screen | The APK installs on the emulator `araeplay-api37` and on a Pixel. The screen shows the version from Rust. `cargo test` of the workspace stays green |
-| A2 | Theme and navigation shell. `MaterialExpressiveTheme`, the three colour sources, light, dark, pure black, the bottom bar of 56 dp, the More menu, the empty screens, the pill placeholder. Add the feature that switches off the `cxx` bridge of `araeplay_theme` | Unit test of the contrast rule (4.5:1 for `primary` on `on-primary` and all text pairs) passes for all schemes. Screenshots match `docs/android/images/` in layout |
-| A3 | Sign in. The sign-in screen, the plain-HTTP card, the per-URL confirmation, `KeystoreSecretStore`, the local network permission flow, the core login call | Sign in works against `araeplay-fakeserver` on the emulator (MOBILE_TESTING.md, "Fake server bridge"). No password in the files of the app (check with `adb shell run-as`) |
+| A1 | Skeleton with a Hello screen that calls the Rust core. Create the crates `flutterplay-android` and `uniffi-bindgen`. Add the `buildRust` task. Show the core version string in a Compose screen | The APK installs on the emulator `araeplay-api37` and on a Pixel. The screen shows the version from Rust. `cargo test` of the workspace stays green |
+| A2 | Theme and navigation shell. `MaterialExpressiveTheme`, the three colour sources, light, dark, pure black, the bottom bar of 56 dp, the More menu, the empty screens, the pill placeholder. Add the feature that switches off the `cxx` bridge of `flutterplay_theme` | Unit test of the contrast rule (4.5:1 for `primary` on `on-primary` and all text pairs) passes for all schemes. Screenshots match `docs/android/images/` in layout |
+| A3 | Sign in. The sign-in screen, the plain-HTTP card, the per-URL confirmation, `KeystoreSecretStore`, the local network permission flow, the core login call | Sign in works against `flutterplay-fakeserver` on the emulator (MOBILE_TESTING.md, "Fake server bridge"). No password in the files of the app (check with `adb shell run-as`) |
 | A4 | Library browsing. Home with tiles and rows, Library, the list screens, the detail screens, Search | Instrumented tests list and scroll the fake server data. Paging works for 1000 items |
 | A5 | Player and queue. `ExoAudioPlayer`, the pill, the full-screen player, the expanded queue, the overflow sheet, the Queue screen, favourite and rating | An instrumented test plays a fake server stream. The play key and the pill keys change state. The queue edits reach the core |
 | A6 | Service and session. `PlaybackService`, the media notification, the Stop command, audio focus, continue after swipe-away | Manual check on a Pixel: playback continues with the screen off and after the swipe-away. The notification and the Stop command stop playback |
@@ -866,7 +866,7 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
   in `releaseRuntimeClasspath`. The tests: `AccessibilityTest`, `AccessibilityValidatorTest`, `BackHandlingTest`, and the script `tools/mobile/check-release.sh`.
 - Decided after A8: the "Transcode format" row of Playback (Server default, MP3, Opus) is built (section 9, "Playback quality").
 - Open after A8: the dark `primary-container` and the `primary` colours are brighter than in the images of `images/dark/` and `images/`. The mockup uses an HSL formula, and the app uses
-  the Material 3 tonal palette of the shared Rust crate `araeplay-theme`. A change in that crate also changes the desktop app, so it needs a decision (A8_CHECKLIST.md, section 4).
+  the Material 3 tonal palette of the shared Rust crate `flutterplay-theme`. A change in that crate also changes the desktop app, so it needs a decision (A8_CHECKLIST.md, section 4).
 - Open after A8: the Queue screen has no "Playing from" line (the core keeps no source of the queue; open since A5).
 - Done at the fast scroller (section 9.3): `sections` of the core, random-access `PagedList`, `FastScrollbar`. Open: no thumb on Favourites, the Queue, and the search results (reasons in section 9.3);
   the pages that were loaded stay in memory until the list closes (3000 rows are small; a library of 100000 rows needs an eviction).
@@ -874,7 +874,7 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
   The release APK was not run on the Pixels (none reachable): the steps are in MOBILE_TESTING.md.
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.
 - Resolved at A2: the icons are vector files (section 2). Navigation 3 is the navigation (section 9).
-- Resolved at A2: the seed colour and the album art colour use the Rust function `material_from_source` and `material_from_image` (section 4). The cxx bridge of `araeplay_theme` is a cargo feature.
+- Resolved at A2: the seed colour and the album art colour use the Rust function `material_from_source` and `material_from_image` (section 4). The cxx bridge of `flutterplay_theme` is a cargo feature.
 - A later `SplitButton` in Compose Material3: check after each update.
 - Done at the playlist milestone: rename, delete (with a confirmation), remove a song, reorder by drag, public or private, create from the Playlists list, add to a playlist with a message,
   and playlists of other users as read only lists. Messages for failed writes: `PlaylistFailed`, `MarkFailed`, and `Notice` reach the UI (section 5.1). Tests: `notices.rs` and the playlist test of `handle.rs`

@@ -25,7 +25,7 @@
         },
         {
             "returns": "void",
-            "signature": "rowDropped(WriteKind,Araeplay::ApiError)"
+            "signature": "rowDropped(WriteKind,Flutterplay::ApiError)"
         },
         {
             "returns": "void",

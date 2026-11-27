@@ -13,7 +13,7 @@
 
 #include <optional>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 namespace DiscordIpc
 {
@@ -252,4 +252,4 @@ private:
     QList<DiscordIpc::Frame> m_frames;
     int m_connections = 0;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

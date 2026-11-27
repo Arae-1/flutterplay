@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_visualiseritem.cpp to the Rust item VisualiserItem (crate araeplay_desktop, module
+// The port of src/ui/glue/autotests/tst_visualiseritem.cpp to the Rust item VisualiserItem (crate flutterplay_desktop, module
 // visualiser_item) and the Rust controller. The case names are the names of the C++ test. The item is rendered with OpenGL into a
 // texture (QQuickRenderControl), because the software backend of the offscreen platform does not draw custom nodes. The test reads the
-// pixels of the picture. With ARAEPLAY_SHOT_DIR set, the test also saves pictures of the strip in each style, with a synthetic signal.
+// pixels of the picture. With FLUTTERPLAY_SHOT_DIR set, the test also saves pictures of the strip in each style, with a synthetic signal.
 //
 // DIFFERENCES FROM tst_visualiseritem.cpp:
 //  - The controller is the Rust object. It has no player here: the cases give the levels with applyFrame.
-//  - The QSKIP of the C++ test stay (no OpenGL context, ARAEPLAY_SHOT_DIR). One case is new: the item clears its source when the
+//  - The QSKIP of the C++ test stay (no OpenGL context, FLUTTERPLAY_SHOT_DIR). One case is new: the item clears its source when the
 //    controller ends, and the contract of the type.
-#include "araeplay_desktop/src/testing.cxx.h"
-#include "araeplay_desktop/src/visualiser.cxxqt.h"
-#include "araeplay_desktop/src/visualiser_item.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/visualiser.cxxqt.h"
+#include "flutterplay_desktop/src/visualiser_item.cxxqt.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/visualiserparts.h"
 
@@ -39,8 +39,8 @@
 #include <cmath>
 #include <memory>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -216,7 +216,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
         QVERIFY(m_config.isValid());
     }
@@ -383,7 +383,7 @@ private Q_SLOTS:
     /// New case: the Rust item has the contract of the C++ class (VisualiserItem.json).
     void theContractOfVisualiserItemStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/VisualiserItem.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/VisualiserItem.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "VisualiserItem.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));
@@ -396,9 +396,9 @@ private Q_SLOTS:
     /// of the system, with the colours from a cover (dynamic theme), and with the colours of the user.
     void picturesOfTheStyles()
     {
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (directory.isEmpty()) {
-            QSKIP("Set ARAEPLAY_SHOT_DIR to save the pictures.");
+            QSKIP("Set FLUTTERPLAY_SHOT_DIR to save the pictures.");
         }
         struct Mode {
             QString name;

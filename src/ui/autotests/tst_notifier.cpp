@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_notifier.cpp to the Rust object Notifier (crate araeplay_desktop, module notifier).
+// The port of src/ui/glue/autotests/tst_notifier.cpp to the Rust object Notifier (crate flutterplay_desktop, module notifier).
 // The tests use the fake server, the scripted player, a fake sender, a fake window state, and a private session bus for the D-Bus check.
-#include "araeplay_desktop/src/annotations.cxxqt.h"
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/notifier.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/annotations.cxxqt.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/notifier.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "ui/autotests/fakenotificationsender.h"
 #include "ui/shim/enums.h"
@@ -28,8 +28,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 using Kind = NotificationSender::Kind;
 
 namespace
@@ -161,7 +161,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C");
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
         QVERIFY(m_config.isValid());
@@ -469,12 +469,12 @@ private Q_SLOTS:
         f.playback->playSongList(songVariants({song(1, QStringLiteral("al-1"))}));
         QTRY_COMPARE_WITH_TIMEOUT(fakeDaemon.calls.size(), 1, waitMs);
         const auto songCall = fakeDaemon.calls.first();
-        QCOMPARE(songCall.appName, QStringLiteral("araeplay"));
-        QCOMPARE(songCall.icon, QStringLiteral("local.arae.araeplay"));
+        QCOMPARE(songCall.appName, QStringLiteral("flutterplay"));
+        QCOMPARE(songCall.icon, QStringLiteral("local.arae.flutterplay"));
         QCOMPARE(songCall.summary, QStringLiteral("Title 1"));
         QCOMPARE(songCall.body, QStringLiteral("Artist 1 - Album 1"));
         QCOMPARE(songCall.hints.value(QStringLiteral("x-kde-eventId")).toString(), QStringLiteral("songChanged"));
-        QCOMPARE(songCall.hints.value(QStringLiteral("desktop-entry")).toString(), QStringLiteral("local.arae.araeplay"));
+        QCOMPARE(songCall.hints.value(QStringLiteral("desktop-entry")).toString(), QStringLiteral("local.arae.flutterplay"));
         QVERIFY(songCall.hints.contains(QStringLiteral("image-path")));
 
         server.failingEndpoint = QStringLiteral("star");

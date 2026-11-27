@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The song that plays with its cover and names, the buttons of the player, the position, and the volume.
 /// From left to right: the cover, the three lines of text, the buttons (shuffle, repeat, and the play modes above

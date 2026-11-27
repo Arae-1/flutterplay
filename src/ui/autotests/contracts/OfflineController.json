@@ -128,7 +128,7 @@
         {
             "name": "pins",
             "notify": "",
-            "type": "Araeplay::OfflinePinsModel*",
+            "type": "Flutterplay::OfflinePinsModel*",
             "writable": false
         },
         {

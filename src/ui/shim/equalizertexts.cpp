@@ -6,7 +6,7 @@
 #include <QHash>
 #include <QVariantMap>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString equalizerPresetTitle(const QString &id)
 {
@@ -67,4 +67,4 @@ QVariant replayGainModeEntry(int mode)
 {
     return QVariantMap{{QStringLiteral("value"), mode}, {QStringLiteral("name"), replayGainModeName(mode)}};
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

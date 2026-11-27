@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The button that leaves the group. A member leaves at once. The host first confirms, because the group ends for everyone.
 QQC2.Button {

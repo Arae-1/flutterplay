@@ -1,22 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/playback.h"
 
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback_modes.cxxqt.h"
-#include "araeplay_desktop/src/equalizer.cxxqt.h"
-#include "araeplay_desktop/src/replay_gain.cxxqt.h"
-#include "araeplay_desktop/src/song_links.cxxqt.h"
-#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
-#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback_modes.cxxqt.h"
+#include "flutterplay_desktop/src/equalizer.cxxqt.h"
+#include "flutterplay_desktop/src/replay_gain.cxxqt.h"
+#include "flutterplay_desktop/src/song_links.cxxqt.h"
+#include "flutterplay_desktop/src/queue_schedule.cxxqt.h"
+#include "flutterplay_desktop/src/queue_sharing.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
 
 #include "ui/shim/recordsdata.h"
 
 // A cxx-qt object with Initialize has no constructor with a parent, so the parent is set after the make. Each maker also gives the object
 // the forwarder of its commands (the Rust side of the playback object) and, where the object takes updates, starts to take them.
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 Rust::PlaybackModes *makePlaybackModes(Rust::Playback *parent)
 {
@@ -96,4 +96,4 @@ Rust::SongLinks *makeSongLinks(Rust::Playback *parent, Rust::PlaybackController 
     return links;
 }
 
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

@@ -3,9 +3,9 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
-// The order of the cases is the order of the enum "FieldText" in rust/crates/araeplay-desktop-logic/src/sort_options.rs.
+// The order of the cases is the order of the enum "FieldText" in rust/crates/flutterplay-desktop-logic/src/sort_options.rs.
 QString sortFieldText(std::uint8_t id)
 {
     switch (id) {
@@ -45,7 +45,7 @@ QString sortFieldText(std::uint8_t id)
     return {};
 }
 
-// The order of the cases is the order of the parts in rust/crates/araeplay-desktop/src/stream_format.rs.
+// The order of the cases is the order of the parts in rust/crates/flutterplay-desktop/src/stream_format.rs.
 QString streamText(std::uint8_t id, std::int32_t number, const QString &detail)
 {
     switch (id) {
@@ -62,4 +62,4 @@ QString streamText(std::uint8_t id, std::int32_t number, const QString &detail)
     }
     return {};
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

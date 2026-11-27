@@ -2,7 +2,7 @@
 // Tests of the mini player with the real QML of the application, the fake server, and the offscreen platform.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/notifier.cxxqt.h"
+#include "flutterplay_desktop/src/notifier.cxxqt.h"
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -18,7 +18,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -110,7 +110,7 @@ private:
 
     static void save(const QImage &image, const QString &name)
     {
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QDir().mkpath(directory);
             QVERIFY(image.save(QDir(directory).filePath(name + QStringLiteral(".png"))));
@@ -130,8 +130,8 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
+        KLocalizedString::setApplicationDomain("flutterplay");
+        QIcon::setThemeName(qEnvironmentVariable("FLUTTERPLAY_ICON_THEME", QStringLiteral("breeze")));
         g_previousHandler = qInstallMessageHandler(collectWarnings);
     }
 

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/sortoptions.h"
 
-#include "araeplay_desktop/src/sort_options.cxx.h"
+#include "flutterplay_desktop/src/sort_options.cxx.h"
 #include "ui/shim/listtexts.h"
 
 #include <cstdint>
 
-namespace Araeplay::Rust
+namespace Flutterplay::Rust
 {
 namespace
 {
@@ -72,4 +72,4 @@ SortSpec SortOptions::make(const QString &field, bool descending)
     result.descending = descending;
     return result;
 }
-} // namespace Araeplay::Rust
+} // namespace Flutterplay::Rust

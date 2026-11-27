@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The heart of the song that plays. It is not there when the queue has no current song.
 /// A song of a group has its data (the artist id, the star) from the library of the device after a short time.

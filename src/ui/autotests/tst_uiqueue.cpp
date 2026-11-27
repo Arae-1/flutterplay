@@ -3,8 +3,8 @@
 // The test reads and drives the window through properties, invokable methods and signals. It runs in C++ mode and in Rust mode.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/queue_sharing.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "groupdevice.h"
 
 #include <KIconTheme>
@@ -28,7 +28,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::EnumArg;
 using Testing::child;
 using Testing::invoke;
@@ -141,7 +141,7 @@ void showQueue(UiFixture &fixture)
 
 void save(QQuickWindow *window, const QString &name)
 {
-    const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+    const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
     if (!directory.isEmpty()) {
         QDir().mkpath(directory);
         QTest::qWait(500);
@@ -339,7 +339,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 
@@ -618,7 +618,7 @@ private Q_SLOTS:
         QGuiApplication::clipboard()->clear();
         QTest::failOnWarning(QRegularExpression(QStringLiteral("is not a function")));
         QVERIFY(QMetaObject::invokeMethod(copy, "triggered"));
-        QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("araeplay-queue:1:")));
+        QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("flutterplay-queue:1:")));
         QTRY_VERIFY(hasText(fixture.window, QStringLiteral("Queue code copied")));
         const QByteArray codeUtf8 = QGuiApplication::clipboard()->text().toUtf8();
         const ::rust::Str codeStr(codeUtf8.constData(), static_cast<size_t>(codeUtf8.size()));
@@ -803,7 +803,7 @@ private Q_SLOTS:
         newer.replace(QLatin1String("queue:1:"), QLatin1String("queue:2:"));
         QString damaged = good;
         damaged[damaged.size() - 3] = damaged.at(damaged.size() - 3) == QLatin1Char('A') ? QLatin1Char('B') : QLatin1Char('A');
-        for (const QString &text : {QStringLiteral("hello"), newer, damaged, QString(QStringLiteral("araeplay-queue:1:") + QString(3'000'000, QLatin1Char('A')))}) {
+        for (const QString &text : {QStringLiteral("hello"), newer, damaged, QString(QStringLiteral("flutterplay-queue:1:") + QString(3'000'000, QLatin1Char('A')))}) {
             QVERIFY(!invokeR<bool>(sharing, "load", text));
             QCOMPARE(sharingState(sharing), static_cast<int>(Sharing::State::Failed));
             QVERIFY(!prop<QString>(sharing, "errorText").isEmpty());
@@ -822,7 +822,7 @@ private Q_SLOTS:
         }
         data += qCompress(payload, 9);
         // The sum is a QString, not a QStringBuilder: the call finds the method by the type of the argument.
-        QVERIFY(!invokeR<bool>(sharing, "load", QString(QStringLiteral("araeplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)))));
+        QVERIFY(!invokeR<bool>(sharing, "load", QString(QStringLiteral("flutterplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)))));
         QCOMPARE(prop<QString>(sharing, "errorText"), QStringLiteral("This queue code contains a song that is not valid."));
         QCOMPARE(fixture.server.hits(QStringLiteral("/rest/getSong")), 0);
         // A good code after an error works.
@@ -839,7 +839,7 @@ private Q_SLOTS:
         QObject *queue = fixture.queueObject();
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QUrl file = QUrl::fromLocalFile(dir.filePath(QStringLiteral("queue.araeplay-queue")));
+        const QUrl file = QUrl::fromLocalFile(dir.filePath(QStringLiteral("queue.flutterplay-queue")));
 
         QSignalSpy failed(sharing, SIGNAL(failed(QString)));
         QVERIFY(!invokeR<bool>(sharing, "saveToFile", file)); // The queue is empty.
@@ -885,12 +885,12 @@ private Q_SLOTS:
         QTest::qWait(600); // The dialog moves while it opens.
 
         // A damaged code gives the error in the dialog, and the text stays.
-        field->setProperty("text", QStringLiteral("araeplay-queue:1:abcdef"));
+        field->setProperty("text", QStringLiteral("flutterplay-queue:1:abcdef"));
         QTRY_VERIFY(buttonWithText(window, QStringLiteral("Load")));
         click(window, buttonWithText(window, QStringLiteral("Load")));
         QTRY_VERIFY(itemNamed(window, QStringLiteral("queueImportError"))->isVisible());
         QCOMPARE(itemNamed(window, QStringLiteral("queueImportError"))->property("text").toString(), QStringLiteral("This queue code is damaged. Copy it again from its source."));
-        QCOMPARE(field->property("text").toString(), QStringLiteral("araeplay-queue:1:abcdef"));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("flutterplay-queue:1:abcdef"));
         QTest::qWait(300);
         save(window, QStringLiteral("share-load-error"));
 

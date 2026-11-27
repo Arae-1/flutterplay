@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of the QueueSchedule cases of src/ui/autotests/tst_uiqueue.cpp to the Rust object QueueSchedule (crate araeplay_desktop, module
+// The port of the QueueSchedule cases of src/ui/autotests/tst_uiqueue.cpp to the Rust object QueueSchedule (crate flutterplay_desktop, module
 // queue_schedule). The C++ class has no test of its own; its cases are in tst_uiqueue, which drives the whole window. The cases here use
 // the object alone: the queue and the player come from the feed hooks of testing.rs (play_queue_feed_*), in the order that the core sends them.
 //
 // The cases that show the times in the window (the footer, the rows and their toggle) use the Rust window (RustUiApp in uifixture.h).
-// The rules of the times are in araeplay_desktop_logic::queue_schedule, with its own tests.
+// The rules of the times are in flutterplay_desktop_logic::queue_schedule, with its own tests.
 //
 // DIFFERENCES: the clock is set with setClockMs (milliseconds since the epoch); the C++ test passes a QDateTime. The texts are read
 // after the Qt thread has run the updates (QTRY), because the object takes the updates through the event loop.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/queue_schedule.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
 
 #include <KIconTheme>
@@ -33,8 +33,8 @@
 #include <clocale>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -86,7 +86,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void theScheduleCountsTheRestFromThePosition()
@@ -216,7 +216,7 @@ private Q_SLOTS:
 
     void theContractOfQueueScheduleStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/QueueSchedule.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/QueueSchedule.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "QueueSchedule.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

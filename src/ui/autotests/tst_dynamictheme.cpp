@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_dynamictheme.cpp to the Rust QObject DynamicTheme (crate araeplay_desktop, module
+// The port of src/ui/glue/autotests/tst_dynamictheme.cpp to the Rust QObject DynamicTheme (crate flutterplay_desktop, module
 // dynamic_theme). The core runs on the fake Navidrome server, as in the application. The case names are the names of
 // tst_dynamictheme.cpp.
 //
 // The setting "dynamicTheme" is the C++ AppSettings (it exists in both builds). The test connects it to the Rust object as the
 // application does (main.cpp). The covers of the cache are written to the place that the core reads (cover_cache_path).
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/dynamic_theme.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 
@@ -34,8 +34,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -161,7 +161,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C");
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void defaultStateIsInactive()
@@ -302,7 +302,7 @@ private Q_SLOTS:
 
     void theContractOfDynamicThemeStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/DynamicTheme.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/DynamicTheme.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "DynamicTheme.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

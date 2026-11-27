@@ -18,12 +18,12 @@ Run the mobile core verification suite:
   1. tools/mobile/check-core-boundary.sh
   2. cargo fmt --all --check
   3. cargo clippy --workspace --all-targets --locked -- -D warnings
-  4. cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 check -p araeplay_core --features bundled --locked
+  4. cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 check -p flutterplay_core --features bundled --locked
   5. cargo test --locked across all 14 core crates
 
 Options:
-  --fakeserver <path>    Path to araeplay-fakeserver binary (default: $ARAEPLAY_FAKESERVER or build/bin/araeplay-fakeserver)
-  --require-fakeserver   Fail if araeplay-fakeserver is not found instead of running --lib tests only
+  --fakeserver <path>    Path to flutterplay-fakeserver binary (default: $FLUTTERPLAY_FAKESERVER or build/bin/flutterplay-fakeserver)
+  --require-fakeserver   Fail if flutterplay-fakeserver is not found instead of running --lib tests only
   -h, --help             Show this help message
 EOF
 }
@@ -64,20 +64,20 @@ if ! command -v cargo >/dev/null 2>&1; then
 fi
 
 CORE_CRATES=(
-    araeplay_types
-    araeplay_platform
-    araeplay_api
-    araeplay_store
-    araeplay_queue
-    araeplay_playback
-    araeplay_offline
-    araeplay_lrc
-    araeplay_group_wire
-    araeplay_group_crypto
-    araeplay_group_sync
-    araeplay_group_discovery
-    araeplay_group
-    araeplay_core
+    flutterplay_types
+    flutterplay_platform
+    flutterplay_api
+    flutterplay_store
+    flutterplay_queue
+    flutterplay_playback
+    flutterplay_offline
+    flutterplay_lrc
+    flutterplay_group_wire
+    flutterplay_group_crypto
+    flutterplay_group_sync
+    flutterplay_group_discovery
+    flutterplay_group
+    flutterplay_core
 )
 
 echo "==> Step 1/5: Core boundary check"
@@ -91,7 +91,7 @@ cargo fmt --all --check
 echo "==> Step 3/5: cargo clippy --workspace --all-targets --locked -- -D warnings"
 cargo clippy --workspace --all-targets --locked -- -D warnings
 
-echo "==> Step 4/5: Android NDK check for araeplay_core (--features bundled)"
+echo "==> Step 4/5: Android NDK check for flutterplay_core (--features bundled)"
 ANDROID_HOME="${ANDROID_HOME:-$HOME/Android/Sdk}"
 if [[ -z "${ANDROID_NDK_HOME:-}" ]]; then
     if [[ -d "$ANDROID_HOME/ndk/30.0.16248370" ]]; then
@@ -109,7 +109,7 @@ if [[ -z "${ANDROID_NDK_HOME:-}" || ! -d "$ANDROID_NDK_HOME" ]]; then
     exit 1
 fi
 echo "Using ANDROID_NDK_HOME=$ANDROID_NDK_HOME"
-cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 check -p araeplay_core --features bundled --locked
+cargo ndk -t arm64-v8a -t armeabi-v7a -t x86_64 check -p flutterplay_core --features bundled --locked
 
 echo "==> Step 5/5: Core crate tests"
 FAKESERVER_PATH=""
@@ -119,14 +119,14 @@ if [[ -n "$FAKESERVER_ARG" ]]; then
         exit 1
     fi
     FAKESERVER_PATH="$(cd "$(dirname "$FAKESERVER_ARG")" && pwd)/$(basename "$FAKESERVER_ARG")"
-elif [[ -n "${ARAEPLAY_FAKESERVER:-}" ]]; then
-    if [[ ! -f "$ARAEPLAY_FAKESERVER" ]]; then
-        echo "ARAEPLAY_FAKESERVER points to a missing file: $ARAEPLAY_FAKESERVER" >&2
+elif [[ -n "${FLUTTERPLAY_FAKESERVER:-}" ]]; then
+    if [[ ! -f "$FLUTTERPLAY_FAKESERVER" ]]; then
+        echo "FLUTTERPLAY_FAKESERVER points to a missing file: $FLUTTERPLAY_FAKESERVER" >&2
         exit 1
     fi
-    FAKESERVER_PATH="$ARAEPLAY_FAKESERVER"
-elif [[ -f "$REPO_ROOT/build/bin/araeplay-fakeserver" ]]; then
-    FAKESERVER_PATH="$REPO_ROOT/build/bin/araeplay-fakeserver"
+    FAKESERVER_PATH="$FLUTTERPLAY_FAKESERVER"
+elif [[ -f "$REPO_ROOT/build/bin/flutterplay-fakeserver" ]]; then
+    FAKESERVER_PATH="$REPO_ROOT/build/bin/flutterplay-fakeserver"
 fi
 
 PACKAGE_ARGS=()
@@ -135,14 +135,14 @@ for crate in "${CORE_CRATES[@]}"; do
 done
 
 if [[ -n "$FAKESERVER_PATH" ]]; then
-    export ARAEPLAY_FAKESERVER="$FAKESERVER_PATH"
-    echo "Using araeplay-fakeserver: $ARAEPLAY_FAKESERVER"
+    export FLUTTERPLAY_FAKESERVER="$FAKESERVER_PATH"
+    echo "Using flutterplay-fakeserver: $FLUTTERPLAY_FAKESERVER"
     cargo test --locked "${PACKAGE_ARGS[@]}"
 else
-    build_msg="araeplay-fakeserver not found (checked --fakeserver, \$ARAEPLAY_FAKESERVER, and build/bin/araeplay-fakeserver).
+    build_msg="flutterplay-fakeserver not found (checked --fakeserver, \$FLUTTERPLAY_FAKESERVER, and build/bin/flutterplay-fakeserver).
 To build it for full integration tests:
   cmake -S . -B build -G Ninja
-  cmake --build build --target araeplay-fakeserver"
+  cmake --build build --target flutterplay-fakeserver"
     if [[ "$REQUIRE_FAKESERVER" -eq 1 ]]; then
         echo "$build_msg" >&2
         exit 1

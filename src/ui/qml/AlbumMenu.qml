@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls as QQC2
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The menu of an album tile: the play actions, the playlists, the favorite item, and the offline pin.
 PlayMenu {

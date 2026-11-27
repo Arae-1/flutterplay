@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The button of the top bar that opens the popup of the downloads. It shows when a pin exists or when the cache is active.
 QQC2.ToolButton {

@@ -6,7 +6,7 @@
 #include <QCoreApplication>
 #include <QEventLoop>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString scrobbleStorageText(const QString &reason)
 {
@@ -17,4 +17,4 @@ void processEventsBriefly()
 {
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

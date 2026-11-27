@@ -7,7 +7,7 @@
 
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 class ShortcutFile
 {
@@ -23,4 +23,4 @@ public:
 private:
     KSharedConfig::Ptr m_config;
 };
-} // namespace Araeplay
+} // namespace Flutterplay

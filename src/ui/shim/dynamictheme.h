@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// The Qt parts of the Rust object DynamicTheme (QML name DynamicTheme). The rules are in araeplay_desktop_logic::dynamic_theme and
-// the colour scheme calculation/formatting is in araeplay_theme. The functions are in dynamictheme.cpp, which the crate
-// araeplay_desktop compiles.
+// The Qt parts of the Rust object DynamicTheme (QML name DynamicTheme). The rules are in flutterplay_desktop_logic::dynamic_theme and
+// the colour scheme calculation/formatting is in flutterplay_theme. The functions are in dynamictheme.cpp, which the crate
+// flutterplay_desktop compiles.
 
 #include "rust/cxx.h"
 
@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 class SchemeWriter;
 
@@ -25,8 +25,8 @@ bool systemColourSchemeIsDark();
 /// writer gives the system colours back when it is deleted.
 SchemeWriter *newSchemeWriter();
 void deleteSchemeWriter(SchemeWriter *writer);
-/// Apply a precomputed KDE `.colors` file and 18 positional ARGB palette roles (from `araeplay_theme::kde`).
+/// Apply a precomputed KDE `.colors` file and 18 positional ARGB palette roles (from `flutterplay_theme::kde`).
 void applyScheme(SchemeWriter *writer, ::rust::Slice<const uint8_t> fileContent, ::rust::Slice<const uint32_t> paletteRoles);
 /// Give the system colours back.
 void restoreScheme(SchemeWriter *writer);
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

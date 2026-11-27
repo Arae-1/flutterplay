@@ -1,0 +1,32 @@
+[package]
+name = "flutterplay_platform_linux"
+description = "Linux adapters for the platform traits: the Secret Service secret store (compatible with QtKeychain items), the XDG paths, MPRIS, the desktop notifier, the tray, and the portal shortcuts."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+flutterplay_core = { path = "../flutterplay-core" }
+flutterplay_group_discovery = { path = "../flutterplay-group-discovery", features = ["mdns"] }
+flutterplay_group_sync = { path = "../flutterplay-group-sync" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+base64.workspace = true
+libc.workspace = true
+mdns-sd.workspace = true
+oo7.workspace = true
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+futures-util.workspace = true
+zbus = { workspace = true, features = ["tokio", "service", "proxy"] }
+url.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+# The tests link the bundled SQLite. The product build links the SQLite of the system (see rust/CMakeLists.txt).
+flutterplay_store = { path = "../flutterplay-store", features = ["bundled"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time", "process"] }
+zbus = { workspace = true, features = ["tokio", "service"] }

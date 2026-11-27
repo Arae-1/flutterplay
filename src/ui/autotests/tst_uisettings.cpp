@@ -15,7 +15,7 @@
 #include <clocale>
 #include <cmath>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -116,7 +116,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
         g_previousHandler = qInstallMessageHandler(collectWarnings);
     }

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/offlineparts.h"
 
-#include "araeplay_desktop/src/offline.cxxqt.h"
+#include "flutterplay_desktop/src/offline.cxxqt.h"
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 Rust::OfflinePinsModel *makeOfflinePinsModel(Rust::OfflineController *parent)
 {
@@ -11,4 +11,4 @@ Rust::OfflinePinsModel *makeOfflinePinsModel(Rust::OfflineController *parent)
     model->setParent(parent);
     return model;
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

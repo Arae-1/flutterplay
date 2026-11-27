@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-araeplay_add_module(integration
+flutterplay_add_module(integration
     SOURCES
         actionids.cpp
         credentialstore.cpp

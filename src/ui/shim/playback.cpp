@@ -13,7 +13,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 bool isSong(const QVariant &value)
 {
@@ -113,4 +113,4 @@ void quitApplication()
 {
     QCoreApplication::quit();
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

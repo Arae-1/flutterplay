@@ -5,7 +5,7 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString radioOfflineText()
 {
@@ -57,4 +57,4 @@ QVariant radioStationValue(const QString &id, const QString &name, const QString
     station.coverArtId = coverArtId;
     return QVariant::fromValue(station);
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

@@ -17,33 +17,33 @@ FetchContent_Declare(CxxQt
     UPDATE_DISCONNECTED TRUE)
 
 # Corrosion does not read rust-toolchain.toml. Give it the pinned channel, so the build uses the toolchain of the file.
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/rust-toolchain.toml _araeplay_rust_channel REGEX "^channel *=")
-string(REGEX REPLACE "^channel *= *\"([^\"]+)\".*$" "\\1" Rust_TOOLCHAIN "${_araeplay_rust_channel}")
+file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/rust-toolchain.toml _flutterplay_rust_channel REGEX "^channel *=")
+string(REGEX REPLACE "^channel *= *\"([^\"]+)\".*$" "\\1" Rust_TOOLCHAIN "${_flutterplay_rust_channel}")
 message(STATUS "Rust toolchain of rust-toolchain.toml: ${Rust_TOOLCHAIN}")
 
 FetchContent_MakeAvailable(Corrosion CxxQt)
 
-set(_araeplay_crates araeplay_hello araeplay_theme araeplay_lyrics araeplay_desktop)
+set(_flutterplay_crates flutterplay_hello flutterplay_theme flutterplay_lyrics flutterplay_desktop)
 cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
-    CRATES ${_araeplay_crates}
+    CRATES ${_flutterplay_crates}
     LOCKED
-    # Qt Gui and Qt Quick: the bridge of araeplay_desktop uses QWindow, QColor, QQuickItem, and QSGNode.
+    # Qt Gui and Qt Quick: the bridge of flutterplay_desktop uses QWindow, QColor, QQuickItem, and QSGNode.
     QT_MODULES Qt6::Core Qt6::Gui Qt6::Quick)
 
 # The desktop crate reads the library database with the SQLite of the system, the copy that the Qt SQL driver uses. One process shall hold
 # one copy of SQLite only (RUST_PLAN.md, section 6.2), so the crate does not use the bundled SQLite. The link needs libsqlite3.so, the file
 # that the package sqlite-devel installs. Without that package, give a directory that holds a libsqlite3.so that points at the library.
-set(ARAEPLAY_SQLITE3_LIB_DIR "" CACHE PATH "A directory with libsqlite3.so, for a system without the package sqlite-devel")
-target_link_libraries(araeplay_desktop-static INTERFACE sqlite3)
-if(ARAEPLAY_SQLITE3_LIB_DIR)
-    corrosion_set_env_vars(araeplay_desktop SQLITE3_LIB_DIR=${ARAEPLAY_SQLITE3_LIB_DIR})
-    target_link_directories(araeplay_desktop-static INTERFACE ${ARAEPLAY_SQLITE3_LIB_DIR})
+set(FLUTTERPLAY_SQLITE3_LIB_DIR "" CACHE PATH "A directory with libsqlite3.so, for a system without the package sqlite-devel")
+target_link_libraries(flutterplay_desktop-static INTERFACE sqlite3)
+if(FLUTTERPLAY_SQLITE3_LIB_DIR)
+    corrosion_set_env_vars(flutterplay_desktop SQLITE3_LIB_DIR=${FLUTTERPLAY_SQLITE3_LIB_DIR})
+    target_link_directories(flutterplay_desktop-static INTERFACE ${FLUTTERPLAY_SQLITE3_LIB_DIR})
 endif()
 
 # The desktop crate calls the C++ shim (src/ui/shim: the translated texts and Qt helpers). The dependency goes one way: it does not use the crate.
-# araeplay_mpv (via libmpv2-sys) also calls libmpv, so final binaries linking the static crate need PkgConfig::MPV at link time, just as sqlite3 does.
-target_link_libraries(araeplay_desktop-static INTERFACE Araeplay::shim $<LINK_ONLY:PkgConfig::MPV>)
+# flutterplay_mpv (via libmpv2-sys) also calls libmpv, so final binaries linking the static crate need PkgConfig::MPV at link time, just as sqlite3 does.
+target_link_libraries(flutterplay_desktop-static INTERFACE Flutterplay::shim $<LINK_ONLY:PkgConfig::MPV>)
 
 if(NOT BUILD_TESTING)
     return()
@@ -71,7 +71,7 @@ foreach(check IN ITEMS rust_cargo_test rust_cargo_clippy rust_cargo_fmt)
         TIMEOUT 1800)
 endforeach()
 set_property(TEST rust_cargo_test APPEND PROPERTY
-    ENVIRONMENT "ARAEPLAY_FAKESERVER=$<TARGET_FILE:araeplay-fakeserver>")
+    ENVIRONMENT "FLUTTERPLAY_FAKESERVER=$<TARGET_FILE:flutterplay-fakeserver>")
 
 add_test(NAME rust_core_boundary
     COMMAND bash ${CMAKE_SOURCE_DIR}/tools/mobile/check-core-boundary.sh

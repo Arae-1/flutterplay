@@ -14,7 +14,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestUiWheel : public QObject
 {
@@ -60,14 +60,14 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
+        KLocalizedString::setApplicationDomain("flutterplay");
+        QIcon::setThemeName(qEnvironmentVariable("FLUTTERPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
     /// A notch of the wheel moves a grid of tall cells by half a row at the default setting, and follows the system setting, not by a few pixels.
     void albumGridMovesByHalfARow()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")), 12, 5, 5);
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")), 12, 5, 5);
         QVERIFY(fixture.load());
         QVERIFY(fixture.connectToServer());
         QQuickWindow *window = fixture.window;
@@ -86,7 +86,7 @@ private Q_SLOTS:
     /// The lists keep the distance of the system for a notch of the wheel.
     void songListMovesBySystemDistance()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc2")), 12, 5, 5);
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc2")), 12, 5, 5);
         QVERIFY(fixture.load());
         QVERIFY(fixture.connectToServer());
         QQuickWindow *window = fixture.window;

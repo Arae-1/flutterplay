@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The settings of the offline cache: the offline mode, the folder of the files, and the quality of new downloads.
 SettingsPage {

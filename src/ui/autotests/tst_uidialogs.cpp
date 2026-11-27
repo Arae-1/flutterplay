@@ -13,7 +13,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;

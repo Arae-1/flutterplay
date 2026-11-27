@@ -1,14 +1,14 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# araeplay for Android: product and UX design
+# flutterplay for Android: product and UX design
 
-This document defines what the Android app of araeplay looks like and how it behaves.
+This document defines what the Android app of flutterplay looks like and how it behaves.
 A reader who builds the user interface shall find all decisions here.
 The technical decisions are in [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md).
 
 Related files:
 
 - `images/`: renders of every screen (light mode). `images/dark/`: renders in dark mode.
-- `mockup/araeplay-android-mockup.html`: the interactive mockup. Open the file in a browser.
+- `mockup/flutterplay-android-mockup.html`: the interactive mockup. Open the file in a browser.
   It needs no network, except for the font Roboto Flex. Use the controls at the top to change mode and colour scheme.
 
 How to read the images:
@@ -48,7 +48,7 @@ Not in version 1. Do not build the user interface for these (lyrics and ReplayGa
 - Light, dark, and system modes. An optional pure black background in dark mode.
 - Minimum SDK 36 (Android 16). Target the newest stable SDK (37 on 2026-11-25).
 - Distribution: sideload only. No store listing and no update service.
-- Application ID: `local.arae.araeplay`.
+- Application ID: `local.arae.flutterplay`.
 - Target devices: Pixel 10 Pro and Pixel 6 Pro, both with GrapheneOS.
   The app shall not need Google Play services or any other Google service.
 - The look is native Material 3 Expressive. The app does not copy the look of the desktop app.

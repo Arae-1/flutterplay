@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The offline state of a row or a tile: waiting, downloading, ready, or failed. An item that is not stored shows nothing.
 Kirigami.Icon {

@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Cross test of the settings file using Rust objects and KConfig. The golden files live in rust/crates/araeplay-settings/tests/golden.
+// Cross test of the settings file using Rust objects and KConfig. The golden files live in rust/crates/flutterplay-settings/tests/golden.
 // The test uses a temporary XDG_CONFIG_HOME. It never touches the real settings file or overwrites the golden files.
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/equalizer.cxxqt.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/replay_gain.cxxqt.h"
-#include "araeplay_desktop/src/scrobbler.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/app_shortcuts.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/equalizer.cxxqt.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/replay_gain.cxxqt.h"
+#include "flutterplay_desktop/src/scrobbler.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/shortcutparts.h"
 #include "ui/shim/sortspec.h"
 
@@ -30,12 +30,12 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
-const QString kFileName = QStringLiteral("araeplayrc");
+const QString kFileName = QStringLiteral("flutterplayrc");
 const QString kEscapesGroup = QStringLiteral("Escapes");
 const QString kKConfigWritten = QStringLiteral("kconfig_cpp_written.ini");
 const QString kRustWritten = QStringLiteral("rust_written.ini");
@@ -122,7 +122,7 @@ private:
 
     static QString goldenPath(const QString &name)
     {
-        return QStringLiteral(ARAEPLAY_SETTINGS_GOLDEN_DIR) + QLatin1Char('/') + name;
+        return QStringLiteral(FLUTTERPLAY_SETTINGS_GOLDEN_DIR) + QLatin1Char('/') + name;
     }
 
     void startCoreApp(CoreApp &app, const QString &configFile)
@@ -257,7 +257,7 @@ private Q_SLOTS:
         qputenv("XDG_CONFIG_HOME", m_configHome.path().toUtf8());
         QVERIFY(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation).startsWith(m_configHome.path()));
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()

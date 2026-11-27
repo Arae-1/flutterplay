@@ -5,7 +5,7 @@
 #include <QObject>
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// What the player knows about the audio stream that plays now. A value of 0 or an empty text means "not known".
 /// The values come from mpv: the decoder (codec, sample rate, channels) and the packets that mpv reads (bit rate).
@@ -36,6 +36,6 @@ public:
     }
     friend bool operator==(const StreamInfo &, const StreamInfo &) = default;
 };
-} // namespace Araeplay
+} // namespace Flutterplay
 
-Q_DECLARE_METATYPE(Araeplay::StreamInfo)
+Q_DECLARE_METATYPE(Flutterplay::StreamInfo)

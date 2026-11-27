@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls as QQC2
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The menu of a song row in every list of songs. "Play next" and "Add to queue" act on the song.
 /// "Play" depends on the list, so the list reacts to playRequested(). A list can add more items.

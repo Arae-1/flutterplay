@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// A grid of albums. The properties filter the albums, for example the albums of one artist.
 Kirigami.Page {

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/traywindow.h"
 
-#include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
-#include "araeplay_desktop/src/tray.cxxqt.h"
+#include "flutterplay_desktop/src/global_shortcuts.cxxqt.h"
+#include "flutterplay_desktop/src/tray.cxxqt.h"
 #include "ui/shim/windowactions.h"
 
 #include <QIcon>
@@ -10,9 +10,9 @@
 #include <QObject>
 #include <QWindow>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
-void bindTrayWindow(Araeplay::Rust::TrayIcon *tray, QWindow *previous, QWindow *window)
+void bindTrayWindow(Flutterplay::Rust::TrayIcon *tray, QWindow *previous, QWindow *window)
 {
     if (previous && tray) {
         QObject::disconnect(previous, &QWindow::visibilityChanged, tray, nullptr);
@@ -28,7 +28,7 @@ void bindTrayWindow(Araeplay::Rust::TrayIcon *tray, QWindow *previous, QWindow *
     }
 }
 
-void bindGlobalShortcutsWindow(Araeplay::Rust::GlobalShortcuts *shortcuts, QWindow *previous, QWindow *window)
+void bindGlobalShortcutsWindow(Flutterplay::Rust::GlobalShortcuts *shortcuts, QWindow *previous, QWindow *window)
 {
     if (previous && shortcuts) {
         QObject::disconnect(previous, &QObject::destroyed, shortcuts, nullptr);
@@ -47,7 +47,7 @@ bool isTrayWindowShown(const QWindow *window)
 
 void showTrayWindow(QWindow *window)
 {
-    Araeplay::showAndActivate(window);
+    Flutterplay::showAndActivate(window);
 }
 
 void hideTrayWindow(QWindow *window)
@@ -77,4 +77,4 @@ QByteArray trayIconArgb(const QString &name, int size)
     }
     return bytes;
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

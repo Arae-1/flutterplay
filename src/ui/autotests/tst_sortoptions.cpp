@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The proof of the QObject SortOptions as a thin shim over the Rust rules (src/ui/shim/sortoptions.h, crate araeplay_desktop, module
+// The proof of the QObject SortOptions as a thin shim over the Rust rules (src/ui/shim/sortoptions.h, crate flutterplay_desktop, module
 // sort_options). The contract (SortOptions.json) is compared too.
 #include "testing/metaobjectdump.h"
 #include "ui/shim/sortoptions.h"
@@ -11,7 +11,7 @@
 #include <QJsonObject>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestSortOptionsRs : public QObject
 {
@@ -20,7 +20,7 @@ class TestSortOptionsRs : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void fieldsAndListNamesMatchEachContext()
@@ -98,7 +98,7 @@ private Q_SLOTS:
     /// The shim has the contract of the C++ class (the file of the type). The registration is in qmltypes.h and tst_qmlcontract.
     void theContractOfSortOptionsStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/SortOptions.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/SortOptions.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "SortOptions.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

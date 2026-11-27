@@ -1,0 +1,27 @@
+[package]
+name = "flutterplay_group"
+description = "Group playback sessions, encrypted WebSocket transport, transport links, and group playback controller."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+flutterplay_group_crypto = { path = "../flutterplay-group-crypto" }
+flutterplay_group_discovery = { path = "../flutterplay-group-discovery" }
+flutterplay_group_sync = { path = "../flutterplay-group-sync" }
+flutterplay_group_wire = { path = "../flutterplay-group-wire" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+flutterplay_queue = { path = "../flutterplay-queue" }
+flutterplay_types = { path = "../flutterplay-types" }
+futures-util.workspace = true
+getrandom.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
+tokio-tungstenite.workspace = true
+
+[dev-dependencies]
+flutterplay_group_sync = { path = "../flutterplay-group-sync", features = ["testing"] }

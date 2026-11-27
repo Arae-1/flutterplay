@@ -2,9 +2,9 @@
 #pragma once
 
 // The C++ parts of the Rust object Playback (QML name Player). The header only declares them. The makers (playbackparts.cpp) are compiled
-// with the crate araeplay_desktop, because they need the headers that cxx-qt writes. The other functions are in playback.cpp.
+// with the crate flutterplay_desktop, because they need the headers that cxx-qt writes. The other functions are in playback.cpp.
 //
-// The shim has no logic of the playback: the rules are in araeplay_desktop_logic::playback. The texts are the texts of playback.cpp
+// The shim has no logic of the playback: the rules are in flutterplay_desktop_logic::playback. The texts are the texts of playback.cpp
 // (same msgids and contexts).
 
 #include <QMap>
@@ -14,7 +14,7 @@
 
 #include <QtCore/qmetatype.h>
 
-namespace Araeplay
+namespace Flutterplay
 {
 class Playback;
 namespace Rust
@@ -77,4 +77,4 @@ void traceCoverShown();
 /// Quit the application (QCoreApplication::quit).
 void quitApplication();
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

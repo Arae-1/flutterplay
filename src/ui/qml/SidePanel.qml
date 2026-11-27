@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The panel on the right of the window for miscellaneous things. It has one module at a time. The user switches
 /// the module with the buttons at the top. The window sets it as its context drawer, so Kirigami makes the page

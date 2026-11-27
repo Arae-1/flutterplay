@@ -12,7 +12,7 @@ usage() {
 Usage: tools/mobile/check-core-boundary.sh [--help]
 
 Run 'cargo tree -e normal --locked' for every core/mobile crate (and bundled feature
-variants for araeplay_core, araeplay_store, and araeplay_offline) and fail if any
+variants for flutterplay_core, flutterplay_store, and flutterplay_offline) and fail if any
 forbidden desktop or Linux-specific dependency appears.
 EOF
 }
@@ -40,41 +40,41 @@ if ! command -v cargo >/dev/null 2>&1; then
     exit 1
 fi
 
-# Note: araeplay_theme is not a core crate. With its default feature `cxx` it is a desktop
+# Note: flutterplay_theme is not a core crate. With its default feature `cxx` it is a desktop
 # cxx bridge crate (imported by cxx_qt_import_crate in rust/CMakeLists.txt). Without the
 # feature it is pure Rust, and the Android crate uses it that way. The script checks that case below.
 CORE_CRATES=(
-    araeplay_types
-    araeplay_platform
-    araeplay_api
-    araeplay_store
-    araeplay_queue
-    araeplay_playback
-    araeplay_offline
-    araeplay_lrc
-    araeplay_group_wire
-    araeplay_group_crypto
-    araeplay_group_sync
-    araeplay_group_discovery
-    araeplay_group
-    araeplay_core
+    flutterplay_types
+    flutterplay_platform
+    flutterplay_api
+    flutterplay_store
+    flutterplay_queue
+    flutterplay_playback
+    flutterplay_offline
+    flutterplay_lrc
+    flutterplay_group_wire
+    flutterplay_group_crypto
+    flutterplay_group_sync
+    flutterplay_group_discovery
+    flutterplay_group
+    flutterplay_core
 )
 
 BUNDLED_CRATES=(
-    araeplay_core
-    araeplay_store
-    araeplay_offline
+    flutterplay_core
+    flutterplay_store
+    flutterplay_offline
 )
 
 FORBIDDEN_DEPS=(
-    araeplay_desktop
-    araeplay_desktop_logic
-    araeplay_platform_linux
-    araeplay_mpv
-    araeplay_hello
-    araeplay_lyrics
-    araeplay_group_ffi
-    araeplay_group_ffi_testing
+    flutterplay_desktop
+    flutterplay_desktop_logic
+    flutterplay_platform_linux
+    flutterplay_mpv
+    flutterplay_hello
+    flutterplay_lyrics
+    flutterplay_group_ffi
+    flutterplay_group_ffi_testing
     cxx
     cxx-qt
     zbus
@@ -128,8 +128,8 @@ for crate in "${BUNDLED_CRATES[@]}"; do
     check_crate_tree "$crate" --features bundled
 done
 
-# The Android build of araeplay_theme has no cxx bridge.
-check_crate_tree araeplay_theme --no-default-features
+# The Android build of flutterplay_theme has no cxx bridge.
+check_crate_tree flutterplay_theme --no-default-features
 
 if [[ "$failures" -gt 0 ]]; then
     printf '\nCore boundary check failed (%d violation(s)).\n' "$failures" >&2

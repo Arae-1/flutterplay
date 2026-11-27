@@ -8,7 +8,7 @@
 #include <QObject>
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace Discovery
 {
@@ -46,7 +46,7 @@ Q_SIGNALS:
     void published(bool success);
 };
 
-/// Finds services of the type `_araeplay._tcp` and resolves them.
+/// Finds services of the type `_flutterplay._tcp` and resolves them.
 class DiscoveryBrowserBackend : public QObject
 {
     Q_OBJECT
@@ -61,7 +61,7 @@ public:
 
 Q_SIGNALS:
     /// A service is new, or the data of a known service changed.
-    void serviceResolved(const Araeplay::DiscoveredService &service);
+    void serviceResolved(const Flutterplay::DiscoveredService &service);
     void serviceRemoved(const QString &key);
 };
-} // namespace Araeplay
+} // namespace Flutterplay

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_discordcontroller.cpp to the Rust object DiscordController (crate araeplay_desktop, module discord).
+// The port of src/ui/glue/autotests/tst_discordcontroller.cpp to the Rust object DiscordController (crate flutterplay_desktop, module discord).
 // The sockets are in a temporary folder: no test talks to a real Discord. The case names are the names of tst_discordcontroller.cpp.
-#include "araeplay_desktop/src/discord.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/discord.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakediscord.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/discordparts.h"
@@ -21,8 +21,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 namespace State
 {
 constexpr int Stopped = 0;
@@ -118,7 +118,7 @@ private Q_SLOTS:
         QVERIFY(!f->discord->property("enabled").toBool());
         QVERIFY(!f->discord->property("canEnable").toBool());
         QVERIFY(f->discord->property("applicationId").toString().isEmpty());
-        QCOMPARE(f->discord->property("largeImageKey").toString(), QStringLiteral("araeplay"));
+        QCOMPARE(f->discord->property("largeImageKey").toString(), QStringLiteral("flutterplay"));
         QVERIFY(f->discord->property("smallImageKey").toString().isEmpty());
         QCOMPARE(f->discord->property("playingDetails").toString(), QStringLiteral("{title}"));
         QCOMPARE(f->discord->property("playingState").toString(), QStringLiteral("{artist}"));
@@ -288,7 +288,7 @@ private Q_SLOTS:
         f->discord->resetToDefaults();
         QVERIFY(!changed.isEmpty());
         QCOMPARE(f->discord->property("playingDetails").toString(), QStringLiteral("{title}"));
-        QCOMPARE(f->discord->property("largeImageKey").toString(), QStringLiteral("araeplay"));
+        QCOMPARE(f->discord->property("largeImageKey").toString(), QStringLiteral("flutterplay"));
         QVERIFY(f->discord->property("showTimer").toBool());
         QCOMPARE(f->discord->property("applicationId").toString(), kId);
         QVERIFY(f->discord->property("enabled").toBool());
@@ -312,7 +312,7 @@ private Q_SLOTS:
     /// The Rust object keeps the contract of the C++ class (DiscordController.json).
     void theContractOfDiscordControllerStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/DiscordController.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/DiscordController.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "DiscordController.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The test of the image provider shim for "image://cover/" (src/ui/shim/coverprovider.{h,cpp}). The core runs as in the application: the
 // Rust Backend connects to the fake server, and the requests go through the Rust function cover_art_bytes. The fake server only.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "ui/shim/coverprovider.h"
 
@@ -19,8 +19,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 class TestCoverProviderRs : public QObject
 {
@@ -59,7 +59,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()

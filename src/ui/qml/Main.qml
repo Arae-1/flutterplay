@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 Kirigami.ApplicationWindow {
     id: root
@@ -28,7 +28,7 @@ Kirigami.ApplicationWindow {
     /// "Back" has a page to show: a page above the first page of the stack, or a state in the history.
     readonly property bool canGoBack: history.length > 0 || pageStack.depth > 1
 
-    title: i18nc("@title:window", "araeplay")
+    title: i18nc("@title:window", "flutterplay")
     minimumWidth: Kirigami.Units.gridUnit * 20
     minimumHeight: Kirigami.Units.gridUnit * 20
     width: Kirigami.Units.gridUnit * 60
@@ -50,7 +50,7 @@ Kirigami.ApplicationWindow {
         if (stackEntries.length > 0 && sameEntry(stackEntries[stackEntries.length - 1], entry)) {
             return;
         }
-        const component = Qt.createComponent("local.arae.araeplay.app", page);
+        const component = Qt.createComponent("local.arae.flutterplay.app", page);
         const item = component.createObject(null, Object.assign({}, entry.properties, creation));
         pageHandle.createObject(item, {
             pageRow: pageStack,

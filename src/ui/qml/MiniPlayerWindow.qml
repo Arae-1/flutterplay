@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// A small window with the song that plays and the buttons of the player. It is not a mode of the main window. The main window
 /// makes one instance and shows it again. A close of the window only hides it. The application does not quit and the main window

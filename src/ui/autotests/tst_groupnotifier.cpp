@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_groupnotifier.cpp to the Rust object GroupNotifier (crate araeplay_desktop, module group_notifier).
+// The port of src/ui/glue/autotests/tst_groupnotifier.cpp to the Rust object GroupNotifier (crate flutterplay_desktop, module group_notifier).
 // The case names are the names of tst_groupnotifier.cpp. The C++ test emits the signals of GroupPlayback. The Rust object takes the
 // updates of the core, so the test sends the same events with the hooks group_feed_event and group_feed_state of testing.rs.
 //
@@ -10,8 +10,8 @@
 //  - The option "Notify about group events" is not in AppSettings yet (S11). The test sets it with setNotifyGroupEvents.
 //  - The window state is the C++ interface WindowState, as in the C++ test (FakeWindowState).
 //  - The Rust object takes an update in the next turn of the event loop, so each feed runs the event loop once.
-#include "araeplay_desktop/src/group_notifier.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/group_notifier.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
 #include "ui/autotests/fakenotificationsender.h"
 
@@ -26,8 +26,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 using Kind = NotificationSender::Kind;
 
 namespace
@@ -96,7 +96,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void noWindowGivesAPopupAndAWindowGivesAMessage()
@@ -303,7 +303,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (GroupNotifier.json: the property and the signals).
     void theContractOfGroupNotifierStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/GroupNotifier.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/GroupNotifier.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "GroupNotifier.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

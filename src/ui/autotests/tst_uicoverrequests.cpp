@@ -16,7 +16,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::EnumArg;
 using Testing::child;
 using Testing::invoke;
@@ -133,13 +133,13 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 
     void layoutChangesDoNotRequestAgain()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")));
         auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
@@ -175,7 +175,7 @@ private Q_SLOTS:
     /// The setting is off by default. Then the list of artists shows the initials and sends no request for an image.
     void artistImagesAreNotRequestedWhileTheSettingIsOff()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-off")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc-artists-off")));
         auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
@@ -195,7 +195,7 @@ private Q_SLOTS:
     /// With the setting on, the list loads the image of an artist from the server. An artist without an image keeps the initials.
     void artistImagesAreShownWhileTheSettingIsOn()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artists-on")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc-artists-on")));
         fixture.server.artistsWithoutImage.insert(2);
         auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
@@ -230,7 +230,7 @@ private Q_SLOTS:
     /// The page of an artist shows the image in its head when the setting is on, and the initials when it is off.
     void theArtistPageShowsTheImageInItsHead()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-artist-page")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc-artist-page")));
         auto *provider = newCountingProvider(fixture);
         QVERIFY(fixture.load(provider));
         QVERIFY(fixture.connectToServer());
@@ -253,7 +253,7 @@ private Q_SLOTS:
     /// The popup of the downloads asks for covers only while it is open. A closed popup makes no request.
     void theClosedOfflinePopupRequestsNoCover()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc-popup")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc-popup")));
         fixture.server.serveSongFiles = true;
         fixture.setFreeSpaceBytes(100LL * 1024 * 1024 * 1024);
         auto *provider = newCountingProvider(fixture);

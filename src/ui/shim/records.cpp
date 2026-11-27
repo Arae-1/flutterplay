@@ -11,7 +11,7 @@
 #include <QLocale>
 #include <QMetaProperty>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 namespace
 {
@@ -102,4 +102,4 @@ QVariant songVariant(const QMap<QString, QVariant> &fields)
     song.replayGainFallbackGain = real("replayGainFallbackGain");
     return QVariant::fromValue(song);
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

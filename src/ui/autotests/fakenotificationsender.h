@@ -8,7 +8,7 @@
 
 #include <QList>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 class FakeNotificationSender : public NotificationSender
 {
@@ -54,4 +54,4 @@ public:
 
     bool active = false;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

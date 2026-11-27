@@ -2,7 +2,7 @@
 #pragma once
 
 // Close guard for the main window.
-// This event filter delegates all close decisions to `Araeplay::Rust::CloseToTrayGuard` (`araeplay_desktop_logic::tray::CloseToTrayState`).
+// This event filter delegates all close decisions to `Flutterplay::Rust::CloseToTrayGuard` (`flutterplay_desktop_logic::tray::CloseToTrayState`).
 
 #include "rust/cxx.h"
 
@@ -12,14 +12,14 @@
 
 class QWindow;
 
-namespace Araeplay::Rust
+namespace Flutterplay::Rust
 {
 class AppSettings;
 class TrayIcon;
 struct CloseToTrayGuard;
-} // namespace Araeplay::Rust
+} // namespace Flutterplay::Rust
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// Handles close events on the main window and application quit events.
 ///
@@ -30,8 +30,8 @@ class CloseToTray : public QObject
 
 public:
     CloseToTray(QWindow *window,
-                const Araeplay::Rust::AppSettings *settings,
-                const Araeplay::Rust::TrayIcon *tray,
+                const Flutterplay::Rust::AppSettings *settings,
+                const Flutterplay::Rust::TrayIcon *tray,
                 std::function<bool()> needsConfirmation = {},
                 QObject *parent = nullptr);
     ~CloseToTray() override;
@@ -45,10 +45,10 @@ protected:
 
 private:
     QWindow *m_window;
-    const Araeplay::Rust::AppSettings *m_settings;
-    const Araeplay::Rust::TrayIcon *m_tray;
+    const Flutterplay::Rust::AppSettings *m_settings;
+    const Flutterplay::Rust::TrayIcon *m_tray;
     bool m_quitOnLastWindowClosed;
     std::function<bool()> m_needsConfirmation;
-    ::rust::Box<Araeplay::Rust::CloseToTrayGuard> m_guard;
+    ::rust::Box<Flutterplay::Rust::CloseToTrayGuard> m_guard;
 };
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

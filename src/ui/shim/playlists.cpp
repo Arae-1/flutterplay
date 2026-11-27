@@ -8,7 +8,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString playlistSongId(const QVariant &value)
 {
@@ -22,7 +22,7 @@ QString queueCodeErrorText(int code)
 {
     switch (code) {
     case 0:
-        return i18nc("@info", "This is not an Araeplay queue code.");
+        return i18nc("@info", "This is not an Flutterplay queue code.");
     case 1:
         return i18nc("@info", "This queue code is from a newer version of the application. Update the application to read it.");
     case 2:
@@ -101,4 +101,4 @@ QString localPathOf(const QUrl &url)
 {
     return url.isLocalFile() ? url.toLocalFile() : QString();
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

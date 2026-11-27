@@ -8,7 +8,7 @@
 #include <QImage>
 #include <QWindow>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 void notifierSend(NotificationSender *sender, int kind, const QString &title, const QString &text, const std::uint8_t *coverBytes, std::size_t coverLen)
 {
@@ -39,4 +39,4 @@ std::uint64_t focusWindowStatus(bool &visible, bool &minimized)
     minimized = window->visibility() == QWindow::Minimized;
     return reinterpret_cast<std::uint64_t>(window);
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

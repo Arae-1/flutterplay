@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# araeplay for Android: offline listening, design and technical plan
+# flutterplay for Android: offline listening, design and technical plan
 
 This document defines the offline feature of the Android app. It has two parts.
 Part A is the product and UX design. Part B is the technical plan, with milestones and tests.
@@ -324,9 +324,9 @@ and `primary` on `surface-container-highest`.
 
 | # | Fact | Source |
 |---|---|---|
-| F1 | The core makes its own downloader (`ReqwestDownloader`, tokio and reqwest) and an `OfflineManager` when the transport starts. `Platform` has no downloader field. So Android needs no Kotlin transfer engine. | `araeplay-core/src/core.rs` (near line 320), `handle.rs` |
+| F1 | The core makes its own downloader (`ReqwestDownloader`, tokio and reqwest) and an `OfflineManager` when the transport starts. `Platform` has no downloader field. So Android needs no Kotlin transfer engine. | `flutterplay-core/src/core.rs` (near line 320), `handle.rs` |
 | F2 | The note "Platform needs a downloader" in FEATURE_PARITY.md section 10 is old. **Closed in O3** (FEATURE_PARITY.md is updated). | `docs/android/FEATURE_PARITY.md` |
-| F3 | The default folder of the files is `data_dir/offline`. Android sets `data_dir = filesDir/core`. So the default folder is `filesDir/core/offline`. | `offline_settings.rs`, `AraeplayApplication.kt` |
+| F3 | The default folder of the files is `data_dir/offline`. Android sets `data_dir = filesDir/core`. So the default folder is `filesDir/core/offline`. | `offline_settings.rs`, `FlutterplayApplication.kt` |
 | F4 | A pin needs `storage_chosen`. Without it the core sends `FolderChoiceNeeded` and waits for `ConfirmFolder`. | `types.rs` (`Command::Pin`) |
 | F5 | The core reads the files with `std::fs` paths. A Storage Access Framework URI cannot work. | `offline_storage.rs` |
 | F6 | The core gives the path of a ready file to the player as a bare path, with `local: true`. | `playback_controller.rs` (`stream_start_at`) |
@@ -337,12 +337,12 @@ and `primary` on `surface-container-highest`.
 | F11 | The core sets `downloads.set_allowed(!offline)` on each change of the offline state. `StopReason::NotAllowed` means "offline". | `core.rs` (`offline_changed`), `offline_downloader.rs` |
 | F12 | The downloader runs 2 files in parallel (maximum 3), keeps 100 MiB of free space (`FREE_SPACE_MARGIN`), and tries a file 4 times. | `offline_downloader.rs` |
 | F13 | The downloader loads covers at 512 px and lyrics for the pins. The library cache (SQLite) holds the metadata. | `offline_downloader.rs` (`COVER_SIZE`, `LYRICS_BATCH`) |
-| F14 | The redirect rule of the downloader stopped only a redirect from https to http. It did not use `ConfirmedOrigins`. A redirect from one http origin to another unconfirmed http origin went on. **Closed in O1.** | `reqwest_downloader.rs`, `araeplay-api/src/reqwest_transport.rs` (`redirect_policy`) |
+| F14 | The redirect rule of the downloader stopped only a redirect from https to http. It did not use `ConfirmedOrigins`. A redirect from one http origin to another unconfirmed http origin went on. **Closed in O1.** | `reqwest_downloader.rs`, `flutterplay-api/src/reqwest_transport.rs` (`redirect_policy`) |
 | F15 | The core writes scrobbles and "now playing" to the write queue (a SQLite table) when offline, and sends them later. | `scrobble.rs`, `write_queue.rs` |
 | F16 | The UniFFI handle had no offline command, no offline update, and no `playable_only` in `ListFilter`. `notices.rs` returned `None` for `FolderChoiceNeeded` and `Redownload*`. **Closed in O3**, except the two commands of O4. | `handle.rs`, `library.rs`, `notices.rs` |
-| F17 | `Song` has the field `size` (bytes). The core can check a limit at the pin. | `araeplay-types/src/records.rs` |
-| F18 | `Core::cover_art_offline_file(cover_art_id)` exists. UniFFI does not export it. | `araeplay-core/src/queries.rs` |
-| F19 | The core has a downloader with the configuration of the Android crate: a pinned album downloads into `data_dir/offline`, and the core gives the path of the file to the player. | **Verified (code, test)**. O0: `offline_tests.rs` in `araeplay-android` |
+| F17 | `Song` has the field `size` (bytes). The core can check a limit at the pin. | `flutterplay-types/src/records.rs` |
+| F18 | `Core::cover_art_offline_file(cover_art_id)` exists. UniFFI does not export it. | `flutterplay-core/src/queries.rs` |
+| F19 | The core has a downloader with the configuration of the Android crate: a pinned album downloads into `data_dir/offline`, and the core gives the path of the file to the player. | **Verified (code, test)**. O0: `offline_tests.rs` in `flutterplay-android` |
 
 ### 9.2 Job that keeps the downloads alive
 
@@ -381,7 +381,7 @@ Flow:
    A user action ("Try again", "Resume", "Go online") that makes files wait again schedules a new job from the visible app.
 5. `onStopJob` logs the stop reason and ends the collection. It returns `true` (the system retries) only while files wait and the user did not pause.
    **Plan correction (O7):** the retry of the system does not start. After `cmd jobscheduler timeout` (stop reason 3) the system keeps the job as "ready" (`Num failures: 1`, back-off 30 s, "started as UIJ: false") and never runs it, for more than 3 minutes, also while the app is visible. So `onStopJob` also calls `OfflineJobScheduler.jobStopped()`. When the app is visible, the scheduler schedules a new user-initiated job one second later (the job came again after 1 s in the tests). When the app is not visible, the system retry stays (it did not run in 40 s either), and the next visit of the user changes the inputs of the scheduler, which schedules the job. The core goes on with the transfers while the process lives, so a stop of the job does not interrupt a file: the stop only removes the notification for about one second.
-6. A pin that the core makes from a sync at the start of the app also schedules the job (step 1, the activity is STARTED). The scheduling runs on a change of the three values "job wanted", "app visible", and "Wi-Fi only" (`OfflineJobScheduler`). Scheduling again while the job runs would stop it, so the app does not schedule on each count. The app is visible while one activity is started (`ActivityLifecycleCallbacks` in `AraeplayApplication`).
+6. A pin that the core makes from a sync at the start of the app also schedules the job (step 1, the activity is STARTED). The scheduling runs on a change of the three values "job wanted", "app visible", and "Wi-Fi only" (`OfflineJobScheduler`). Scheduling again while the job runs would stop it, so the app does not schedule on each count. The app is visible while one activity is started (`ActivityLifecycleCallbacks` in `FlutterplayApplication`).
 
 The media playback service keeps the process alive while music plays. The job and the playback service are independent.
 
@@ -408,7 +408,7 @@ Change in the core (milestone O4):
 
 Change in Android:
 
-- `AraeplayApplication` sends `SetDownloadNetworkAllowed(!(wifiOnly && metered))` at the start and at each change of `NetworkMeter.metered` or of the setting. The value is `true` while the setting is off.
+- `FlutterplayApplication` sends `SetDownloadNetworkAllowed(!(wifiOnly && metered))` at the start and at each change of `NetworkMeter.metered` or of the setting. The value is `true` while the setting is off.
 - The job constraint (section 9.2) matches the same rule, so the system also stops the job on a metered network.
 - The status row shows "Waits for Wi-Fi" with the action "Download now". The action sends `SetDownloadNetworkAllowed(true)` for the run, until the network changes (a one-time permission for this metered network). The setting stays on.
   This is the only way to download on mobile data without turning the setting off. The user accepted decision D4. **Verified (test, O6)**: `OfflineScreensTest.theNetworkRuleHoldsTheFilesAndDownloadNowReleasesThem`. **Plan correction (O6):** the job constraint `NOT_METERED` would hold the job while the files load. So `OfflineJobScheduler` gets the value `wifiOnly && !downloadNow`, and the job is scheduled again without the constraint. The release ends when the network changes or the user changes the rule.
@@ -445,7 +445,7 @@ Gap F14. A download URL holds the login token. A redirect from the confirmed htt
 
 Done in milestone O1 (Rust only):
 
-1. `araeplay-api` exports the redirect policy: `redirect_policy(Attempt, &ConfirmedOrigins) -> Action` (the body of the old private function, with `MAX_REDIRECTS`).
+1. `flutterplay-api` exports the redirect policy: `redirect_policy(Attempt, &ConfirmedOrigins) -> Action` (the body of the old private function, with `MAX_REDIRECTS`).
    `ReqwestTransport` calls it. The rule stays the same: stop at 50 redirects, stop `https` to `http`, stop a change to another http origin that the set does not hold.
 2. `ReqwestDownloader::new(handle, confirmed: ConfirmedOrigins)` uses the same function. The copy in `reqwest_downloader.rs` is gone.
 3. `Core` gives a clone of `confirmed_origins` to the downloader. The core already keeps the set in step with the open session (`set_profile`, `clear`, **verified (code)**).
@@ -454,9 +454,9 @@ Done in milestone O1 (Rust only):
    That is not so (**verified (code)**): `retry_failed` requeues every failed file and the `retryable` flag of `DownloadOutcome` is not read.
    So a blocked file gets the 4 tries like every network failure, and "Try again" starts it again. It fails again until the set changes. No rule was added. A rule would need a new code
    in `OfflineErrorCode`, and the desktop text list would need a new text.
-5. Tests. `araeplay-offline/tests/redirects.rs` runs the downloader against small http servers: same origin goes on, a confirmed origin goes on, an unconfirmed origin stops
+5. Tests. `flutterplay-offline/tests/redirects.rs` runs the downloader against small http servers: same origin goes on, a confirmed origin goes on, an unconfirmed origin stops
    (and the target gets no request), an address that the user did not confirm does not count, and a chain of more than 50 redirects stops.
-   **Plan correction:** the two cases with TLS (https to http stops, http to https goes on) are in `araeplay-api/tests/redirects.rs`, not in the downloader tests.
+   **Plan correction:** the two cases with TLS (https to http stops, http to https goes on) are in `flutterplay-api/tests/redirects.rs`, not in the downloader tests.
    The downloader checks the certificate and the test server has a self-signed one. The two tests use a client with the shared function and `tls_danger_accept_invalid_certs`
    (the method `danger_accept_invalid_certs` is deprecated in reqwest 0.13.5, **verified (code)** in the sources of the crate). The case "https to http stops" had no test before.
 6. The Kotlin `PlainHttpInterceptor` (OkHttp) is not involved: the downloader uses reqwest, not OkHttp.
@@ -490,7 +490,7 @@ The mini player, the player, and the queue show no extra offline state.
 
 ## 12. UniFFI surface
 
-All names are for `CoreHandle` in `rust/crates/araeplay-android/src/handle.rs`. Types are slim records (the style of `library.rs`). The core types are not exported as they are.
+All names are for `CoreHandle` in `rust/crates/flutterplay-android/src/handle.rs`. Types are slim records (the style of `library.rs`). The core types are not exported as they are.
 
 Commands (each is a thin call that sends the core command of the same name):
 
@@ -563,7 +563,7 @@ Done in milestone O8 (`AudioCache.kt`, `ExoAudioPlayer.kt`). Every Media3 name b
 
 - Classes (**verified (docs, sources 1.11.1)**): `SimpleCache(File, CacheEvictor, DatabaseProvider)`, `LeastRecentlyUsedCacheEvictor(long maxBytes)`, `StandaloneDatabaseProvider(Context)`, `CacheDataSource.Factory`.
   `NoOpCacheEvictor` is for a download cache that must not evict, so it is not used. The constructor with a `DatabaseProvider` stores the index in SQLite (`exoplayer_internal.db`). The constructor without it is deprecated.
-- One `SimpleCache` for the folder, built once and kept by the application (`AraeplayApplication.audioCache`). **Verified (sources)**: a second instance on the same folder throws `IllegalStateException("Another SimpleCache instance uses the folder: ...")`.
+- One `SimpleCache` for the folder, built once and kept by the application (`FlutterplayApplication.audioCache`). **Verified (sources)**: a second instance on the same folder throws `IllegalStateException("Another SimpleCache instance uses the folder: ...")`.
   The cache is built lazily, when the first data source is made. That runs on the loader thread of ExoPlayer, so the main thread never waits for it.
 - Folder: `filesDir/audio-cache`, not `cacheDir`. The system can delete files of `cacheDir` when storage is low (**verified (docs)**), and `SimpleCache` keeps an index of its files. The system "Clear cache" button does not clear it. The app has its own button.
   **Verified (sources)**: the constructor deletes every file in the folder that it does not know, so the folder is for the cache only.
@@ -573,7 +573,7 @@ Done in milestone O8 (`AudioCache.kt`, `ExoAudioPlayer.kt`). Every Media3 name b
 - Used size: `SimpleCache.getCacheSpace()` (Kotlin: `cacheSpace`, **verified (sources)**), the bytes of all spans on the disk.
 - Cache key: the stream address has a new login salt on each request, so the address cannot be the key (ANDROID_ARCHITECTURE.md section 8). The key is `profile/song/limit-format`, for example `0f3a.../s0-0-0/128-mp3` (limit 0 and the server default format give `.../0-`).
   The profile id is the id of the server profile of the core. The limit and the format are the stream quality of the core at the time of the request. The server sends other bytes for each pair, so they are part of the key.
-  **Decision D6 as built:** the core gives the key. `LoadRequest.cache_key` and `NextTrack.cache_key` are new fields of the platform trait (`araeplay-platform`), and the controller sets them from a new `CacheKeyProvider` (`Shared::cache_key` in `stream_urls.rs`).
+  **Decision D6 as built:** the core gives the key. `LoadRequest.cache_key` and `NextTrack.cache_key` are new fields of the platform trait (`flutterplay-platform`), and the controller sets them from a new `CacheKeyProvider` (`Shared::cache_key` in `stream_urls.rs`).
   UniFFI: `LoadSpec.cache_key` and `NextTrackSpec.cache_key`. The key is empty for a local file, for a stream that starts at an offset (`seek_url`), for a radio station, and in a group. mpv and the group player ignore the field.
   The player sets `MediaItem.Builder.setCustomCacheKey(key)` (**verified (sources)**: the method exists, its documentation says "only used for progressive streams", and `ProgressiveMediaPeriod` puts the key in `DataSpec.Builder.setKey`; the streams of a Subsonic server are progressive). With no key the player sets none.
 - **Plan correction (O8):** the plan said that a stream with no key needs "a separate non-caching factory (guess)". The cause is different. `CacheKeyFactory.DEFAULT` uses `dataSpec.key` when it is set, **else the address** (**verified (sources)**). A request without a key through a `CacheDataSource` would then be stored under its salted address,
@@ -632,8 +632,8 @@ Each milestone ends with a commit. All builds and tests run on the remote builde
 
 | # | Milestone | Content | Tests |
 |---|---|---|---|
-| O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `araeplay-android/src/offline_tests.rs` (the crate is a `cdylib`, so an integration test in `tests/` cannot link it): pin, wait for the files, play a song, the player gets the path of the file |
-| O1 | Redirect policy | Section 10 | `araeplay-offline/tests/redirects.rs` (five cases, http), `araeplay-api/tests/redirects.rs` (two new cases with TLS, and the old cases still pass) |
+| O0 | Check | Confirm F19: a core test with the Android crate config that pins an album on the fake server and downloads it | Rust test in `flutterplay-android/src/offline_tests.rs` (the crate is a `cdylib`, so an integration test in `tests/` cannot link it): pin, wait for the files, play a song, the player gets the path of the file |
+| O1 | Redirect policy | Section 10 | `flutterplay-offline/tests/redirects.rs` (five cases, http), `flutterplay-api/tests/redirects.rs` (two new cases with TLS, and the old cases still pass) |
 | O2 | Local playback | Section 13.1 | Instrumented test `LocalPlaybackTest` (7 cases): a WAV file plays by path; a name with `#`, `?`, `%`, a space, and a non-ASCII letter plays; a seek inside a file; local to local; stream to local; local to stream; a missing file gives the error `IO_FILE_NOT_FOUND` and the next load plays. JVM test `MediaAddressTest` (3 cases) of the path to address rule |
 | O3 | UniFFI surface | Section 12 without O4 items. Update FEATURE_PARITY.md (F2). Free space call | Rust tests in `offline.rs`, `notices.rs`, and `offline_tests.rs` (each command reaches the core; `pins()` rows; `playable_only` in lists and in the song ids of `play_list`; the update cases; `FolderChoiceNeeded` has no message; sign out deletes the files); instrumented `OfflineCoreTest` (2 cases, the bindings and `statvfs` on Android). No Kotlin JVM test: the Kotlin side of O3 only forwards the values |
 | O4 | Core gates and limit, and the first download in the app | **Re-scoped (plan correction):** the first plan had the core part only. The user asked that O4 ends with a download that works in the app (pin, progress, notification, play with no server). So O4 has the core part (`SetDownloadNetworkAllowed`, `StopReason::Metered`, `SetDownloadLimit`, `PinError::OverLimit`) and a thin vertical slice: the start sequence of section 14 (folder, network rule, limit), the toggle "Available offline" in the album and the playlist screens (with the state and the progress ring), the download job and its notification with "Pause" and "Resume" (the main part of O7), and the settings `downloadWifiOnly` and `downloadLimitGib` without a screen. O5 keeps: menu items, the player row, state icons on rows and tiles, badges, the remove dialog. O6 keeps: the screens and the rows of the settings, "Download now". O7 keeps: the tests of stops and restarts of the job, and the denied permission | Rust tests: four gate combinations (and the pause order); a file in transfer when the gate closes; the limit refuses a pin that is too big; the limit counts songs that other pins already hold only once; the limit deletes nothing; the handle (`Metered`, `OverLimit`). JVM `OfflineRulesTest` (6 cases). Instrumented `DownloadFlowTest` in two phases (`tools/mobile/check-offline-download.sh`): pin on a metered network (the downloads wait), turn the rule off, see the notification, all files come, stop the fake server, play the downloaded song |

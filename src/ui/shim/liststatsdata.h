@@ -7,7 +7,7 @@
 #include <QObject>
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// Summary values for a listening period.
 struct ListeningSummary {
@@ -82,7 +82,7 @@ struct TopSongStat {
     Q_PROPERTY(QString coverArtKey READ coverArtKey)
     Q_PROPERTY(qint64 durationMs MEMBER durationMs)
     Q_PROPERTY(int playCount MEMBER playCount)
-    Q_PROPERTY(Araeplay::Song song READ songValue CONSTANT)
+    Q_PROPERTY(Flutterplay::Song song READ songValue CONSTANT)
 
 public:
     QString songId;
@@ -119,10 +119,10 @@ public:
     QString date;
     int playCount = 0;
 };
-} // namespace Araeplay
+} // namespace Flutterplay
 
-Q_DECLARE_METATYPE(Araeplay::ListeningSummary)
-Q_DECLARE_METATYPE(Araeplay::TopArtistStat)
-Q_DECLARE_METATYPE(Araeplay::TopAlbumStat)
-Q_DECLARE_METATYPE(Araeplay::TopSongStat)
-Q_DECLARE_METATYPE(Araeplay::DailyPlayCount)
+Q_DECLARE_METATYPE(Flutterplay::ListeningSummary)
+Q_DECLARE_METATYPE(Flutterplay::TopArtistStat)
+Q_DECLARE_METATYPE(Flutterplay::TopAlbumStat)
+Q_DECLARE_METATYPE(Flutterplay::TopSongStat)
+Q_DECLARE_METATYPE(Flutterplay::DailyPlayCount)

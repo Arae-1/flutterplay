@@ -3,7 +3,7 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString bookmarkOfflineText()
 {
@@ -24,4 +24,4 @@ QString bookmarkDeletedText()
 {
     return i18nc("@info", "Bookmark deleted.");
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

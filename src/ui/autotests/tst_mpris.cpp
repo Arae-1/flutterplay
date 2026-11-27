@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_mpris.cpp to the Rust object MprisLink (crate araeplay_desktop, module mpris_link).
+// The port of src/ui/glue/autotests/tst_mpris.cpp to the Rust object MprisLink (crate flutterplay_desktop, module mpris_link).
 // The tests use a private session bus (dbus-daemon), the fake server, and the scripted player.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/mpris_link.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/mpris_link.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "ui/shim/enums.h"
 
@@ -34,12 +34,12 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
-const QString kService = QStringLiteral("org.mpris.MediaPlayer2.araeplay");
+const QString kService = QStringLiteral("org.mpris.MediaPlayer2.flutterplay");
 const QString kPath = QStringLiteral("/org/mpris/MediaPlayer2");
 const QString kPlayer = QStringLiteral("org.mpris.MediaPlayer2.Player");
 const QString kRoot = QStringLiteral("org.mpris.MediaPlayer2");
@@ -199,7 +199,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C");
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
 
@@ -242,8 +242,8 @@ private Q_SLOTS:
     {
         auto f = makeFixture();
         Client client(f->bus);
-        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("araeplay"));
-        QCOMPARE(client.get(kRoot, QStringLiteral("DesktopEntry")).toString(), QStringLiteral("local.arae.araeplay"));
+        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("flutterplay"));
+        QCOMPARE(client.get(kRoot, QStringLiteral("DesktopEntry")).toString(), QStringLiteral("local.arae.flutterplay"));
         QCOMPARE(client.get(kRoot, QStringLiteral("HasTrackList")).toBool(), false);
         QCOMPARE(client.get(kRoot, QStringLiteral("CanQuit")).toBool(), true);
         QCOMPARE(client.get(kRoot, QStringLiteral("CanRaise")).toBool(), true);
@@ -293,7 +293,7 @@ private Q_SLOTS:
         const QVariantMap metadata = client.metadata();
         const QString trackId = metadata.value(QStringLiteral("mpris:trackid")).value<QDBusObjectPath>().path();
         QVERIFY(QDBusObjectPath(trackId).path() == trackId);
-        QVERIFY(trackId.startsWith(QStringLiteral("/local/arae/araeplay/track/")));
+        QVERIFY(trackId.startsWith(QStringLiteral("/local/arae/flutterplay/track/")));
         QCOMPARE(metadata.value(QStringLiteral("xesam:title")).toString(), QStringLiteral("Song 0000-0-00"));
         QCOMPARE(metadata.value(QStringLiteral("xesam:album")).toString(), QStringLiteral("Album 0000-0"));
         QCOMPARE(metadata.value(QStringLiteral("xesam:artist")).toStringList(), QStringList{QStringLiteral("Artist 0000")});
@@ -403,7 +403,7 @@ private Q_SLOTS:
 
         // A wrong track id, a negative position, and a position after the end do nothing.
         const int seekCount = client.seeks.size();
-        client.call(kPlayer, QStringLiteral("SetPosition"), {QVariant::fromValue(QDBusObjectPath(QStringLiteral("/local/arae/araeplay/track/999"))), QVariant::fromValue<qlonglong>(1'000'000)});
+        client.call(kPlayer, QStringLiteral("SetPosition"), {QVariant::fromValue(QDBusObjectPath(QStringLiteral("/local/arae/flutterplay/track/999"))), QVariant::fromValue<qlonglong>(1'000'000)});
         client.call(kPlayer, QStringLiteral("SetPosition"), {QVariant::fromValue(current), QVariant::fromValue<qlonglong>(-1)});
         client.call(kPlayer, QStringLiteral("SetPosition"), {QVariant::fromValue(current), QVariant::fromValue<qlonglong>(201'000'000)});
         QTest::qWait(150);
@@ -608,7 +608,7 @@ private Q_SLOTS:
             QVERIFY(third.registeredName().isEmpty());
         }
         Client client(f->bus);
-        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("araeplay"));
+        QCOMPARE(client.get(kRoot, QStringLiteral("Identity")).toString(), QStringLiteral("flutterplay"));
     }
 
     void aBusThatIsNotConnectedGivesAnErrorNotACrash()

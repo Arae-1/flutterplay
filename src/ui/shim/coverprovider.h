@@ -3,11 +3,11 @@
 
 // The image provider of the covers, "image://cover/<cover art id>", for the Rust application. Qt cannot take a Rust class as an async
 // image provider (cxx-qt supports QObject bases only), so this thin shim holds the provider. It has no rules: the core decides where
-// a cover comes from (rust/crates/araeplay-desktop/src/cover.rs). The shim decodes the image with QImage and scales an offline file
+// a cover comes from (rust/crates/flutterplay-desktop/src/cover.rs). The shim decodes the image with QImage and scales an offline file
 // down to the requested size.
 #include <QQuickAsyncImageProvider>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// Gives cover art to QML Image items. The id must be percent encoded. The requested size selects the size that the server scales to.
 /// The sizes are rounded up to 64, 128, 256, 512, or 1024 pixels, so that the cache has few files for each image.
@@ -19,4 +19,4 @@ public:
     /// The size that the provider asks for a requested size.
     static int bucketFor(const QSize &requestedSize);
 };
-} // namespace Araeplay
+} // namespace Flutterplay

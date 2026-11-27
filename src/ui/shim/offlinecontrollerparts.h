@@ -2,14 +2,14 @@
 #pragma once
 
 // The texts and the size format of the Rust object OfflineController (QML name Offline) and of its pin list. The rules are in
-// araeplay_desktop_logic::offline and araeplay_desktop_logic::offline_pins. The functions here only translate and format.
+// flutterplay_desktop_logic::offline and flutterplay_desktop_logic::offline_pins. The functions here only translate and format.
 // The functions are in offlinecontrollerparts.cpp. The stored settings have their own header (offlinesettingsstore.h).
 
 #include <QString>
 
 #include <cstdint>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The size as a translated text, for example "1.2 GiB" (KFormat).
 QString formatBytes(std::int64_t bytes);
@@ -37,4 +37,4 @@ QString redownloadQueuedText(std::int32_t count);
 QString redownloadNothingText();
 /// "The library cache failed.".
 QString redownloadFailedText();
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

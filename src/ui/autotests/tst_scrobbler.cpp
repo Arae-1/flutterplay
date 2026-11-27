@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_scrobbler.cpp to the Rust QObject Scrobbler (crate araeplay_desktop, module scrobbler). The core
+// The port of src/ui/glue/autotests/tst_scrobbler.cpp to the Rust QObject Scrobbler (crate flutterplay_desktop, module scrobbler). The core
 // runs on the fake server, as in the application. The case names are the names of tst_scrobbler.cpp.
 //
 // The clock of the play time is the fake clock of the scrobbling tests (scrobble_clock_fake, scrobble_clock_advance). The scripted audio
@@ -11,14 +11,14 @@
 //  - The timings of the write queue come from the test platform (write_queue_timings), which the core takes at its start.
 //  - The end of the program is the method shutdown of the Rust object (the core waits for the plays in flight).
 //  - The cases that seek into a new stream (HTTP timeOffset) are QSKIP: the scripted player does not open streams.
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/radio.cxxqt.h"
-#include "araeplay_desktop/src/scrobbler.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/radio.cxxqt.h"
+#include "flutterplay_desktop/src/scrobbler.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -37,8 +37,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -185,7 +185,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -741,7 +741,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (Scrobbler.json: the properties, the methods, the signals).
     void theContractOfScrobblerStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Scrobbler.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Scrobbler.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "Scrobbler.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

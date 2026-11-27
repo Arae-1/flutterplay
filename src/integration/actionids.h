@@ -3,9 +3,9 @@
 
 #include <QStringList>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// Identifiers of the actions that the desktop integration exposes.
 /// The global shortcut registry and the MPRIS controls use the same ids.
 QStringList globalActionIds();
-} // namespace Araeplay
+} // namespace Flutterplay

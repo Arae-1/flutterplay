@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The test of the Rust list model GroupBrowser (crate araeplay_desktop, module group_browser). The core sends the list of the groups
+// The test of the Rust list model GroupBrowser (crate flutterplay_desktop, module group_browser). The core sends the list of the groups
 // as Update::GroupsFound. The test sends the same update with the hook group_feed_found. The cases check that the model changes its rows
 // in place (insert, remove, dataChanged), like the C++ class, the roles, and the contract.
-#include "araeplay_desktop/src/group_browser.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/group_browser.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
 
@@ -15,7 +15,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -136,7 +136,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (GroupBrowser.json: the enum and the roles).
     void theContractOfGroupBrowserStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/GroupBrowser.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/GroupBrowser.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "GroupBrowser.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

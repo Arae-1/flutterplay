@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The module of the side panel with the play queue: a header with the menu for sharing the queue, the button that clears the queue, and the switch for the clock times, the list, and a footer with the time that is left.
 PanelModule {
@@ -31,8 +31,8 @@ PanelModule {
 
             title: i18nc("@title:window", "Save the queue to a file")
             fileMode: FileDialog.SaveFile
-            defaultSuffix: "araeplay-queue"
-            nameFilters: [i18nc("@item:inlistbox file type filter", "Queue files (*.araeplay-queue)"), i18nc("@item:inlistbox file type filter", "All files (*)")]
+            defaultSuffix: "flutterplay-queue"
+            nameFilters: [i18nc("@item:inlistbox file type filter", "Queue files (*.flutterplay-queue)"), i18nc("@item:inlistbox file type filter", "All files (*)")]
             onAccepted: {
                 if (Player.sharing.saveToFile(selectedFile)) {
                     applicationWindow().showPassiveNotification(i18nc("@info:status", "Queue saved"));

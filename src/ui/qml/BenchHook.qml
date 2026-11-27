@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
-/// Drives a scripted benchmark session from ARAEPLAY_BENCH_SCRIPT and logs BENCH timing markers.
+/// Drives a scripted benchmark session from FLUTTERPLAY_BENCH_SCRIPT and logs BENCH timing markers.
 QtObject {
     id: root
 

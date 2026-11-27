@@ -10,7 +10,7 @@ class TestActionIds : public QObject
 private Q_SLOTS:
     void idsAreUnique()
     {
-        const QStringList ids = Araeplay::globalActionIds();
+        const QStringList ids = Flutterplay::globalActionIds();
         QVERIFY(!ids.isEmpty());
         QCOMPARE(QSet<QString>(ids.begin(), ids.end()).size(), ids.size());
     }

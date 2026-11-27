@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The offline state of an album on its cover: a small icon on a plate in the bottom right corner.
 /// The parent is the cover. An album that is not stored shows nothing.

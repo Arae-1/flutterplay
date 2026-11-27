@@ -1,0 +1,20 @@
+[package]
+name = "flutterplay_playback"
+description = "Playback state, equalizer, ReplayGain, audio analysis, bar levels, waveform history, stream info, log redaction, scrobble rule, play tracker, sleep timer, and playback controller."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+testing = []
+
+[dependencies]
+flutterplay_platform = { path = "../flutterplay-platform" }
+flutterplay_queue = { path = "../flutterplay-queue" }
+flutterplay_types = { path = "../flutterplay-types" }
+regex.workspace = true
+thiserror.workspace = true

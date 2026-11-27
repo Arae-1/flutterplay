@@ -8,9 +8,9 @@
 
 #include <bitset>
 
-Q_LOGGING_CATEGORY(startLog, "araeplay.start", QtWarningMsg)
+Q_LOGGING_CATEGORY(startLog, "flutterplay.start", QtWarningMsg)
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace
 {
@@ -207,4 +207,4 @@ bool StartTrace::step(Step step, const QString &detail)
 {
     return enabled() && QCoreApplication::instance() && request().step(step, detail);
 }
-} // namespace Araeplay
+} // namespace Flutterplay

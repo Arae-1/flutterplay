@@ -16,13 +16,13 @@
 //    theNextTrackOfATranscodedStreamStartsAtTheStartAndHasNoOffset, withoutALimitTheStreamHasNoOffset: the "timeOffset" of the stream
 //    requests that the player sends to the server.
 // The group logic that these cases touch (the sync of the position, the drift, the gapless change) has its own tests in the crates
-// araeplay-group and araeplay-group-sync, and the audio of the Rust player is checked by the tests of araeplay-mpv.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+// flutterplay-group and flutterplay-group-sync, and the audio of the Rust player is checked by the tests of flutterplay-mpv.
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "ui/autotests/groupdevice.h"
 
@@ -38,8 +38,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -99,7 +99,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -125,7 +125,7 @@ private Q_SLOTS:
         makeFixture(server, f);
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Flutterplay::GroupMode::Equal));
         joinHost(f, host);
 
         host.playback.play(album(0), 0);
@@ -159,7 +159,7 @@ private Q_SLOTS:
         makeFixture(server, f);
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::HostControl));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Flutterplay::GroupMode::HostControl));
         joinHost(f, host);
         host.playback.play(album(0), 0);
         Rust::PlayQueueModel &queue = *f.playback->getQueue();
@@ -186,7 +186,7 @@ private Q_SLOTS:
         makeFixture(server, f);
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::HostControl));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Flutterplay::GroupMode::HostControl));
         joinHost(f, host);
         host.playback.play(album(0), 0);
         Rust::PlayQueueModel &queue = *f.playback->getQueue();
@@ -227,7 +227,7 @@ private Q_SLOTS:
 
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Host"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Host"), Flutterplay::GroupMode::Equal));
         joinHost(f, host);
 
         Rust::GroupPlayback *group = f.playback->getGroup();
@@ -327,7 +327,7 @@ private Q_SLOTS:
         makeFixture(server, f);
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Host"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Host"), Flutterplay::GroupMode::Equal));
         joinHost(f, host);
 
         Rust::GroupPlayback *group = f.playback->getGroup();
@@ -340,7 +340,7 @@ private Q_SLOTS:
         QVERIFY(group->canControlValue());
 
         // Switch Equal -> HostControl: member loses control rights and controls_at_once() becomes false.
-        host.group()->setMode(Araeplay::GroupMode::HostControl);
+        host.group()->setMode(Flutterplay::GroupMode::HostControl);
         QTRY_VERIFY_WITH_TIMEOUT(!group->canControlValue(), waitMs);
         QCOMPARE(group->modeValue(), RustGroupMode::HostControl);
 
@@ -377,7 +377,7 @@ private Q_SLOTS:
         QCOMPARE(host.playback.controller()->queue()->currentSong().id, QStringLiteral("s0-0-0"));
 
         // Switch HostControl -> Equal: member regains control and can advance playback.
-        host.group()->setMode(Araeplay::GroupMode::Equal);
+        host.group()->setMode(Flutterplay::GroupMode::Equal);
         QTRY_VERIFY_WITH_TIMEOUT(group->canControlValue(), waitMs);
         QCOMPARE(group->modeValue(), RustGroupMode::Equal);
         controller.next();
@@ -417,7 +417,7 @@ private Q_SLOTS:
         group->setMode(RustGroupMode::HostControl);
         QCOMPARE(group->modeValue(), RustGroupMode::HostControl);
         QVERIFY(group->canControlValue());
-        QTRY_COMPARE_WITH_TIMEOUT(member.group()->mode(), Araeplay::GroupMode::HostControl, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(member.group()->mode(), Flutterplay::GroupMode::HostControl, waitMs);
         QTest::qWait(100);
         QCOMPARE(group->modeValue(), RustGroupMode::HostControl);
 
@@ -433,7 +433,7 @@ private Q_SLOTS:
         // Host switches back HostControl -> Equal.
         group->setMode(RustGroupMode::Equal);
         QCOMPARE(group->modeValue(), RustGroupMode::Equal);
-        QTRY_COMPARE_WITH_TIMEOUT(member.group()->mode(), Araeplay::GroupMode::Equal, waitMs);
+        QTRY_COMPARE_WITH_TIMEOUT(member.group()->mode(), Flutterplay::GroupMode::Equal, waitMs);
         QVERIFY(group->canControlValue());
 
         queue.clear();

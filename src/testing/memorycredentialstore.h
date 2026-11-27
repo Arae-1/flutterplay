@@ -5,7 +5,7 @@
 
 #include <QHash>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// A credential store in memory for tests. It never touches the desktop wallet.
 class MemoryCredentialStore : public CredentialStore
@@ -66,4 +66,4 @@ private:
             Qt::QueuedConnection);
     }
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

@@ -4,7 +4,7 @@
 // A sampling profiler for the benchmark tst_uistart. A helper thread sends a signal to the main thread at a fixed rate. The signal
 // handler stores the addresses of the stack. The sampler writes them as lines "module+offset" to a file, and the script
 // "stacksampler-report.py" (in the same directory) turns the file into a table of the functions.
-// The sampler is off unless the benchmark gets the file name in the variable ARAEPLAY_BENCH_PROFILE.
+// The sampler is off unless the benchmark gets the file name in the variable FLUTTERPLAY_BENCH_PROFILE.
 
 #include <QByteArray>
 
@@ -18,7 +18,7 @@
 #include <pthread.h>
 #include <unistd.h>
 
-namespace Araeplay
+namespace Flutterplay
 {
 class StackSampler
 {
@@ -118,4 +118,4 @@ private:
     std::atomic<bool> m_running{false};
     std::atomic<bool> m_enabled{false};
 };
-} // namespace Araeplay
+} // namespace Flutterplay

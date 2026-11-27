@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
 #include "ui/shim/offlinesettingsstore.h"
 
 #include <QPointer>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The stored offline settings of the application for the Rust object Offline, backed by Rust AppSettings.
 class RustOfflineSettingsStore : public OfflineSettingsStore
@@ -42,4 +42,4 @@ public:
 private:
     QPointer<Rust::AppSettings> m_settings;
 };
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

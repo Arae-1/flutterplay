@@ -1,0 +1,398 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.flutterplay.ui.player
+
+import local.arae.flutterplay.ui.common.PressShapes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import local.arae.flutterplay.R
+import local.arae.flutterplay.core.QueueRow
+import local.arae.flutterplay.core.ShareCodeException
+import local.arae.flutterplay.core.encodeQueueCode
+import local.arae.flutterplay.data.CoreSession
+import local.arae.flutterplay.ui.common.AppMenu
+import local.arae.flutterplay.ui.common.DragHandle
+import local.arae.flutterplay.ui.common.ListMessage
+import local.arae.flutterplay.ui.common.MenuEntry
+import local.arae.flutterplay.ui.common.PressSurface
+import local.arae.flutterplay.ui.common.RowPressedRadius
+import local.arae.flutterplay.ui.common.RowRadius
+import local.arae.flutterplay.ui.common.RowCover
+import local.arae.flutterplay.ui.common.ScreenMargin
+import local.arae.flutterplay.ui.common.ShareCodeDialog
+import local.arae.flutterplay.ui.common.ShareImportDialog
+import local.arae.flutterplay.ui.common.bottomListPadding
+import local.arae.flutterplay.ui.common.countText
+import local.arae.flutterplay.ui.common.draggedRow
+import local.arae.flutterplay.ui.common.formatDuration
+import local.arae.flutterplay.ui.common.moveActions
+import local.arae.flutterplay.ui.common.rememberRowDrag
+import local.arae.flutterplay.ui.common.targetRow
+
+object QueueTags {
+    const val List = "queue-list"
+    const val Clear = "queue-clear"
+    const val Menu = "queue-menu"
+}
+
+private val UpNextRowHeight = 72.dp
+
+/** The Queue screen (ANDROID_DESIGN.md, section 7.7): the song that plays now, and the songs that follow. */
+@Composable
+fun QueueScreen(core: CoreSession) {
+    val queue by core.queue.collectAsStateWithLifecycle()
+    val player by rememberStablePlayer(core)
+    val upNextIds by core.upNext.collectAsStateWithLifecycle()
+    val modes = player
+    val currentId = player?.currentEntryId ?: 0uL
+    val current = queue.firstOrNull { it.entryId == currentId }
+    val shuffle = player?.shuffle == true
+    val upNext = remember(queue, upNextIds, currentId, shuffle) { upNextRows(queue, upNextIds, currentId, shuffle) }
+    var saving by remember { mutableStateOf(false) }
+    var modesOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var sharingCode by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val colors = MaterialTheme.colorScheme
+    val motion = MaterialTheme.motionScheme
+
+    LazyColumn(
+        contentPadding = bottomListPadding(),
+        modifier = Modifier.fillMaxSize().testTag(QueueTags.List),
+    ) {
+        item(key = "title") {
+            Row(
+                modifier = Modifier.fillMaxWidth().statusBarsPadding().padding(start = ScreenMargin, end = 12.dp, top = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(R.string.tab_queue),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = { core.library.queueClear() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag(QueueTags.Clear)) {
+                    Text(stringResource(R.string.queue_clear))
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(QueueTags.Menu)) {
+                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))
+                    }
+                    AppMenu(
+                        expanded = menuOpen,
+                        onDismiss = { menuOpen = false },
+                        entries = buildList {
+                            if (queue.isNotEmpty()) {
+                                add(
+                                    MenuEntry(
+                                        stringResource(R.string.share_queue),
+                                        onClick = {
+                                            val encoded = runCatching { encodeQueueCode(queue.map { it.song.id }) }.getOrNull()
+                                            if (encoded != null) sharingCode = encoded
+                                        },
+                                    ),
+                                )
+                            }
+                            add(MenuEntry(stringResource(R.string.share_import_queue_or_file), onClick = { importing = true }))
+                        },
+                    )
+                }
+            }
+        }
+        if (current == null && queue.isEmpty()) {
+            item(key = "empty") { ListMessage(stringResource(R.string.queue_empty)) }
+            return@LazyColumn
+        }
+        item(key = "subtitle") {
+            Text(
+                text = stringResource(R.string.queue_songs_left, countText(R.plurals.count_songs, upNext.size)),
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
+            )
+        }
+        item(key = "actions") {
+            val shuffleLabel = stringResource(R.string.action_shuffle)
+            val saveLabel = stringResource(R.string.queue_save)
+            val modesLabel = stringResource(R.string.mode_queue_button)
+            val shuffleSource = remember { MutableInteractionSource() }
+            val modesSource = remember { MutableInteractionSource() }
+            val saveSource = remember { MutableInteractionSource() }
+            ButtonGroup(
+                overflowIndicator = {},
+                modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
+            ) {
+                customItem(
+                    buttonGroupContent = {
+                        FilledTonalButton(
+                            onClick = { core.library.setShuffle(!shuffle) },
+                            shapes = ButtonDefaults.shapes(),
+                            // The button shows the mode: the primary colour means that the shuffle is on.
+                            colors = if (shuffle) {
+                                ButtonDefaults.buttonColors()
+                            } else {
+                                ButtonDefaults.filledTonalButtonColors()
+                            },
+                            modifier = Modifier.animateWidth(shuffleSource),
+                            interactionSource = shuffleSource,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_shuffle), contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(shuffleLabel)
+                        }
+                    },
+                    menuContent = {},
+                )
+                customItem(
+                    buttonGroupContent = {
+                        FilledTonalButton(
+                            onClick = { modesOpen = true },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.animateWidth(modesSource).testTag(PlayModeTags.QueueButton),
+                            interactionSource = modesSource,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_tune), contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(modesLabel)
+                        }
+                    },
+                    menuContent = {},
+                )
+                customItem(
+                    buttonGroupContent = {
+                        FilledTonalButton(
+                            onClick = { saving = true },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.animateWidth(saveSource),
+                            interactionSource = saveSource,
+                        ) {
+                            Icon(painterResource(R.drawable.ic_playlist_play), contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(saveLabel)
+                        }
+                    },
+                    menuContent = {},
+                )
+            }
+        }
+        if (modes != null && modes.hasModeChip()) {
+            item(key = "mode-chips") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = ScreenMargin, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    PlayModeChips(core, modes)
+                }
+            }
+        }
+        if (current != null) {
+            item(key = "now-title") { SectionTitle(stringResource(R.string.queue_now_playing)) }
+            item(key = "now") { NowPlayingRow(current) }
+        }
+        if (upNext.isNotEmpty()) {
+            item(key = "next-title") { SectionTitle(stringResource(R.string.queue_up_next)) }
+            itemsIndexed(upNext, key = { _, row -> row.entryId.toLong() }) { index, row ->
+                UpNextRow(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = motion.defaultEffectsSpec(),
+                        placementSpec = motion.defaultSpatialSpec(),
+                        fadeOutSpec = motion.fastEffectsSpec(),
+                    ),
+                    row = row,
+                    index = index,
+                    count = upNext.size,
+                    onPlay = {
+                        val at = queue.indexOfFirst { it.entryId == row.entryId }
+                        if (at >= 0) core.library.playIndex(at.toUInt())
+                    },
+                    onRemove = { core.library.queueRemove(listOf(row.entryId)) },
+                    onDropped = { rows ->
+                        val target = upNext.getOrNull(targetRow(index, rows, upNext.size)) ?: return@UpNextRow
+                        val to = queue.indexOfFirst { it.entryId == target.entryId }
+                        if (to >= 0 && target.entryId != row.entryId) core.library.queueMove(row.entryId, to.toUInt())
+                    },
+                )
+            }
+        }
+    }
+    if (modesOpen && modes != null) PlayModesSheet(core, modes, onDismiss = { modesOpen = false })
+    if (saving) {
+        NameDialog(
+            title = stringResource(R.string.picker_new),
+            confirmLabel = stringResource(R.string.action_create),
+            onCancel = { saving = false },
+            onConfirm = { name ->
+                core.library.playlistCreateFromQueue(name)
+                saving = false
+            },
+        )
+    }
+    sharingCode?.let { code ->
+        ShareCodeDialog(
+            title = stringResource(R.string.share_queue_title),
+            code = code,
+            defaultFileName = "flutterplay-queue.txt",
+            onDismiss = { sharingCode = null },
+        )
+    }
+    if (importing) {
+        ShareImportDialog(
+            core = core,
+            title = stringResource(R.string.share_import_title),
+            onDismiss = { importing = false },
+        )
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(start = ScreenMargin, end = ScreenMargin, top = 16.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun NowPlayingRow(row: QueueRow) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip28()
+            .background(colors.primaryContainer)
+            .padding(horizontal = 24.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(R.drawable.ic_equalizer), contentDescription = null, tint = colors.onPrimaryContainer)
+        Spacer(Modifier.width(24.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = row.song.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = row.song.artistName,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onPrimaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Text(
+            text = formatDuration(row.song.durationMs),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onPrimaryContainer,
+        )
+    }
+}
+
+private fun Modifier.clip28(): Modifier = this.then(Modifier.clip(RoundedCornerShape(28.dp)))
+
+/** A song of "Up next": the handle, the cover, the text, the length, and the remove button. [onDropped] gets the rows that the handle moved. */
+@Composable
+private fun UpNextRow(
+    row: QueueRow,
+    index: Int,
+    count: Int,
+    onPlay: () -> Unit,
+    onRemove: () -> Unit,
+    onDropped: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    // The list moves the row to its new place with `animateItem`, so the row settles from the place of the finger.
+    val drag = rememberRowDrag(UpNextRowHeight, settles = true, onDropped = onDropped)
+    PressSurface(
+        onClick = onPlay,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(UpNextRowHeight)
+            .draggedRow(drag)
+            .moveActions(index, count, onDropped),
+        shapes = PressShapes(RowRadius, RowPressedRadius),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxSize().padding(start = 8.dp, end = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DragHandle(drag, key = row.entryId)
+            RowCover(row.song.coverArtId)
+            Spacer(Modifier.width(16.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = row.song.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = row.song.artistName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = formatDuration(row.song.durationMs),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 8.dp),
+            )
+            IconButton(onClick = onRemove, shapes = IconButtonDefaults.shapes()) {
+                Icon(
+                    painterResource(R.drawable.ic_close),
+                    contentDescription = stringResource(R.string.queue_remove),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

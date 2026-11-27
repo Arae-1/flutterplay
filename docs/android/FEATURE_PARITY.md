@@ -14,12 +14,12 @@ Status values:
 - **N/A**: the feature does not apply to a phone, or the platform gives it in another way.
 
 Where a feature is missing, the notes say if the Rust core has it, and if UniFFI exposes it.
-UniFFI surface = `rust/crates/araeplay-android/src/handle.rs` (`CoreHandle`) and the types in the same crate.
-The core command list is `Command` in `rust/crates/araeplay-core/src/types.rs`.
+UniFFI surface = `rust/crates/flutterplay-android/src/handle.rs` (`CoreHandle`) and the types in the same crate.
+The core command list is `Command` in `rust/crates/flutterplay-core/src/types.rs`.
 
-Paths of the desktop code are short. `qml/X` means `src/ui/qml/X.qml`. `desktop/X` means `rust/crates/araeplay-desktop/src/X.rs`.
-`logic/X` means `rust/crates/araeplay-desktop-logic/src/X.rs`. `core/X` means `rust/crates/araeplay-core/src/X.rs`.
-Android paths are under `android/app/src/main/java/local/arae/araeplay/`.
+Paths of the desktop code are short. `qml/X` means `src/ui/qml/X.qml`. `desktop/X` means `rust/crates/flutterplay-desktop/src/X.rs`.
+`logic/X` means `rust/crates/flutterplay-desktop-logic/src/X.rs`. `core/X` means `rust/crates/flutterplay-core/src/X.rs`.
+Android paths are under `android/app/src/main/java/local/arae/flutterplay/`.
 
 Version 1 of the Android app excluded these features on purpose: lyrics, group playing, equalizer, ReplayGain, crossfade,
 download and offline UI, scrobble UI, radio, and bookmarks. A row with such a feature shows "Missing (excluded from version 1)".
@@ -31,11 +31,11 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 |---|---|---|---|
 | Sign in with address, user name, password | `qml/SetupPage`, `core::Command::Connect` | Done | `ui/signin/SignInScreen.kt`, `CoreHandle.sign_in`. |
 | Plain-HTTP warning and confirmation for each address | `qml/SetupPage`, `qml/ServerSettingsPage`, `Command::ConfirmPlainHttp`, `RevokePlainHttp` | Done | The sign-in screen confirms. Settings, Server shows the confirmation and removes it. |
-| Local-network and TLS certificate checks | `araeplay-api` | Done | `platform/TlsVerifier.kt`, `network/LocalNetwork.kt`, `network/PlainHttpInterceptor.kt`. |
+| Local-network and TLS certificate checks | `flutterplay-api` | Done | `platform/TlsVerifier.kt`, `network/LocalNetwork.kt`, `network/PlainHttpInterceptor.kt`. |
 | Password in the system secret store | `credentialstore.cpp`, `platform-linux/secret.rs` | Done | `data/KeystoreSecretStore.kt` (Android Keystore). |
 | Remove the server and the cache | `qml/ServerSettingsPage`, `Command::ForgetServer` | Done | Settings, Server, Sign out. |
 | Sign in again after a failure | `qml/ServerSettingsPage`, `Command::SignInAgain` | Partial | `CoreHandle.sign_in_again` exists. No Kotlin code calls it. The user signs out and signs in. |
-| Several servers or profiles | `araeplay-store/profile_store.rs` (table of profiles) | N/A | The desktop UI has one server too. No work is planned. |
+| Several servers or profiles | `flutterplay-store/profile_store.rs` (table of profiles) | N/A | The desktop UI has one server too. No work is planned. |
 | Library sync and "Sync now" | `qml/LibrarySettingsPage`, `qml/SyncStatusBar`, `Command::Refresh` | Partial | The core syncs after sign-in and shows `syncing`. The Home screen has pull to refresh, but only for the album rows. No "Sync now" for the whole library and no "last sync" time. `Command::Refresh` is not in UniFFI. |
 | Server-side queue restore at start | `qml/GeneralSettingsPage`, `Command::SetRestoreQueue`, `core/queue_sync.rs` | Partial | The core restores the queue (default on). No setting to turn it off. |
 | Save interval of the queue to the server | `qml/PlaybackSettingsPage`, `Command::SetQueueWriteInterval` | Partial | The core saves with its default interval. No setting. |
@@ -63,7 +63,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Statistics page | `qml/StatsPage`, `core::Core::listening_stats` | Missing | In the core. Not in UniFFI. |
 | Bookmarks page | `qml/BookmarksPage`, `qml/BookmarkDialog`, `Command::CreateBookmark`, `DeleteBookmark`, `PlayBookmark` | Partly | The toggle "Available offline" in the album and playlist screens (offline O4). The song menu, the player sheet, and the state icons (offline O5). |
 | Internet radio page | `qml/RadioPage`, `qml/RadioStationDialog`, `Command::PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
-| Listen together (group playing) | `qml/GroupPage`, `qml/HostGroupDialog`, `qml/JoinGroupDialog`, `araeplay-group*` crates | Missing (excluded from version 1) | In the core (`Command::Group*`). `Platform.group` is `None` on Android. |
+| Listen together (group playing) | `qml/GroupPage`, `qml/HostGroupDialog`, `qml/JoinGroupDialog`, `flutterplay-group*` crates | Missing (excluded from version 1) | In the core (`Command::Group*`). `Platform.group` is `None` on Android. |
 | Resizable columns, side panel, sidebar | `qml/ResizableSidebar`, `qml/SidePanel`, `qml/PageColumnHandle` | N/A | Desktop layout. |
 | Remember scroll position of a list | `qml/ScrollMemory`, `qml/ScrollPositions` | Partial | Compose keeps the list state while the screen stays in the back stack. It is not saved across process death. |
 
@@ -97,10 +97,10 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Auto-continue with similar songs | `Command::SetAutoContinue`, `core/queue_filler.rs` | Done | `CoreHandle.set_auto_continue`. The row "Add similar at end" (overflow sheet, Queue sheet, Settings) and a chip. The core asks for the similar songs of the artist and takes random songs when there are none. |
 | Playback speed | `qml/SpeedButton`, `Command::SetSpeed` | Done | Speed chip in the player (`PlayerScreen.kt`). |
 | Pitch correction on and off | `Command::SetPitchCorrection` | Done | `CoreHandle.set_pitch_correction`. The switch is in Settings, Playback (the desktop has it in the speed popup). `ExoAudioPlayer` sets the pitch of `PlaybackParameters` (1 with the correction on, the speed with it off). |
-| Gapless playback | `araeplay-mpv`, `core::Core` (next track) | Done | `NextTrackSpec` and `ForeignAudioPlayer.set_next`, `ExoAudioPlayer.kt`. Not tested on a real device for this inventory. |
+| Gapless playback | `flutterplay-mpv`, `core::Core` (next track) | Done | `NextTrackSpec` and `ForeignAudioPlayer.set_next`, `ExoAudioPlayer.kt`. Not tested on a real device for this inventory. |
 | Crossfade | `qml/AudioSettingsPage`, `Command::SetCrossfadeSeconds`, `Platform.secondary_player` | Missing (excluded from version 1) | `secondary_player` is `None` on Android. Not in UniFFI. |
-| ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `araeplay-playback/replaygain.rs` | Done | Settings, Playback: mode (Off, Track, Album, Album in order else track), preamp, songs without data, and prevent clipping, as on the desktop. The core chooses the gain of each song and gives it to the player (`LoadSpec`, `NextTrackSpec`, `set_gain`). `GainAudioProcessor` applies it in the audio sink, also a gain above 0 dB. Default mode: Off. The first fraction of a second of a song after a gapless change can play with the gain of the song before (ANDROID_ARCHITECTURE.md, section 6.4). |
-| Equalizer and presets | `qml/EqualizerModule`, `Command::SetEqualizer*`, `araeplay-playback/equalizer.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. The Android player is Media3 ExoPlayer, so the core filter chain does not run on it. |
+| ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `flutterplay-playback/replaygain.rs` | Done | Settings, Playback: mode (Off, Track, Album, Album in order else track), preamp, songs without data, and prevent clipping, as on the desktop. The core chooses the gain of each song and gives it to the player (`LoadSpec`, `NextTrackSpec`, `set_gain`). `GainAudioProcessor` applies it in the audio sink, also a gain above 0 dB. Default mode: Off. The first fraction of a second of a song after a gapless change can play with the gain of the song before (ANDROID_ARCHITECTURE.md, section 6.4). |
+| Equalizer and presets | `qml/EqualizerModule`, `Command::SetEqualizer*`, `flutterplay-playback/equalizer.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. The Android player is Media3 ExoPlayer, so the core filter chain does not run on it. |
 | Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Done (no custom time) | `CoreHandle.start_sleep_timer`, menu in the player with "Sleep off", 15 to 90 minutes, "End of song", "End of album", and "End of queue". The chip shows each mode with its own text. There is no custom time (the desktop has a dialog). |
 | Streaming quality limit (max bit rate) | `qml/AudioSettingsPage`, `Command::SetStreamQuality` | Done | One value for Wi-Fi and one for mobile data (`data/StreamQuality.kt`, `network/NetworkMeter.kt`). |
 | Transcode format | `Command::SetStreamQuality` | Done | Server default, MP3, Opus. |
@@ -126,7 +126,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Reorder the queue | `Command::QueueMove`, `qml/QueueList` | Done | Move up, move down, and drag (`ui/player/QueueOrder.kt`). The desktop has no drag and drop (see ROADMAP.md). |
 | Clear the queue | `Command::QueueClear` | Done | |
 | Save the queue as a playlist | `qml/QueueModule` | Done | `playlist_create_from_queue`. |
-| Share the queue as a code or as a file; load a code | `qml/QueueModule`, `qml/QueueImportDialog`, `araeplay-queue/queuecode.rs`, `logic/queue_sharing.rs` | Missing | In the core (`Core::share_lookup`). Not in UniFFI. A phone share sheet is a fit. |
+| Share the queue as a code or as a file; load a code | `qml/QueueModule`, `qml/QueueImportDialog`, `flutterplay-queue/queuecode.rs`, `logic/queue_sharing.rs` | Missing | In the core (`Core::share_lookup`). Not in UniFFI. A phone share sheet is a fit. |
 | Clock times in the queue ("show clock times") | `qml/QueueModule`, `queue_clock_times` | Missing | The queue screen shows the time left only. |
 | Total length of the queue | `qml/QueueModule` | Done | "songs left" text in the queue header. |
 | Up next order under shuffle | `Update::QueueOrder`, `PlayOrder` | Done | `CoreUpdate.UpNext`. |
@@ -170,12 +170,12 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Lyrics (synced, word-level, unsynced) | `qml/LyricsModule`, `core/lyrics.rs`, `araeplay-lyrics`, `araeplay-lrc` | Partial | Synced and plain lyrics, in the player in the place of the cover (`ui/player/LyricsPanel.kt`, UniFFI `CoreHandle.lyrics`). The current line is highlighted and followed, a tap on a line seeks, a scroll by hand stops the follow ("Follow" brings it back). Word-level timing is not shown (the core parses it, the screen shows whole lines). |
-| Lyrics of pinned songs on the device | `core/lyrics.rs` (local source), `araeplay-offline` | Done | The downloader stores the lyrics with each pinned song. The core reads them first, also in offline mode (`audio_tests.rs`). |
+| Lyrics (synced, word-level, unsynced) | `qml/LyricsModule`, `core/lyrics.rs`, `flutterplay-lyrics`, `flutterplay-lrc` | Partial | Synced and plain lyrics, in the player in the place of the cover (`ui/player/LyricsPanel.kt`, UniFFI `CoreHandle.lyrics`). The current line is highlighted and followed, a tap on a line seeks, a scroll by hand stops the follow ("Follow" brings it back). Word-level timing is not shown (the core parses it, the screen shows whole lines). |
+| Lyrics of pinned songs on the device | `core/lyrics.rs` (local source), `flutterplay-offline` | Done | The downloader stores the lyrics with each pinned song. The core reads them first, also in offline mode (`audio_tests.rs`). |
 | Lookup of lyrics on lrclib.net | `Command::SetLookupOnLrclib`, `core/lrclib.rs` | Done | Settings, Playback, "Look up on lrclib.net" (off by default). `CoreHandle.set_lookup_on_lrclib`. |
 | Cover art | `qml/CoverArt`, `core::Core::cover_art` | Done | `CoreHandle.cover_url`, `ui/common/CoverLoader.kt`. |
 | Cover cache with a size limit and "Clear cache" | `core::Core::cover_art`, cover cache in `AppPaths.cache_dir` | Partial | Settings, Data and storage (`SettingsModel.clearCache`). The limit and the button cover the cover disk cache (`coverCache`) only. The new limit applies at the next start. |
-| Colours from the cover art | `qml/Main`, `desktop/dynamic_theme.rs`, `araeplay-theme` | Done | Colour source "Album art" (`ui/theme/`, `material_palette_from_image`). |
+| Colours from the cover art | `qml/Main`, `desktop/dynamic_theme.rs`, `flutterplay-theme` | Done | Colour source "Album art" (`ui/theme/`, `material_palette_from_image`). |
 
 ## 9. Scrobbling and history
 
@@ -183,24 +183,24 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 |---|---|---|---|
 | Scrobble plays to the server | `qml/PlaybackSettingsPage`, `core/scrobble.rs`, `Command::SetScrobbleEnabled` | Partial | The core scrobbles with its default (on). No setting to turn it off (excluded from version 1 as a UI). |
 | Private mode | `Command::SetPrivateMode`, `qml/PlaybackModeButton` | Missing (excluded from version 1) | In the core. Not in UniFFI. |
-| Queue of scrobbles while offline | `core/scrobble.rs`, `araeplay-store/scrobble_store.rs` | Done | In the core. The queue works without a UI. |
-| Local play history | `qml/HistoryPage`, `araeplay-store/play_history_store.rs` | Missing | The core records plays. No UniFFI call reads them. |
+| Queue of scrobbles while offline | `core/scrobble.rs`, `flutterplay-store/scrobble_store.rs` | Done | In the core. The queue works without a UI. |
+| Local play history | `qml/HistoryPage`, `flutterplay-store/play_history_store.rs` | Missing | The core records plays. No UniFFI call reads them. |
 | Listening statistics | `qml/StatsPage`, `listening_stats_store.rs` | Missing | The core computes them. Not in UniFFI. |
-| Discord Rich Presence | `qml/DiscordSettingsPage`, `araeplay-discord` | N/A | Desktop only. |
+| Discord Rich Presence | `qml/DiscordSettingsPage`, `flutterplay-discord` | N/A | Desktop only. |
 
 ## 10. Offline mode and downloads
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `araeplay-offline` | Done | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). The toggle in the album and playlist screens works (O4). The song menu, the player sheet, and the state icons work (O5). The screen "Downloads" lists the pins and removes them (O6). |
+| Pin songs, albums, playlists for offline play | `qml/OfflineMenuItem`, `qml/OfflineAction`, `Command::Pin`, `Unpin`, `flutterplay-offline` | Done | The core makes its own downloader (test O0). UniFFI: `pin`, `unpin`, `pins`, `song_states` (offline O3). The toggle in the album and playlist screens works (O4). The song menu, the player sheet, and the state icons work (O5). The screen "Downloads" lists the pins and removes them (O6). |
 | Downloads popup, progress, retry, pause | `qml/OfflinePopup`, `Command::PauseDownloads`, `ResumeDownloads`, `RetryFailedDownloads` | Done | UniFFI: `pause_downloads`, `resume_downloads`, `retry_failed_downloads`, and the `Downloads` update (offline O3). The notification of the job has the progress, "Pause", and "Resume" (O4). The screen "Downloads" has the status rows, the pause button, "Try again", and "Download now" (O6). |
 | Offline mode (manual and automatic) | `qml/OfflineBar`, `Command::SetOfflineMode`, `SetOfflineProbeInterval` | Done | UniFFI: `set_offline_mode` and the `Offline` update (offline O3). The switch "Work offline" saves the choice in DataStore and the app sends it at each start. The offline bar has "Go online". A network that returns ends the automatic mode only (O6). |
-| Queue of writes while offline (stars, ratings, playlists) | `araeplay-offline/write_queue.rs` | Done | In the core. The count of waiting writes is `SessionView.pending_writes` (offline O3). The offline bar shows it (O6). |
+| Queue of writes while offline (stars, ratings, playlists) | `flutterplay-offline/write_queue.rs` | Done | In the core. The count of waiting writes is `SessionView.pending_writes` (offline O3). The offline bar shows it (O6). |
 | Storage folder and move | `qml/OfflineSettingsPage`, `Command::ChangeStorageDirectory`, `ConfirmFolder` | Done (fixed folder) | The app sets the folder `filesDir/core/offline` with `set_offline_settings` at each start. `ConfirmFolder` and the move are not exported (offline O3). A sign out deletes the downloaded files of the profile. |
 | Download quality, "download all again" | `Command::SetOfflineSettings`, `RedownloadAll` | Done | UniFFI: `set_offline_settings` and `redownload_all` (offline O3). The page "Downloads" of Settings has the format, the bit rate, and the dialog (O6). |
 | Offline state icons and badges | `qml/OfflineStateIcon`, `qml/OfflineBadge` | Done | Offline O5. |
-| Play a downloaded file (path from the core) | `araeplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists after a pin (UniFFI calls of O3, screens of O4 and O5). |
-| Redirect rule of downloads (http origins that the user confirmed) | `araeplay-api/reqwest_transport.rs` (`redirect_policy`), `araeplay-offline/reqwest_downloader.rs` | Done | The downloads and the API share one rule (offline O1). No UI. |
+| Play a downloaded file (path from the core) | `flutterplay-core/stream_urls.rs` (`local_file`), `playback/ExoAudioPlayer.kt` | Done | No UI. Tested with generated files (offline O2). A file exists after a pin (UniFFI calls of O3, screens of O4 and O5). |
+| Redirect rule of downloads (http origins that the user confirmed) | `flutterplay-api/reqwest_transport.rs` (`redirect_policy`), `flutterplay-offline/reqwest_downloader.rs` | Done | The downloads and the API share one rule (offline O1). No UI. |
 | Download only on Wi-Fi | not on the desktop | Done | Core gate `SetDownloadNetworkAllowed` and `StopReason::Metered`, the setting `downloadWifiOnly` (default on), and the job constraint work (offline O4). The page "Downloads" of Settings has the switch, and the status row has "Download now" (O6). |
 | Cache for streamed audio (not a pin) | not on the desktop | Done | `AudioCache` (Media3 `SimpleCache`) in `filesDir/audio-cache`, key `profile/song/limit-format` from the core (`LoadRequest.cache_key`), limit Off to 5 GiB (default 512 MiB), rows on the page "Data and storage", cleared at the sign out (offline O8). |
 
@@ -232,7 +232,7 @@ Offline downloads are complete (offline O9). Still missing or not tested in this
 | Reset settings per page | `reset_general`, `reset_playback`, `reset_audio` | Missing | Low value. |
 | Language | desktop English only | N/A | English only on both. |
 | About: version and licences | `qml/` (about dialog, KAboutData) | Done | Settings, About. |
-| Setting for the core logs or a bug report | `araeplay-playback/log_redaction.rs` | Missing | The core redacts logs. No UI to share them. |
+| Setting for the core logs or a bug report | `flutterplay-playback/log_redaction.rs` | Missing | The core redacts logs. No UI to share them. |
 
 ## 12. System integration
 
@@ -271,7 +271,7 @@ The order is by value for a phone player. Items that version 1 excludes are mark
 
 ## 14. Core features that exist and UniFFI does not expose
 
-These items are in `araeplay-core` (a `Command`, an `Update`, or a `Core` method). `CoreHandle` has no call for them.
+These items are in `flutterplay-core` (a `Command`, an `Update`, or a `Core` method). `CoreHandle` has no call for them.
 
 Commands (`types.rs` `Command`):
 

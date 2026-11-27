@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_sleeptimer.cpp to the Rust QObject SleepTimer (crate araeplay_desktop, module sleep_timer).
+// The port of src/ui/glue/autotests/tst_sleeptimer.cpp to the Rust QObject SleepTimer (crate flutterplay_desktop, module sleep_timer).
 // The core runs on the fake server, as in the application. The case names are the names of tst_sleeptimer.cpp.
 //
 // The clock of the timer is the fake clock of the test platform (scrobble_clock_fake, scrobble_clock_advance). The timer counts
@@ -15,15 +15,15 @@
 //    in the Rust controller, so the check of the volume scale reads the output volume.
 //  - groupAvailabilityRespectsInGroupAndCanControl: the host of the second part is a device of the C++ group code (CppDevice), because the
 //    Rust objects have one core in the process. The first part (the device hosts) has no peer. The checks wait for the core (QTRY).
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
 #include "ui/autotests/groupdevice.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/playback_modes.cxxqt.h"
-#include "araeplay_desktop/src/sleep_timer.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/playback_modes.cxxqt.h"
+#include "flutterplay_desktop/src/sleep_timer.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -44,8 +44,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -146,7 +146,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -569,7 +569,7 @@ private Q_SLOTS:
         MemoryCredentialStore hostCredentials;
         CppDevice host(server, hostCredentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::HostControl));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Flutterplay::GroupMode::HostControl));
         f.timer->startMinutes(10);
         QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Guest"));
@@ -588,7 +588,7 @@ private Q_SLOTS:
         QCOMPARE(f.timer->lastMinutesValue(), 10);
 
         // Switching the group to Equal gives the member Time control, while endAvailable stays false.
-        host.group()->setMode(Araeplay::GroupMode::Equal);
+        host.group()->setMode(Flutterplay::GroupMode::Equal);
         QTRY_VERIFY_WITH_TIMEOUT(group->canControlValue(), 10'000);
         QTRY_VERIFY_WITH_TIMEOUT(f.timer->timeAvailableValue(), tickMs);
         QVERIFY(!f.timer->endAvailableValue());
@@ -596,7 +596,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Time, tickMs);
 
         // Switching back to the mode "host controls" cancels the timer on the member.
-        host.group()->setMode(Araeplay::GroupMode::HostControl);
+        host.group()->setMode(Flutterplay::GroupMode::HostControl);
         QTRY_VERIFY_WITH_TIMEOUT(!group->canControlValue(), 10'000);
         QTRY_VERIFY_WITH_TIMEOUT(!f.timer->timeAvailableValue(), tickMs);
         QTRY_COMPARE_WITH_TIMEOUT(f.timer->modeValue(), SleepMode::Off, tickMs);
@@ -628,7 +628,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (SleepTimer.json: the properties, the methods, the signals, and the enum).
     void theContractOfSleepTimerStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/SleepTimer.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/SleepTimer.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "SleepTimer.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

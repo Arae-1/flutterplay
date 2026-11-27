@@ -7,7 +7,7 @@
 #include <QtNumeric>
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// The kinds of library item that a user can star. Only a song has a rating and a play count that the user sets.
 enum class ItemKind {
@@ -292,7 +292,7 @@ struct ServerInfo {
 /// A bookmark of a song on the server, as getBookmarks returns it.
 struct Bookmark {
     Q_GADGET
-    Q_PROPERTY(Araeplay::Song entry MEMBER entry CONSTANT)
+    Q_PROPERTY(Flutterplay::Song entry MEMBER entry CONSTANT)
     Q_PROPERTY(qint64 positionMs MEMBER positionMs)
     Q_PROPERTY(QString comment MEMBER comment)
     Q_PROPERTY(QString username MEMBER username)
@@ -331,12 +331,12 @@ struct Page {
     QList<T> items;
     int totalCount = -1;
 };
-} // namespace Araeplay
+} // namespace Flutterplay
 
-Q_DECLARE_METATYPE(Araeplay::Artist)
-Q_DECLARE_METATYPE(Araeplay::Album)
-Q_DECLARE_METATYPE(Araeplay::Song)
-Q_DECLARE_METATYPE(Araeplay::Genre)
-Q_DECLARE_METATYPE(Araeplay::Playlist)
-Q_DECLARE_METATYPE(Araeplay::Bookmark)
-Q_DECLARE_METATYPE(Araeplay::InternetRadioStation)
+Q_DECLARE_METATYPE(Flutterplay::Artist)
+Q_DECLARE_METATYPE(Flutterplay::Album)
+Q_DECLARE_METATYPE(Flutterplay::Song)
+Q_DECLARE_METATYPE(Flutterplay::Genre)
+Q_DECLARE_METATYPE(Flutterplay::Playlist)
+Q_DECLARE_METATYPE(Flutterplay::Bookmark)
+Q_DECLARE_METATYPE(Flutterplay::InternetRadioStation)

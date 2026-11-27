@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The biography, the links, and the similar artists of an artist, from the server (see ArtistInfoSource). The section is hidden while the
 /// setting "Show artist info" is off, and when there is nothing to show. The biography is plain text, cut to a few lines with a toggle.

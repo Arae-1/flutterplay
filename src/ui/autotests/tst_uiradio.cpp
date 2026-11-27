@@ -15,8 +15,8 @@
 
 #include <clocale>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 class TestUiRadio : public QObject
 {
@@ -130,7 +130,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
         QVERIFY(m_config.isValid());
     }

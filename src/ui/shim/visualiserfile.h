@@ -2,14 +2,14 @@
 #pragma once
 
 // The group "Visualiser" of the settings file, and the Qt parts of the Rust object VisualiserController. This header is the one that
-// the bridge of the crate araeplay_desktop includes, so it has no KConfig include. The class is in visualiserstore.h. The functions only
-// call it, parse a colour, or give a translated text. The rules are in araeplay_desktop_logic::visualiser.
+// the bridge of the crate flutterplay_desktop includes, so it has no KConfig include. The class is in visualiserstore.h. The functions only
+// call it, parse a colour, or give a translated text. The rules are in flutterplay_desktop_logic::visualiser.
 
 #include <QString>
 
 #include <cstdint>
 
-namespace Araeplay
+namespace Flutterplay
 {
 class VisualiserFile;
 
@@ -30,4 +30,4 @@ std::uint32_t visualiserColourArgb(const QString &text);
 /// The translated name of a style. The number is the number of the style. An empty text for a number that is not a style.
 QString visualiserStyleName(int style);
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

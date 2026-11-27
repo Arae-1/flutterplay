@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of the QueueSharing cases of src/ui/autotests/tst_uiqueue.cpp to the Rust object QueueSharing (crate araeplay_desktop, module
+// The port of the QueueSharing cases of src/ui/autotests/tst_uiqueue.cpp to the Rust object QueueSharing (crate flutterplay_desktop, module
 // queue_sharing). The C++ class has no test of its own; its cases are in tst_uiqueue, which drives the whole window. The case names are the
 // names of tst_uiqueue.cpp. The core runs on the fake server, as in the application. The rules of the import are in
-// araeplay_desktop_logic::queue_sharing (with its own tests) and in the core (Core::share_lookup, with its own tests).
+// flutterplay_desktop_logic::queue_sharing (with its own tests) and in the core (Core::share_lookup, with its own tests).
 //
 // The cases that use the menu, the dialog, or the cover of the window use the Rust window (RustUiApp in uifixture.h). The core of such a
 // case is the core of the window. The host of the group case is a device of the C++ group code (CppDevice): the Rust objects have one core
@@ -12,13 +12,13 @@
 // menu action of the window, which the window cases of this file check. The Rust object answers a lookup on the Qt thread, so the checks wait (QTRY) for the state.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
 #include "ui/autotests/groupdevice.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/queue_sharing.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 
@@ -40,8 +40,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -148,7 +148,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -208,7 +208,7 @@ private Q_SLOTS:
         play_queue_feed_reset(::rust::Str("s0-0-0,s0-0-1,s0-0-2,s0-0-0"));
         QTRY_VERIFY(!f.sharing->queueCode().isEmpty());
         const QString code = f.sharing->queueCode();
-        QVERIFY(code.startsWith(QLatin1String("araeplay-queue:1:")));
+        QVERIFY(code.startsWith(QLatin1String("flutterplay-queue:1:")));
         const std::string rawCode = code.toStdString();
         QVERIFY(Testing::queue_code_decode_ok(::rust::Str(rawCode)));
         QStringList decodedIds;
@@ -397,7 +397,7 @@ private Q_SLOTS:
         newer.replace(QLatin1String("queue:1:"), QLatin1String("queue:2:"));
         QString damaged = good;
         damaged[damaged.size() - 3] = damaged.at(damaged.size() - 3) == QLatin1Char('A') ? QLatin1Char('B') : QLatin1Char('A');
-        for (const QString &text : {QStringLiteral("hello"), newer, damaged, QString(QStringLiteral("araeplay-queue:1:") + QString(3'000'000, QLatin1Char('A')))}) {
+        for (const QString &text : {QStringLiteral("hello"), newer, damaged, QString(QStringLiteral("flutterplay-queue:1:") + QString(3'000'000, QLatin1Char('A')))}) {
             QVERIFY(!sharing.load(text));
             QCOMPARE(sharing.stateValue(), Rust::QueueSharing::State::Failed);
             QVERIFY(!sharing.errorTextValue().isEmpty());
@@ -414,7 +414,7 @@ private Q_SLOTS:
             data.append(char((sum >> shift) & 0xFF));
         }
         data += qCompress(payload, 9);
-        QVERIFY(!sharing.load(QStringLiteral("araeplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))));
+        QVERIFY(!sharing.load(QStringLiteral("flutterplay-queue:1:") + QString::fromLatin1(data.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals))));
         QCOMPARE(sharing.errorTextValue(), QStringLiteral("This queue code contains a song that is not valid."));
         QCOMPARE(server.hits(QStringLiteral("/rest/getSong")), 0);
         // A good code after an error works.
@@ -431,7 +431,7 @@ private Q_SLOTS:
         Rust::QueueSharing &sharing = *f.sharing;
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QUrl file = QUrl::fromLocalFile(dir.filePath(QStringLiteral("queue.araeplay-queue")));
+        const QUrl file = QUrl::fromLocalFile(dir.filePath(QStringLiteral("queue.flutterplay-queue")));
 
         QSignalSpy failed(&sharing, &Rust::QueueSharing::failed);
         QVERIFY(!sharing.saveToFile(file)); // The queue is empty.
@@ -477,12 +477,12 @@ private Q_SLOTS:
         QTest::qWait(600); // The dialog moves while it opens.
 
         // A damaged code gives the error in the dialog, and the text stays.
-        field->setProperty("text", QStringLiteral("araeplay-queue:1:abcdef"));
+        field->setProperty("text", QStringLiteral("flutterplay-queue:1:abcdef"));
         QTRY_VERIFY(RustWindow::buttonWithText(window, QStringLiteral("Load")));
         RustWindow::clickItem(window, RustWindow::buttonWithText(window, QStringLiteral("Load")));
         QTRY_VERIFY(RustWindow::itemNamed(window, QStringLiteral("queueImportError"))->isVisible());
         QCOMPARE(RustWindow::itemNamed(window, QStringLiteral("queueImportError"))->property("text").toString(), QStringLiteral("This queue code is damaged. Copy it again from its source."));
-        QCOMPARE(field->property("text").toString(), QStringLiteral("araeplay-queue:1:abcdef"));
+        QCOMPARE(field->property("text").toString(), QStringLiteral("flutterplay-queue:1:abcdef"));
         QTest::qWait(300);
         QVERIFY(RustWindow::saveWindowImage(window, QStringLiteral("share-load-error")));
 
@@ -518,7 +518,7 @@ private Q_SLOTS:
         CppDevice peer(server, hostCredentials);
         QVERIFY(peer.waitReady());
         auto *host = peer.group();
-        QVERIFY(host->host(QStringLiteral("Mode 1"), QStringLiteral("Mode 1"), Araeplay::GroupMode::Equal));
+        QVERIFY(host->host(QStringLiteral("Mode 1"), QStringLiteral("Mode 1"), Flutterplay::GroupMode::Equal));
         host->add(makeSong(0, 60'000));
         Rust::GroupPlayback *group = f.playback->getGroup();
         group->join(QStringLiteral("127.0.0.1"), host->port(), host->joinKey(), QStringLiteral("Robin"));
@@ -537,7 +537,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(host->queue()->rowCount(), 1, waitMs);
 
         // Mode 2: the songs become suggestions, and the queue cannot be replaced.
-        host->setMode(Araeplay::GroupMode::HostControl);
+        host->setMode(Flutterplay::GroupMode::HostControl);
         QTRY_VERIFY_WITH_TIMEOUT(!group->canControlValue(), waitMs);
         QTRY_VERIFY_WITH_TIMEOUT(!f.sharing->canReplaceValue(), waitMs);
         QSignalSpy suggested(group, &Rust::GroupPlayback::suggested);
@@ -564,7 +564,7 @@ private Q_SLOTS:
         MemoryCredentialStore credentials;
         CppDevice peer(fixture.server, credentials);
         QVERIFY(peer.waitReady());
-        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), Araeplay::GroupMode::HostControl));
+        QVERIFY(peer.group()->host(QStringLiteral("Sam’s group"), QStringLiteral("Sam"), Flutterplay::GroupMode::HostControl));
         Song song = makeSong(1, 123'000);
         song.coverArtId.clear(); // The group item has no cover art id.
         peer.group()->add(song);
@@ -615,7 +615,7 @@ private Q_SLOTS:
 
     void theContractOfQueueSharingStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/QueueSharing.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/QueueSharing.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "QueueSharing.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

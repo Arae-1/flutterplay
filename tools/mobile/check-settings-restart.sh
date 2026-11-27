@@ -12,13 +12,13 @@ if [ $# -ne 1 ]; then
     exit 2
 fi
 url=$1
-package=local.arae.araeplay
+package=local.arae.flutterplay
 runner=$package.test/androidx.test.runner.AndroidJUnitRunner
 
 run_phase() {
     local phase=$1
     adb shell am instrument -w -e serverUrl "$url" -e phase "$phase" \
-        -e class local.arae.araeplay.ui.SettingsRestartTest "$runner" | tee /dev/stderr | grep -q '^OK (' ||
+        -e class local.arae.flutterplay.ui.SettingsRestartTest "$runner" | tee /dev/stderr | grep -q '^OK (' ||
         { echo "FAIL: the phase $phase failed" >&2; exit 1; }
 }
 

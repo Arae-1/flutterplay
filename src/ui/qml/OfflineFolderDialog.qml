@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The dialog of the first pin. The user confirms the folder for the offline files, or chooses another folder.
 /// Cancel, Escape, and a click outside drop the pin that waits.

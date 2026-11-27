@@ -7,7 +7,7 @@
 #include <QStringList>
 #include <QVariant>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The translated name of a built-in equalizer preset. The id itself for an id that is not a built-in preset.
 QString equalizerPresetTitle(const QString &id);
@@ -23,4 +23,4 @@ QVariant equalizerPresetEntry(const QString &id, const QString &name, bool built
 
 /// An entry of the list of ReplayGain modes: a map with "value" (the number) and "name" (translated).
 QVariant replayGainModeEntry(int mode);
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

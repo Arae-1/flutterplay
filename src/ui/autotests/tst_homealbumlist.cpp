@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_homealbumlist.cpp to the Rust object HomeAlbumList (crate araeplay_desktop, module
+// The port of src/ui/glue/autotests/tst_homealbumlist.cpp to the Rust object HomeAlbumList (crate flutterplay_desktop, module
 // home_album_list). The core runs as in the application: the Rust Backend connects to the fake server. The case names are the same as in
 // the C++ test. Each case has its own folders, so no case reads the cache of another one.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/home_album_list.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/home_album_list.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -21,8 +21,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -87,7 +87,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -291,7 +291,7 @@ private Q_SLOTS:
     /// registration is in qmltypes.h and tst_qmlcontract.
     void theContractOfHomeAlbumListStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/HomeAlbumList.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/HomeAlbumList.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "HomeAlbumList.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

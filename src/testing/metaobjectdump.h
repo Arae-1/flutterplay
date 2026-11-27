@@ -11,7 +11,7 @@
 
 #include <algorithm>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// The bare name of an enum in the contract. A Rust object gives its enums as global C++ aliases, so the name of a Rust enum is unique in C++:
 /// the name of the object in front of the bare name ("SessionState" for the enum "State" of "Session"). The contract has the bare name
@@ -26,13 +26,13 @@ inline QString bareEnumName(const QString &name, const QString &owner)
 }
 
 /// The name of a type in the contract. A type of the engine has the name of its meta type. An enum has its bare name ("State"), not its
-/// qualified name ("Araeplay::Backend::State") and not the unique name of a Rust enum (see bareEnumName).
+/// qualified name ("Flutterplay::Backend::State") and not the unique name of a Rust enum (see bareEnumName).
 inline QString contractTypeName(const QMetaType &type)
 {
     QString name = QString::fromLatin1(type.name());
-    // A Rust object that had a C++ class of the same name is in the namespace Araeplay::Rust (for example
-    // Araeplay::Rust::OfflineMode). The contract names it without the Rust namespace: Araeplay::OfflineMode.
-    name.replace(QLatin1String("Araeplay::Rust::"), QLatin1String("Araeplay::"));
+    // A Rust object that had a C++ class of the same name is in the namespace Flutterplay::Rust (for example
+    // Flutterplay::Rust::OfflineMode). The contract names it without the Rust namespace: Flutterplay::OfflineMode.
+    name.replace(QLatin1String("Flutterplay::Rust::"), QLatin1String("Flutterplay::"));
     // Rust gives 64-bit numbers as std::int64_t (Qt name "long" on this platform). C++ gives qint64 ("qlonglong"). It is the same type.
     if (name == QLatin1String("long")) {
         name = QStringLiteral("qlonglong");
@@ -297,4 +297,4 @@ inline QString checkRustDelta(const QJsonObject &cpp, const QJsonObject &rust, c
     }
     return {};
 }
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

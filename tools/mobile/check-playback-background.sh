@@ -12,7 +12,7 @@ if [ $# -ne 1 ]; then
     exit 2
 fi
 url=$1
-package=local.arae.araeplay
+package=local.arae.flutterplay
 folder=/sdcard/Android/data/$package/files
 log=$(mktemp)
 
@@ -52,7 +52,7 @@ check_foreground() {
 adb shell rm -f "$folder/ready" "$folder/swiped" "$folder/screen-off" "$folder/swiped.ok" "$folder/screen-off.ok"
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell am instrument -w -e serverUrl "$url" -e scripted true \
-    -e class local.arae.araeplay.playback.PlaybackServiceTest#theSongPlaysAfterTheSwipeAndWithTheScreenOff \
+    -e class local.arae.flutterplay.playback.PlaybackServiceTest#theSongPlaysAfterTheSwipeAndWithTheScreenOff \
     $package.test/androidx.test.runner.AndroidJUnitRunner >"$log" 2>&1 &
 instrument=$!
 trap 'adb shell dumpsys deviceidle unforce >/dev/null 2>&1 || true; kill $instrument 2>/dev/null || true' EXIT

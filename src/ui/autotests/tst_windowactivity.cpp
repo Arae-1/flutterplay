@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_windowactivity.cpp to the Rust object WindowActivity (crate araeplay_desktop, module notifier).
-#include "araeplay_desktop/src/notifier.cxxqt.h"
+// The port of src/ui/glue/autotests/tst_windowactivity.cpp to the Rust object WindowActivity (crate flutterplay_desktop, module notifier).
+#include "flutterplay_desktop/src/notifier.cxxqt.h"
 
 #include <QGuiApplication>
 #include <QTest>
 #include <QWindow>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestWindowActivityRs : public QObject
 {

@@ -4,13 +4,13 @@
 // The objects of the offline tests of the Rust program: the Rust backend with the core on the fake server, the Rust object
 // OfflineController, and the Rust settings with the shim store that gives them to the object. The tests include this header.
 
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/offline.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/offline.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "ui/shim/rustofflinesettingsstore.h"
 
@@ -25,7 +25,7 @@
 #include <optional>
 #include <string>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// The free space that the downloads see in the tests.
 constexpr qint64 kPlentyOfSpace = 100LL * 1024 * 1024 * 1024;
@@ -113,7 +113,7 @@ struct OfflineApp {
         const std::string data = dirs.data.toStdString();
         const std::string cache = dirs.cache.toStdString();
         prepare_test_app_scripted(::rust::Str(data), ::rust::Str(cache), **dirs.wallet);
-        settings.setConfigPath(QDir(dirs.config).filePath(QStringLiteral("araeplayrc")));
+        settings.setConfigPath(QDir(dirs.config).filePath(QStringLiteral("flutterplayrc")));
         settings.load();
         if (stored) {
             settings.setOfflineSettings(stored->storageDirectory, stored->qualityKey, stored->storageChosen);
@@ -169,4 +169,4 @@ struct OfflineApp {
     std::unique_ptr<Rust::LyricsController> lyrics;
     std::unique_ptr<Rust::OfflineController> controller;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

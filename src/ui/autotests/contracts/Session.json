@@ -145,19 +145,19 @@
         {
             "name": "library",
             "notify": "libraryChanged()",
-            "type": "Araeplay::LibraryService*",
+            "type": "Flutterplay::LibraryService*",
             "writable": false
         },
         {
             "name": "offlineMode",
             "notify": "",
-            "type": "Araeplay::OfflineMode*",
+            "type": "Flutterplay::OfflineMode*",
             "writable": false
         },
         {
             "name": "writeQueue",
             "notify": "libraryChanged()",
-            "type": "Araeplay::WriteQueue*",
+            "type": "Flutterplay::WriteQueue*",
             "writable": false
         }
     ],

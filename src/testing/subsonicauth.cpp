@@ -5,7 +5,7 @@
 #include <QCryptographicHash>
 #include <QRandomGenerator>
 
-namespace Araeplay::SubsonicAuth
+namespace Flutterplay::SubsonicAuth
 {
 QString makeSalt()
 {
@@ -17,4 +17,4 @@ QString makeToken(const QString &password, const QString &salt)
     const QByteArray input = (password + salt).toUtf8();
     return QString::fromLatin1(QCryptographicHash::hash(input, QCryptographicHash::Md5).toHex());
 }
-} // namespace Araeplay::SubsonicAuth
+} // namespace Flutterplay::SubsonicAuth

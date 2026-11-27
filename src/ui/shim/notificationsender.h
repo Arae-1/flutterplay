@@ -4,7 +4,7 @@
 #include <QImage>
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// Shows a notification of the desktop, as Notifier uses it. The interface hides the desktop library, so that a test can
 /// use a fake sender.
@@ -28,4 +28,4 @@ public:
     /// so that quick changes do not stack.
     virtual void send(Kind kind, const QString &title, const QString &text, const QImage &cover) = 0;
 };
-} // namespace Araeplay
+} // namespace Flutterplay

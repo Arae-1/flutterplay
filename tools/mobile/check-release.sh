@@ -16,7 +16,7 @@ if [ $# -ne 2 ]; then
 fi
 apk=$1
 server=$2
-package=local.arae.araeplay
+package=local.arae.flutterplay
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 adb=${ADB:-$sdk/platform-tools/adb}
 work=$(mktemp -d)
@@ -48,8 +48,8 @@ fail() {
 
 # Dump the screen to $work/ui.xml.
 dump() {
-    "$adb" shell uiautomator dump /sdcard/araeplay-ui.xml >/dev/null
-    "$adb" pull /sdcard/araeplay-ui.xml "$work/ui.xml" >/dev/null
+    "$adb" shell uiautomator dump /sdcard/flutterplay-ui.xml >/dev/null
+    "$adb" pull /sdcard/flutterplay-ui.xml "$work/ui.xml" >/dev/null
 }
 
 # Print "x y" (the centre) of the n-th node (default 0) whose text, description, or class matches. Exit 1 when there is none.

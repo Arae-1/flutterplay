@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_globalshortcuts.cpp to the Rust object GlobalShortcuts (crate araeplay_desktop, module global_shortcuts).
+// The port of src/ui/glue/autotests/tst_globalshortcuts.cpp to the Rust object GlobalShortcuts (crate flutterplay_desktop, module global_shortcuts).
 // The tests use the fake server, the scripted player, a fake Shortcuts backend, and a private session bus for the portal availability check.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
-#include "araeplay_desktop/src/tray.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/global_shortcuts.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/tray.cxxqt.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -37,8 +37,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 using namespace Qt::StringLiterals;
 
 namespace
@@ -189,7 +189,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C");
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -239,7 +239,7 @@ private Q_SLOTS:
                                          u"Volume Down"_s,
                                          u"Speed Up"_s,
                                          u"Speed Down"_s,
-                                         u"Show araeplay"_s,
+                                         u"Show flutterplay"_s,
                                          u"Show Mini Player"_s,
                                          u"Sleep Timer"_s};
         QCOMPARE(ids, expectedIds);
@@ -637,7 +637,7 @@ private Q_SLOTS:
 
     void theContractOfGlobalShortcutsStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/GlobalShortcuts.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/GlobalShortcuts.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "GlobalShortcuts.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         const QJsonObject roles = golden.take(QStringLiteral("roles")).toObject();

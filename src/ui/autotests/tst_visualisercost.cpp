@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Visualiser CPU cost measurement: the CPU time of the process while a synthetic
 // stereo signal plays through the null output, without the measurement filter, with the filter and no requests, and with the filter and
-// 30 requests a second (what the visualiser does). The test skips unless ARAEPLAY_COST is set, because it needs 40 seconds.
-// Run: ARAEPLAY_COST=1 ./bin/tst_visualisercost
+// 30 requests a second (what the visualiser does). The test skips unless FLUTTERPLAY_COST is set, because it needs 40 seconds.
+// Run: FLUTTERPLAY_COST=1 ./bin/tst_visualisercost
 //
 // DIFFERENCE FROM tst_visualisercost.cpp: the C++ test drives the C++ class MpvPlayer and a QTimer. The Rust player has no QTimer, so
-// the function visualiser_cost_measure (crate araeplay_desktop, module visualiser_cost) drives the Rust player araeplay_mpv::MpvPlayer
+// the function visualiser_cost_measure (crate flutterplay_desktop, module visualiser_cost) drives the Rust player flutterplay_mpv::MpvPlayer
 // in a loop with the same rhythm: a request every 33 ms and an update of the bar levels for each answer. This is the port of the intent.
-#include "araeplay_desktop/src/visualiser_cost.cxx.h"
+#include "flutterplay_desktop/src/visualiser_cost.cxx.h"
 #include "testing/wavsupport.h"
 
 #include <QTemporaryDir>
@@ -15,7 +15,7 @@
 
 #include <clocale>
 
-using namespace Araeplay::Testing;
+using namespace Flutterplay::Testing;
 
 class TestVisualiserCostRs : public QObject
 {
@@ -24,8 +24,8 @@ class TestVisualiserCostRs : public QObject
 private Q_SLOTS:
     void measureTheCost()
     {
-        if (qEnvironmentVariableIsEmpty("ARAEPLAY_COST")) {
-            QSKIP("Set ARAEPLAY_COST to run the measurement.");
+        if (qEnvironmentVariableIsEmpty("FLUTTERPLAY_COST")) {
+            QSKIP("Set FLUTTERPLAY_COST to run the measurement.");
         }
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
         QTemporaryDir dir;

@@ -19,7 +19,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;
@@ -108,7 +108,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 
@@ -314,7 +314,7 @@ private Q_SLOTS:
 
         QGuiApplication::clipboard()->clear();
         invoke(fixture.playlistsObject(), "copyCode", QStringLiteral("p1"));
-        QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("araeplay-playlist:1:")));
+        QTRY_VERIFY(QGuiApplication::clipboard()->text().startsWith(QLatin1String("flutterplay-playlist:1:")));
         const QString code = QGuiApplication::clipboard()->text();
         const std::string rawCode = code.toStdString();
         QVERIFY(Testing::queue_code_decode_ok(::rust::Str(rawCode)));

@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of tst_appsettings to the Rust object AppSettings (crate araeplay_desktop, src/app_settings.rs).
+// The port of tst_appsettings to the Rust object AppSettings (crate flutterplay_desktop, src/app_settings.rs).
 // The cases keep their names. The contract (AppSettings.json) is compared too.
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/equalizer.cxxqt.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/playback_modes.cxxqt.h"
-#include "araeplay_desktop/src/replay_gain.cxxqt.h"
-#include "araeplay_desktop/src/scrobbler.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/equalizer.cxxqt.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/playback_modes.cxxqt.h"
+#include "flutterplay_desktop/src/replay_gain.cxxqt.h"
+#include "flutterplay_desktop/src/scrobbler.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
 #include "ui/shim/sortoptions.h"
@@ -34,9 +34,9 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
-using Settings = Araeplay::Rust::AppSettings;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
+using Settings = Flutterplay::Rust::AppSettings;
 using QueueRepeatMode = Rust::PlayQueueModel::PlayQueueModelRepeatMode;
 using ShuffleStyle = Rust::PlaybackModes::PlaybackModesShuffleStyle;
 
@@ -138,7 +138,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C".
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -941,7 +941,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (AppSettings.json).
     void theContractOfAppSettingsStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/AppSettings.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/AppSettings.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "AppSettings.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

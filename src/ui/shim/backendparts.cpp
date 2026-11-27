@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/backendparts.h"
 
-#include "araeplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
 
 #include <QCoreApplication>
 #include <QEventLoop>
 #include <QThread>
 
 // A cxx-qt object with Initialize has no constructor with a parent, so the parent is set after the make.
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 Rust::LibraryService *makeLibraryService(Backend *parent)
 {
@@ -46,4 +46,4 @@ void flushQueuedEvents()
         QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
     }
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

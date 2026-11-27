@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The port of tst_offlinesettingsstore to Rust::AppSettings and Shim::RustOfflineSettingsStore, and the texts of its shim.
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
 #include "ui/shim/offlinecontrollerparts.h"
 #include "ui/shim/rustofflinesettingsstore.h"
 
@@ -12,7 +12,7 @@
 
 #include <memory>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestOfflineSettingsStoreRs : public QObject
 {
@@ -30,7 +30,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_dir.isValid());
         qputenv("XDG_CONFIG_HOME", m_dir.path().toUtf8());
     }

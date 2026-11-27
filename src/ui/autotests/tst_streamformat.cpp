@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_streamformat.cpp to the Rust object StreamFormat (crate araeplay_desktop, module stream_format).
+// The port of src/ui/glue/autotests/tst_streamformat.cpp to the Rust object StreamFormat (crate flutterplay_desktop, module stream_format).
 // The cases and their names are the same. The methods are instance methods of the Rust object here.
-#include "araeplay_desktop/src/stream_format.cxxqt.h"
+#include "flutterplay_desktop/src/stream_format.cxxqt.h"
 
 #include "ui/shim/recordsdata.h"
 #include "ui/shim/streaminfo.h"
@@ -14,7 +14,7 @@
 #include <QJsonObject>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestStreamFormatRs : public QObject
 {
@@ -23,7 +23,7 @@ class TestStreamFormatRs : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void bitRate_data()
@@ -121,7 +121,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (the file of the type). The registration is in qmltypes.h and tst_qmlcontract.
     void theContractOfStreamFormatStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/StreamFormat.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/StreamFormat.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "StreamFormat.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

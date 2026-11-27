@@ -2,7 +2,7 @@
 #pragma once
 
 // The C++ value type sortSpec (QML name) is plain data.
-// This header is the entry of the Rust objects to that struct. The Rust mirror (crate araeplay_desktop, module sort_spec) has the
+// This header is the entry of the Rust objects to that struct. The Rust mirror (crate flutterplay_desktop, module sort_spec) has the
 // layout that the asserts below check: a QString, then a bool.
 #include <QMetaType>
 #include <QObject>
@@ -11,7 +11,7 @@
 #include <cstddef>
 #include <type_traits>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// A sort order of a list: a field name and a direction. C++ and QML share this type.
 /// An empty field means "the default order". An unknown field also gives the default order of the list.
@@ -34,13 +34,13 @@ public:
 
     friend bool operator==(const SortSpec &, const SortSpec &) = default;
 };
-} // namespace Araeplay
+} // namespace Flutterplay
 
-Q_DECLARE_METATYPE(Araeplay::SortSpec)
+Q_DECLARE_METATYPE(Flutterplay::SortSpec)
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 static_assert(std::is_standard_layout_v<SortSpec>);
 static_assert(offsetof(SortSpec, descending) == sizeof(QString));
 static_assert(sizeof(SortSpec) == sizeof(QString) + alignof(QString));
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

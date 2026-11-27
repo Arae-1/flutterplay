@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_visualisergeometry.cpp to the Rust rules (crate araeplay_desktop, module visualiser_geometry; the
-// rules are in araeplay_desktop_logic::visualiser_geometry). The case names are the names of the C++ test. The colours are compared as
+// The port of src/ui/glue/autotests/tst_visualisergeometry.cpp to the Rust rules (crate flutterplay_desktop, module visualiser_geometry; the
+// rules are in flutterplay_desktop_logic::visualiser_geometry). The case names are the names of the C++ test. The colours are compared as
 // QColor, with 16 bits for each channel as in the C++ code.
-#include "araeplay_desktop/src/visualiser_geometry.cxxqt.h"
+#include "flutterplay_desktop/src/visualiser_geometry.cxxqt.h"
 
 #include <QColor>
 #include <QList>
@@ -13,7 +13,7 @@
 #include <array>
 #include <vector>
 
-using namespace Araeplay::VisualiserRules;
+using namespace Flutterplay::VisualiserRules;
 
 namespace
 {

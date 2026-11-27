@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_listeningstats.cpp to the Rust object ListeningStats (crate araeplay_desktop, module
+// The port of src/ui/glue/autotests/tst_listeningstats.cpp to the Rust object ListeningStats (crate flutterplay_desktop, module
 // listening_stats). The core runs as in the application: the Rust Backend connects to the fake server. The case names are the same as in
 // the C++ test. Each case has its own folders. The plays are written through a second connection to the library file (testing.rs), and
 // the core is asked to read the library again (Refresh) so that the object gets LibraryChanged.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/listening_stats.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/listening_stats.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/liststatsdata.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
@@ -27,8 +27,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -109,7 +109,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -241,7 +241,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (ListeningStats.json, with the shim enum Period).
     void theContractOfListeningStatsStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/ListeningStats.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/ListeningStats.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "ListeningStats.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

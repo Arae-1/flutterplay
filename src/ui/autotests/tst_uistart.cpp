@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The start of an album and the change of a song: the time from the request to the first audio, and the stalls of the event loop.
 // The test prints a timeline. Set these variables to change the load:
-//   ARAEPLAY_BENCH_SONGS      the number of songs in the album (20 by default)
-//   ARAEPLAY_BENCH_LATENCY_MS the delay of each answer of the fake server (0 by default)
-//   ARAEPLAY_BENCH_PANEL      0 hides the queue in the side panel (1 by default)
-//   ARAEPLAY_BENCH_PROFILE    the file for the samples of the stack of the start of an album (see stacksampler.h)
-//   ARAEPLAY_BENCH_REPEAT     the number of extra starts of an album after the measure, for a sampling profiler (0 by default)
+//   FLUTTERPLAY_BENCH_SONGS      the number of songs in the album (20 by default)
+//   FLUTTERPLAY_BENCH_LATENCY_MS the delay of each answer of the fake server (0 by default)
+//   FLUTTERPLAY_BENCH_PANEL      0 hides the queue in the side panel (1 by default)
+//   FLUTTERPLAY_BENCH_PROFILE    the file for the samples of the stack of the start of an album (see stacksampler.h)
+//   FLUTTERPLAY_BENCH_REPEAT     the number of extra starts of an album after the measure, for a sampling profiler (0 by default)
 #include "stacksampler.h"
 #include "uifixture.h"
 
@@ -23,7 +23,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::invoke;
 using Testing::prop;
 using Testing::setProp;
@@ -189,12 +189,12 @@ private:
         }
         fixture.window->resize(1100, 700);
         QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage")));
-        if (environmentInt("ARAEPLAY_BENCH_PANEL", 1) != 0) {
+        if (environmentInt("FLUTTERPLAY_BENCH_PANEL", 1) != 0) {
             setProp(fixture.settingsObject(), "sidePanelModule", QStringLiteral("queue"));
             setProp(fixture.settingsObject(), "sidePanelVisible", true);
         }
         QTest::qWait(800);
-        fixture.server.latencyMs = environmentInt("ARAEPLAY_BENCH_LATENCY_MS", 0);
+        fixture.server.latencyMs = environmentInt("FLUTTERPLAY_BENCH_LATENCY_MS", 0);
         return true;
     }
 
@@ -214,19 +214,19 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 
     void startOfAnAlbum()
     {
-        const int songs = environmentInt("ARAEPLAY_BENCH_SONGS", 20);
+        const int songs = environmentInt("FLUTTERPLAY_BENCH_SONGS", 20);
         UiFixture fixture(m_config.filePath(QStringLiteral("album")), 2, 2, songs);
         QVERIFY(prepare(fixture));
         Timeline timeline;
         watch(fixture, timeline);
 
-        StackSampler sampler(qgetenv("ARAEPLAY_BENCH_PROFILE"));
+        StackSampler sampler(qgetenv("FLUTTERPLAY_BENCH_PROFILE"));
         sampler.start(1000);
         QSignalSpy resets(fixture.queueObject(), SIGNAL(modelReset()));
         QSignalSpy inserts(fixture.queueObject(), SIGNAL(rowsInserted(QModelIndex, int, int)));
@@ -244,7 +244,7 @@ private Q_SLOTS:
         // A generous limit. A block of the event loop for seconds is a defect on any machine.
         QVERIFY2(timeline.longestGapMs() < 3000, qPrintable(QStringLiteral("The event loop stood still for %1 ms.").arg(timeline.longestGapMs())));
 
-        for (int turn = 0; turn < environmentInt("ARAEPLAY_BENCH_REPEAT", 0); ++turn) {
+        for (int turn = 0; turn < environmentInt("FLUTTERPLAY_BENCH_REPEAT", 0); ++turn) {
             invoke(fixture.playbackObject(), "play", QVariantMap{{QStringLiteral("albumId"), turn % 2 == 0 ? QStringLiteral("al0-1") : QStringLiteral("al0-0")}});
             QTest::qWait(400);
         }
@@ -283,7 +283,7 @@ private Q_SLOTS:
         QVERIFY(prepare(fixture));
         Timeline timeline;
         watch(fixture, timeline);
-        StackSampler sampler(qgetenv("ARAEPLAY_BENCH_PROFILE"));
+        StackSampler sampler(qgetenv("FLUTTERPLAY_BENCH_PROFILE"));
         sampler.start(1000);
         sampler.setEnabled(true);
         timeline.begin();
@@ -306,7 +306,7 @@ private Q_SLOTS:
 
     void nextSongInAnAlbum()
     {
-        const int songs = environmentInt("ARAEPLAY_BENCH_SONGS", 20);
+        const int songs = environmentInt("FLUTTERPLAY_BENCH_SONGS", 20);
         UiFixture fixture(m_config.filePath(QStringLiteral("next")), 2, 2, songs);
         QVERIFY(prepare(fixture));
         Timeline warmup;
@@ -329,7 +329,7 @@ private Q_SLOTS:
 
     void skipToAFarSong()
     {
-        const int songs = environmentInt("ARAEPLAY_BENCH_SONGS", 20);
+        const int songs = environmentInt("FLUTTERPLAY_BENCH_SONGS", 20);
         UiFixture fixture(m_config.filePath(QStringLiteral("skip")), 2, 2, songs);
         QVERIFY(prepare(fixture));
         Timeline warmup;

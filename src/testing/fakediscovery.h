@@ -3,7 +3,7 @@
 
 #include "testing/discoverybackend.h"
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// A publisher without a network. It records what the host announces.
 class FakePublisher : public DiscoveryPublisher
@@ -51,4 +51,4 @@ public:
 
     bool running = false;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The test of the Rust object GroupText (crate araeplay_desktop, module group_text). The C++ class had no test of its own, so the cases
+// The test of the Rust object GroupText (crate flutterplay_desktop, module group_text). The C++ class had no test of its own, so the cases
 // check each mapping of a number to its text, and the contract of the object (the file of the type). The numbers are the values of
 // GroupGuestTransport::Error, GroupMode, and CommandResult.
-#include "araeplay_desktop/src/group_text.cxxqt.h"
+#include "flutterplay_desktop/src/group_text.cxxqt.h"
 
 #include "testing/metaobjectdump.h"
 
@@ -13,7 +13,7 @@
 #include <QJsonObject>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestGroupTextRs : public QObject
 {
@@ -22,7 +22,7 @@ class TestGroupTextRs : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void error_data()
@@ -90,7 +90,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (the file of the type). The registration is in qmltypes.h and tst_qmlcontract.
     void theContractOfGroupTextStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/GroupText.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/GroupText.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "GroupText.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

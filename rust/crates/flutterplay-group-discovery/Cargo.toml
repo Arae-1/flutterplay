@@ -1,0 +1,20 @@
+[package]
+name = "flutterplay_group_discovery"
+description = "Group discovery records, advertiser, browser, and optional mDNS-SD backend for _flutterplay._tcp.local."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+mdns = ["dep:mdns-sd", "dep:thiserror"]
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+flutterplay_group_wire = { path = "../flutterplay-group-wire" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+mdns-sd = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }

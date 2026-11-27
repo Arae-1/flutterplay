@@ -1,0 +1,19 @@
+[package]
+name = "flutterplay_group_ffi"
+description = "The cxx bridge of the group crates for C++. It holds no logic: it converts the types and calls the crates."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+flutterplay_group_crypto = { path = "../flutterplay-group-crypto" }
+flutterplay_group_wire = { path = "../flutterplay-group-wire" }
+flutterplay_cxx_unify = { path = "../flutterplay-cxx-unify" }
+cxx.workspace = true
+
+[build-dependencies]
+cxx-qt-build.workspace = true

@@ -7,9 +7,9 @@
 /// Log of the group sync trace. The category is off by default.
 Q_DECLARE_LOGGING_CATEGORY(groupSyncLog)
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
-/// Write one line of the group sync trace to the category "araeplay.group.sync" at the level debug.
+/// Write one line of the group sync trace to the category "flutterplay.group.sync" at the level debug.
 /// The Rust log sink of the application calls this function. The line is written in the thread of the caller.
 void groupSyncDebug(const QString &line);
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

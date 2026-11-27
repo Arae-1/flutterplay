@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The port of src/ui/glue/autotests/tst_offlinecontroller.cpp to the Rust object OfflineController and its list OfflinePinsModel (crate
-// araeplay_desktop, module offline). The core runs on the fake server, as in the application. The case names are the names of
+// flutterplay_desktop, module offline). The core runs on the fake server, as in the application. The case names are the names of
 // tst_offlinecontroller.cpp.
 //
 // DIFFERENCES FROM tst_offlinecontroller.cpp (see the report of the slice):
@@ -11,10 +11,10 @@
 //    same step as the counts, so aSongWithAFileThatWaitsForANewQualityIsReady reads the revision before the new quality.
 //  - setQualityWritesTheSettingAndIgnoresValuesThatAreNotAllowed does not read the quality of the downloader: the object does not give
 //    it. The case aSongWithAFileThatWaitsForANewQualityIsReady shows that the new quality reaches the core.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/offline.cxxqt.h"
-#include "araeplay_desktop/src/offline_text.cxx.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/offline.cxxqt.h"
+#include "flutterplay_desktop/src/offline_text.cxx.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -35,8 +35,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -98,7 +98,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
         QVERIFY(m_config.isValid());
@@ -109,7 +109,7 @@ private Q_SLOTS:
         stop_test_app();
         QDir(m_data.path()).removeRecursively();
         QDir(m_cache.path()).removeRecursively();
-        QFile::remove(m_config.filePath(QStringLiteral("araeplayrc")));
+        QFile::remove(m_config.filePath(QStringLiteral("flutterplayrc")));
     }
 
     void cleanup()
@@ -603,7 +603,7 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, kLongWait);
         QCOMPARE(finished.first().at(0).toBool(), false);
         QCOMPARE(finished.first().at(1).toBool(), false);
-        QCOMPARE(finished.first().at(2).toString(), Shim::offlineText(Araeplay::OfflineRules::move_error_text(3), 0));
+        QCOMPARE(finished.first().at(2).toString(), Shim::offlineText(Flutterplay::OfflineRules::move_error_text(3), 0));
         QCOMPARE(c.property("storageDirectory").toString(), target);
         QVERIFY(!boolOf(c, "moving"));
     }
@@ -641,7 +641,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (OfflineController.json: the properties, the methods, the signals, and the enums).
     void theContractOfOfflineControllerStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/OfflineController.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/OfflineController.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));
@@ -654,7 +654,7 @@ private Q_SLOTS:
     /// The list of the pins has the roles of the C++ class (OfflinePinsModel.json).
     void theContractOfOfflinePinsModelStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/OfflinePinsModel.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/OfflinePinsModel.json"));
         QVERIFY(file.open(QIODevice::ReadOnly));
         const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         Rust::OfflinePinsModel model;

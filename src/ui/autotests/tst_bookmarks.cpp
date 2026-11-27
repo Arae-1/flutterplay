@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_bookmarks.cpp to the Rust list model Bookmarks (crate araeplay_desktop, module bookmarks). The
+// The port of src/ui/glue/autotests/tst_bookmarks.cpp to the Rust list model Bookmarks (crate flutterplay_desktop, module bookmarks). The
 // core runs on the fake server, as in the application. The case names are the names of tst_bookmarks.cpp.
 //
 // DIFFERENCES FROM tst_bookmarks.cpp (see the report of the slice):
@@ -7,12 +7,12 @@
 //    (the object follows the core notice), but the first checks after a disconnect wait for the state.
 //  - The host of playBookmarkRespectsGroupControl is a device of the C++ group code (CppDevice): the Rust objects have one core in the process.
 //    The core answers the refusal, so the case waits for the signal.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/bookmarks.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/bookmarks.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/autotests/groupdevice.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
@@ -32,8 +32,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -85,7 +85,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -251,7 +251,7 @@ private Q_SLOTS:
         MemoryCredentialStore hostCredentials;
         CppDevice host(server, hostCredentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Host Group"), QStringLiteral("Host"), Araeplay::GroupMode::HostControl, 0));
+        QVERIFY(host.group()->host(QStringLiteral("Host Group"), QStringLiteral("Host"), Flutterplay::GroupMode::HostControl, 0));
         QTRY_VERIFY_WITH_TIMEOUT(host.group()->inGroup(), waitMs);
 
         // The guest joins the group of the host.
@@ -272,7 +272,7 @@ private Q_SLOTS:
     /// The Rust list model has the contract of the C++ class (Bookmarks.json: the properties, the methods, the signals, and the roles).
     void theContractOfBookmarksStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Bookmarks.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Bookmarks.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "Bookmarks.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

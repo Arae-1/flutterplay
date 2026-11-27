@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 ListView {
     id: root
@@ -47,8 +47,8 @@ ListView {
 
         title: i18nc("@title:window", "Save playlist to a file")
         fileMode: FileDialog.SaveFile
-        defaultSuffix: "araeplay-queue"
-        nameFilters: [i18nc("@item:inlistbox file type filter", "Queue files (*.araeplay-queue)"), i18nc("@item:inlistbox file type filter", "All files (*)")]
+        defaultSuffix: "flutterplay-queue"
+        nameFilters: [i18nc("@item:inlistbox file type filter", "Queue files (*.flutterplay-queue)"), i18nc("@item:inlistbox file type filter", "All files (*)")]
         onAccepted: Playlists.saveToFile(menu.playlistId, selectedFile)
     }
 

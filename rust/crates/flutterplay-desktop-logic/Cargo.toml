@@ -1,0 +1,31 @@
+[package]
+name = "flutterplay_desktop_logic"
+description = "The plain Rust part of the desktop UI: the runtime with the update pump, the dispatcher, the row model rules, and the field tables. No Qt types, so cargo test runs it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+flutterplay_core = { path = "../flutterplay-core" }
+flutterplay_discord = { path = "../flutterplay-discord" }
+flutterplay_group_crypto = { path = "../flutterplay-group-crypto" }
+flutterplay_offline = { path = "../flutterplay-offline" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+flutterplay_playback = { path = "../flutterplay-playback" }
+flutterplay_queue = { path = "../flutterplay-queue" }
+flutterplay_settings = { path = "../flutterplay-settings" }
+flutterplay_store = { path = "../flutterplay-store" }
+flutterplay_theme = { path = "../flutterplay-theme" }
+flutterplay_types = { path = "../flutterplay-types" }
+rand.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+# The tests link the bundled SQLite. The product build links the SQLite of the system (see rust/CMakeLists.txt).
+flutterplay_store = { path = "../flutterplay-store", features = ["bundled"] }

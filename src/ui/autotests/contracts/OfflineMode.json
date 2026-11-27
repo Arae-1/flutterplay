@@ -61,7 +61,7 @@
     "signals": [
         {
             "returns": "void",
-            "signature": "goOnlineFailed(Araeplay::ApiError)"
+            "signature": "goOnlineFailed(Flutterplay::ApiError)"
         },
         {
             "returns": "void",

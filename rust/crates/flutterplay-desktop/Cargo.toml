@@ -1,0 +1,41 @@
+[package]
+name = "flutterplay_desktop"
+description = "The desktop UI of flutterplay: cxx-qt objects for the QML pages. The C++ app links this crate while the cutover to Rust is in progress."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+# The objects need the C++ glue that only the CMake build links. A test binary of this crate cannot link.
+# The rules that cargo tests check live in flutterplay_desktop_logic (plain Rust, no Qt) and flutterplay_store.
+test = false
+doctest = false
+
+[dependencies]
+flutterplay_cxx_unify = { path = "../flutterplay-cxx-unify" }
+flutterplay_core = { path = "../flutterplay-core" }
+flutterplay_discord = { path = "../flutterplay-discord" }
+flutterplay_group = { path = "../flutterplay-group" }
+flutterplay_group_discovery = { path = "../flutterplay-group-discovery" }
+flutterplay_desktop_logic = { path = "../flutterplay-desktop-logic" }
+flutterplay_mpv = { path = "../flutterplay-mpv" }
+flutterplay_offline = { path = "../flutterplay-offline" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+flutterplay_platform_linux = { path = "../flutterplay-platform-linux" }
+flutterplay_playback = { path = "../flutterplay-playback" }
+flutterplay_queue = { path = "../flutterplay-queue" }
+flutterplay_settings = { path = "../flutterplay-settings" }
+flutterplay_store = { path = "../flutterplay-store" }
+flutterplay_theme = { path = "../flutterplay-theme" }
+flutterplay_types = { path = "../flutterplay-types" }
+cxx.workspace = true
+cxx-qt.workspace = true
+cxx-qt-lib = { workspace = true, features = ["qt_gui"] }
+rand.workspace = true
+tokio.workspace = true
+zbus = { workspace = true, features = ["tokio", "service", "proxy"] }
+
+[build-dependencies]
+cxx-qt-build.workspace = true

@@ -3,9 +3,9 @@
 // One test device is a second playback object in the same process. The two devices talk through localhost.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/group_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/group_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "groupdevice.h"
 #include "ui/shim/groupmeta.h"
 #include "ui/shim/groupmode.h"
@@ -32,7 +32,7 @@
 #include <algorithm>
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -389,7 +389,7 @@ private:
 
     static void save(QQuickWindow *window, const QString &name)
     {
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QDir().mkpath(directory);
             QTest::qWait(500);
@@ -430,7 +430,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 
@@ -1329,7 +1329,7 @@ private Q_SLOTS:
         }
         QTRY_COMPARE(group->suggestionCount(), 1);
         // A play of a member in mode 2 is refused.
-        QSignalSpy refused(group.object(), SIGNAL(commandRefused(Araeplay::CommandResult,QString)));
+        QSignalSpy refused(group.object(), SIGNAL(commandRefused(Flutterplay::CommandResult,QString)));
         fixture.playback.playSong(QVariant::fromValue(makeSong(1)));
         // The refusal comes from the core, which runs the rule of the mode.
         QTRY_COMPARE(refused.size(), 1);

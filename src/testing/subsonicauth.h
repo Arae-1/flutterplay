@@ -3,7 +3,7 @@
 
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// Token authentication of the Subsonic API: token = md5(password + salt), written in lower case hexadecimal.
 namespace SubsonicAuth
@@ -14,4 +14,4 @@ QString makeSalt();
 /// The token for the password and the salt.
 QString makeToken(const QString &password, const QString &salt);
 } // namespace SubsonicAuth
-} // namespace Araeplay
+} // namespace Flutterplay

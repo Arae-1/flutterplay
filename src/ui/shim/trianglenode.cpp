@@ -4,7 +4,7 @@
 #include <QSGGeometryNode>
 #include <QSGVertexColorMaterial>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QSGNode *updateTriangleNode(QSGNode *oldNode, const float *positions, const std::uint8_t *colours, int count)
 {
@@ -27,4 +27,4 @@ QSGNode *updateTriangleNode(QSGNode *oldNode, const float *positions, const std:
     node->markDirty(QSGNode::DirtyGeometry);
     return node;
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

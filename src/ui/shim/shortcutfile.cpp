@@ -5,7 +5,7 @@
 
 #include <KConfigGroup>
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace
 {
@@ -69,4 +69,4 @@ void shortcutSync(const ShortcutFile &file)
     file.sync();
 }
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

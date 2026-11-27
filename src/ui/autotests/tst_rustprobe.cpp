@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The helpers of the Rust UI objects (crate araeplay_desktop, module qt_support) with the real Qt: the list model that applies the
+// The helpers of the Rust UI objects (crate flutterplay_desktop, module qt_support) with the real Qt: the list model that applies the
 // changes of the core, the queue of one pending change, the enum names, and the maps of the songs.
 // The probe objects get their data through the real pump thread and the real dispatcher. No server runs.
-#include "araeplay_desktop/src/probe.cxxqt.h"
+#include "flutterplay_desktop/src/probe.cxxqt.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/metaobjectdump.h"
 #include "ui/autotests/probe/probetypes.h"
@@ -15,7 +15,7 @@
 
 #include <memory>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -197,7 +197,7 @@ private Q_SLOTS:
     void twoObjectsWithTheSameEnumNameWorkInQml()
     {
         QQmlEngine engine;
-        QQmlComponent component(&engine, QStringLiteral("local.arae.araeplay.probe"), QStringLiteral("EnumProbe"));
+        QQmlComponent component(&engine, QStringLiteral("local.arae.flutterplay.probe"), QStringLiteral("EnumProbe"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         std::unique_ptr<QObject> root(component.create());
         QVERIFY2(root, qPrintable(component.errorString()));
@@ -239,7 +239,7 @@ private Q_SLOTS:
 
     void theContractToolGivesTheBareEnumName()
     {
-        using namespace Araeplay::Testing;
+        using namespace Flutterplay::Testing;
         const auto enumNames = [](const QJsonObject &contract) {
             QStringList names;
             for (const QJsonValue &entry : contract.value(QLatin1String("enums")).toArray()) {

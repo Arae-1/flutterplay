@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # AppImage build
 
-This directory has a local pipeline that builds an AppImage of araeplay in a podman container.
+This directory has a local pipeline that builds an AppImage of flutterplay in a podman container.
 Nothing is published or uploaded.
 
 ## Use
@@ -10,17 +10,17 @@ Nothing is published or uploaded.
 packaging/appimage/build.sh
 ```
 
-The result is `dist/araeplay-<version>-<shorthash>-x86_64.AppImage`. A changed working tree adds `-dirty` to the hash.
+The result is `dist/flutterplay-<version>-<shorthash>-x86_64.AppImage`. A changed working tree adds `-dirty` to the hash.
 The directory `dist/` is not in git.
 
 Run the file:
 
 ```sh
-chmod +x dist/araeplay-*.AppImage
-dist/araeplay-*.AppImage
+chmod +x dist/flutterplay-*.AppImage
+dist/flutterplay-*.AppImage
 ```
 
-Without FUSE, run `dist/araeplay-*.AppImage --appimage-extract-and-run`.
+Without FUSE, run `dist/flutterplay-*.AppImage --appimage-extract-and-run`.
 
 ## Requirements
 
@@ -74,7 +74,7 @@ The AppImage is about 148 MB. About 400 MB is used after the extraction.
 Most of the size is libmpv with FFmpeg and its codec libraries, ICU, and Qt.
 `libKF6BreezeIcons` has the Breeze icons inside the library (about 26 MB). It cannot be removed without a break of the link.
 No icon theme directory is in the AppDir. The program uses the icon theme of the system, because the AppRun keeps the system data directories in `XDG_DATA_DIRS`.
-The only icon file is `data/icons/local.arae.araeplay.svg`, the icon of the application.
+The only icon file is `data/icons/local.arae.flutterplay.svg`, the icon of the application.
 
 ## Theme
 
@@ -93,9 +93,9 @@ The icon theme comes from the system through `XDG_DATA_DIRS`. The AppImage has n
 
 - Settings are in the normal `~/.config` and `~/.local/share` directories. The AppImage does not change them.
 - QtKeychain talks to KWallet or to the Secret Service over D-Bus. D-Bus is a system service. The AppImage needs no library for it.
-- `araeplay.notifyrc` is in `usr/share/knotifications6` of the AppDir. The AppRun puts `usr/share` of the AppDir first in `XDG_DATA_DIRS`.
+- `flutterplay.notifyrc` is in `usr/share/knotifications6` of the AppDir. The AppRun puts `usr/share` of the AppDir first in `XDG_DATA_DIRS`.
 - The program has no translation files.
-- MPRIS: the AppImage registers `org.mpris.MediaPlayer2.araeplay` on the session bus. When another instance of the program owns this name, for example the native build, the AppImage registers `org.mpris.MediaPlayer2.araeplay.instance<pid>`. A check with a private session bus showed the name of the extracted AppRun.
+- MPRIS: the AppImage registers `org.mpris.MediaPlayer2.flutterplay` on the session bus. When another instance of the program owns this name, for example the native build, the AppImage registers `org.mpris.MediaPlayer2.flutterplay.instance<pid>`. A check with a private session bus showed the name of the extracted AppRun.
 
 ## Not verified
 

@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The heart that marks a song, an album, or an artist as a favorite. A click toggles the mark.
 /// The owner gives the item (a Song, Album, or Artist value) and its state. The state changes when the owner sees the new data.

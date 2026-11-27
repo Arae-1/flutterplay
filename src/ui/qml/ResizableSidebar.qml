@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// A sidebar on the left of a window. The user changes its width with a handle on the right edge. The sidebar without a
 /// chosen width has the width of its content. A collapsed sidebar has no handle.

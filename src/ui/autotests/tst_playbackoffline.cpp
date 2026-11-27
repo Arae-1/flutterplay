@@ -20,9 +20,9 @@
 //  - The scripted player does not end a song after its length. The test ends it with scripted_finish_song().
 //  - The report of the sync (songsChanged) is not visible. The case of the changed song checks the file and the log of the URLs.
 //  - A sync starts with the sync of the library (refresh), and the hook offline_sync_starts counts the syncs of the pins.
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/clicktrack.h"
 #include "offlineapp.h"
@@ -39,8 +39,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -131,7 +131,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid() && m_cache.isValid() && m_config.isValid() && m_audio.isValid());
         QVERIFY(writeClickTrack(m_audio.filePath(QStringLiteral("short.wav")), 2));
         QVERIFY(writeClickTrack(m_audio.filePath(QStringLiteral("long.wav")), 30));
@@ -145,7 +145,7 @@ private Q_SLOTS:
         stop_test_app();
         QDir(m_data.path()).removeRecursively();
         QDir(m_cache.path()).removeRecursively();
-        QFile::remove(m_config.filePath(QStringLiteral("araeplayrc")));
+        QFile::remove(m_config.filePath(QStringLiteral("flutterplayrc")));
         m_wallet->clear();
         m_wallet->set_failure(::rust::Str(""));
         m_wallet->set_silent(false);

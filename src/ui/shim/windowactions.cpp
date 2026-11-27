@@ -3,7 +3,7 @@
 
 #include <QWindow>
 
-namespace Araeplay
+namespace Flutterplay
 {
 void showAndActivate(QWindow *window)
 {
@@ -19,4 +19,4 @@ void showAndActivate(QWindow *window)
     // A Wayland compositor may refuse to raise a window, so the window also asks for the focus.
     window->requestActivate();
 }
-} // namespace Araeplay
+} // namespace Flutterplay

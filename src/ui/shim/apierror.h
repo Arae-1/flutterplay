@@ -6,7 +6,7 @@
 #include <optional>
 #include <utility>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// The reason that an API call failed.
 struct ApiError {
@@ -92,4 +92,4 @@ private:
     std::optional<T> m_value;
     ApiError m_error;
 };
-} // namespace Araeplay
+} // namespace Flutterplay

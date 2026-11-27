@@ -13,7 +13,7 @@
 #include <algorithm>
 #include <functional>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 namespace
 {
@@ -1670,4 +1670,4 @@ MockResponse FakeNavidrome::handleSubsonic(const MockRequest &request)
     }
     return jsonResponse(subsonicFailed(70, QStringLiteral("The endpoint is not known")));
 }
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

@@ -15,7 +15,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;
@@ -53,7 +53,7 @@ private:
 
     static void save(const QImage &image, const QString &name)
     {
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QDir().mkpath(directory);
             QVERIFY(image.save(QDir(directory).filePath(name + QStringLiteral(".png"))));
@@ -112,13 +112,13 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
+        KLocalizedString::setApplicationDomain("flutterplay");
+        QIcon::setThemeName(qEnvironmentVariable("FLUTTERPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
     void rendersEveryPage()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         qInfo() << "graphics API" << window->rendererInterface()->graphicsApi();
@@ -276,7 +276,7 @@ private Q_SLOTS:
     /// The stream block of the module "Now playing": a row appears only for a value that is known.
     void showsTheStreamOfTheSong()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         QVERIFY(fixture.connectToServer());
@@ -326,7 +326,7 @@ int main(int argc, char *argv[])
     QQuickStyle::setStyle(QStringLiteral("org.kde.desktop"));
     // The offscreen platform uses the software backend. A developer can select a GPU backend (for example
     // "vulkan" with a software driver) to check the pages that need shader effects.
-    const QString api = qEnvironmentVariable("ARAEPLAY_SHOT_API");
+    const QString api = qEnvironmentVariable("FLUTTERPLAY_SHOT_API");
     if (api == QLatin1String("vulkan")) {
         QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
     } else if (api == QLatin1String("opengl")) {

@@ -11,7 +11,7 @@
 #include <QVariant>
 #include <QVariantMap>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The start of a period of `days` days that ends at `nowMs` (milliseconds since 1 January 1970). The first day is `days - 1` days
 /// before the local day of `nowMs`, at local midnight.
@@ -25,4 +25,4 @@ QVariant topArtistStat(const QVariantMap &fields);
 QVariant topAlbumStat(const QVariantMap &fields);
 QVariant topSongStat(const QVariantMap &fields);
 QVariant dailyPlayCount(const QVariantMap &fields);
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

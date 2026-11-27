@@ -1,15 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of the view-level cases of src/core/queue/autotests/tst_playqueuemodel.cpp to the Rust view PlayQueueModel (crate araeplay_desktop,
-// module play_queue_model). The logic of the queue (the order, the shuffle, the filter) is in the crate araeplay-queue, where the cases
+// The port of the view-level cases of src/core/queue/autotests/tst_playqueuemodel.cpp to the Rust view PlayQueueModel (crate flutterplay_desktop,
+// module play_queue_model). The logic of the queue (the order, the shuffle, the filter) is in the crate flutterplay-queue, where the cases
 // with the same names are. The cases here check what the view shows: the Qt signals, the roles, the model rules, and the invokables.
 //
 // The view takes the updates of the core. The test sends them with the feed hooks of testing.rs (play_queue_feed_*), in the order that the
 // core would send them. The hooks run on this thread, so two updates sent one after the other reach the view as one delta.
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/playback_modes.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/playback_modes.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -24,7 +24,7 @@
 
 #include <string>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -100,20 +100,20 @@ QByteArray numbers(int count)
 
 void replaceSongs(const QByteArray &ids, int current)
 {
-    Araeplay::Testing::play_queue_feed_reset(::rust::Str(ids.constData(), ids.size()));
-    Araeplay::Testing::play_queue_feed_player(current, false, 0);
+    Flutterplay::Testing::play_queue_feed_reset(::rust::Str(ids.constData(), ids.size()));
+    Flutterplay::Testing::play_queue_feed_player(current, false, 0);
     flush();
 }
 
 void playerAt(int index, bool shuffle = false)
 {
-    Araeplay::Testing::play_queue_feed_player(index, shuffle, 0);
+    Flutterplay::Testing::play_queue_feed_player(index, shuffle, 0);
     flush();
 }
 
 void moveRows(int from, int to, int count = 1)
 {
-    Araeplay::Testing::play_queue_feed_move(from, to, count);
+    Flutterplay::Testing::play_queue_feed_move(from, to, count);
     flush();
 }
 
@@ -143,8 +143,8 @@ private Q_SLOTS:
         connect(&queue, &QAbstractItemModel::modelReset, this, [&]() { events << QStringLiteral("reset"); });
         connect(&queue, &Rust::PlayQueueModel::contentChanged, this, [&]() { events << QStringLiteral("content"); });
 
-        Araeplay::Testing::play_queue_feed_reset(::rust::Str("a,b,c"));
-        Araeplay::Testing::play_queue_feed_player(1, false, 0);
+        Flutterplay::Testing::play_queue_feed_reset(::rust::Str("a,b,c"));
+        Flutterplay::Testing::play_queue_feed_player(1, false, 0);
         flush();
 
         // The player starts the audio from the signal. The views build their rows at the reset, which takes long on a slow machine.
@@ -164,7 +164,7 @@ private Q_SLOTS:
         QSignalSpy inserts(&queue, SIGNAL(rowsInserted(QModelIndex, int, int)));
         QSignalSpy removes(&queue, SIGNAL(rowsRemoved(QModelIndex, int, int)));
 
-        Araeplay::Testing::play_queue_feed_reset(::rust::Str(numbers(200).constData(), numbers(200).size()));
+        Flutterplay::Testing::play_queue_feed_reset(::rust::Str(numbers(200).constData(), numbers(200).size()));
         flush();
 
         QCOMPARE(resets.count(), 1);
@@ -240,8 +240,8 @@ private Q_SLOTS:
         replaceSongs(spec(QStringLiteral("ab")), 0);
         QSignalSpy count(&queue, SIGNAL(countChanged()));
 
-        Araeplay::Testing::play_queue_feed_reset(::rust::Str(""));
-        Araeplay::Testing::play_queue_feed_player(-1, false, 0);
+        Flutterplay::Testing::play_queue_feed_reset(::rust::Str(""));
+        Flutterplay::Testing::play_queue_feed_player(-1, false, 0);
         flush();
 
         QCOMPARE(countOf(queue), 0);
@@ -272,7 +272,7 @@ private Q_SLOTS:
         QCOMPARE(queue.data(queue.index(1), isCurrent).toBool(), false);
     }
 
-    /// The shuffle does not change the rows. The order of the walk is in the crate araeplay-queue (shuffle_keeps_rows_and_plays_every_song_once).
+    /// The shuffle does not change the rows. The order of the walk is in the crate flutterplay-queue (shuffle_keeps_rows_and_plays_every_song_once).
     void shuffleKeepsRowsAndPlaysEverySongOnce()
     {
         Rust::PlayQueueModel queue;
@@ -304,7 +304,7 @@ private Q_SLOTS:
         QCOMPARE(currentId(queue), QStringLiteral("x"));
     }
 
-    /// A change of the style keeps the current song. The new order is in the crate araeplay-queue (change_of_shuffle_style...).
+    /// A change of the style keeps the current song. The new order is in the crate flutterplay-queue (change_of_shuffle_style...).
     void changeOfShuffleStyleBuildsANewOrderAndKeepsTheCurrentSong()
     {
         Rust::PlayQueueModel queue;
@@ -312,7 +312,7 @@ private Q_SLOTS:
         QAbstractItemModelTester tester(&queue);
         Rust::PlaybackModes modes;
         queue.setModes(&modes);
-        Araeplay::Testing::play_queue_feed_reset(::rust::Str(numbers(12).constData(), numbers(12).size()));
+        Flutterplay::Testing::play_queue_feed_reset(::rust::Str(numbers(12).constData(), numbers(12).size()));
         playerAt(5);
         playerAt(5, true);
         QSignalSpy currentSong(&queue, SIGNAL(currentSongChanged()));
@@ -357,8 +357,8 @@ private Q_SLOTS:
         QSignalSpy changed(&queue, SIGNAL(dataChanged(QModelIndex, QModelIndex, QList<int>)));
 
         // The core sends one change for each entry of the song "a": rows 0 and 3.
-        Araeplay::Testing::play_queue_feed_change(0, 4, "");
-        Araeplay::Testing::play_queue_feed_change(3, 4, "");
+        Flutterplay::Testing::play_queue_feed_change(0, 4, "");
+        Flutterplay::Testing::play_queue_feed_change(3, 4, "");
         flush();
 
         QCOMPARE(queue.item(0).value<Song>().rating, 4);
@@ -371,7 +371,7 @@ private Q_SLOTS:
         QCOMPARE(idsOf(queue), letters(QStringLiteral("abca")));
 
         // Another song than the current song: no signal about the current song.
-        Araeplay::Testing::play_queue_feed_change(1, 0, "x");
+        Flutterplay::Testing::play_queue_feed_change(1, 0, "x");
         flush();
         QVERIFY(queue.item(1).value<Song>().isStarred());
         QCOMPARE(currentData.size(), 1);
@@ -381,7 +381,7 @@ private Q_SLOTS:
     void theContractOfPlayQueueModelStaysTheSame()
     {
         Rust::PlayQueueModel queue;
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlayQueueModel.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/PlayQueueModel.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "PlayQueueModel.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));
@@ -401,10 +401,10 @@ private Q_SLOTS:
         controller.recordCommands();
         QAbstractItemModelTester tester(&queue);
 
-        Araeplay::Testing::play_queue_feed_reset(::rust::Str("a,b,c,d"));
-        Araeplay::Testing::play_queue_feed_player(2, true, 0);
+        Flutterplay::Testing::play_queue_feed_reset(::rust::Str("a,b,c,d"));
+        Flutterplay::Testing::play_queue_feed_player(2, true, 0);
         // Shuffle order: row 2 ("c") -> row 0 ("a") -> row 3 ("d", unplayable) -> row 1 ("b").
-        Araeplay::Testing::play_queue_feed_play_order(::rust::Str("2,0,!3,1"));
+        Flutterplay::Testing::play_queue_feed_play_order(::rust::Str("2,0,!3,1"));
         flush();
 
         QCOMPARE(currentRowOf(queue), 2);

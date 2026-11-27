@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// A row of album tiles with a header. The albums come from the server (see HomeAlbumList). A row with no album is hidden.
 ColumnLayout {

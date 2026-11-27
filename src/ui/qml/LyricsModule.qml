@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The module of the side panel with the lyrics of the song that plays. Synced lyrics show the current line in the colour of the
 /// highlight and keep it in the middle of the list. A click on a line seeks to its start. Unsynced lyrics are plain text.

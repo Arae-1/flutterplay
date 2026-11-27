@@ -4,7 +4,7 @@
 // No test uses a real server.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -24,7 +24,7 @@
 #include <clocale>
 #include <cmath>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using TestDynamicColors = Testing::DynamicColors;
 using Contrast = TestDynamicColors::Contrast;
 
@@ -204,12 +204,12 @@ private:
                     get("negative"), get("neutral"), get("positive"), get("highlight"), get("highlightedText"), get("focusMark"), get("hoverMark")};
         }
 
-        /// The image of the main window. With ARAEPLAY_SHOT_DIR set, the test also saves it as "<name>.png".
+        /// The image of the main window. With FLUTTERPLAY_SHOT_DIR set, the test also saves it as "<name>.png".
         QImage grab(const QString &name = QString()) const
         {
             QTest::qWait(50);
             const QImage image = fixture.window->grabWindow();
-            const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+            const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
             if (!directory.isEmpty() && !name.isEmpty()) {
                 image.save(QDir(directory).filePath(name + QStringLiteral(".png")));
             }
@@ -318,7 +318,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 

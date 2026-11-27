@@ -1,0 +1,22 @@
+[package]
+name = "flutterplay_theme"
+description = "HCT colour space (CAM16 with CIELAB tone), source colour scoring, light and dark colour schemes, and Material 3 colour roles. Pure data in, plain structs out."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[features]
+# The cxx bridge for the C++ desktop app. Switch it off (default-features = false) for targets with no Qt.
+default = ["cxx"]
+cxx = ["dep:cxx", "dep:cxx-qt-build", "dep:flutterplay_cxx_unify"]
+
+[dependencies]
+flutterplay_cxx_unify = { path = "../flutterplay-cxx-unify", optional = true }
+cxx = { workspace = true, optional = true }
+
+[build-dependencies]
+cxx-qt-build = { workspace = true, optional = true }

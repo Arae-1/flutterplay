@@ -1,0 +1,18 @@
+[package]
+name = "flutterplay_group_ffi_testing"
+description = "The cxx bridge for the C++ tests of the group crypto. It has the test-only entry points that the product bridge does not have. Only test targets link it."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+flutterplay_group_crypto = { path = "../flutterplay-group-crypto", features = ["test-support"] }
+flutterplay_cxx_unify = { path = "../flutterplay-cxx-unify" }
+cxx.workspace = true
+
+[build-dependencies]
+cxx-qt-build.workspace = true

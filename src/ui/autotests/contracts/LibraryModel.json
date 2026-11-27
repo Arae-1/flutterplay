@@ -11,7 +11,7 @@
         {
             "name": "library",
             "notify": "libraryServiceChanged()",
-            "type": "Araeplay::LibraryService*",
+            "type": "Flutterplay::LibraryService*",
             "writable": true
         },
         {
@@ -23,7 +23,7 @@
         {
             "name": "sort",
             "notify": "sortChanged()",
-            "type": "Araeplay::SortSpec",
+            "type": "Flutterplay::SortSpec",
             "writable": true
         },
         {

@@ -23,7 +23,7 @@
 #include <clocale>
 #include <cstdint>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 // The position argument of richTextForLine.
 using PositionArg = std::int64_t;
@@ -88,7 +88,7 @@ private:
 
     void shot(QQuickWindow *window, const QString &name)
     {
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QDir().mkpath(directory);
             QVERIFY(window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png"))));
@@ -124,7 +124,7 @@ private:
     /// The id of the song that the controller plays.
     static QString currentSongId(QObject *controller)
     {
-        return Testing::prop<QVariant>(controller, "currentSong").value<Araeplay::Song>().id;
+        return Testing::prop<QVariant>(controller, "currentSong").value<Flutterplay::Song>().id;
     }
 
     /// Play a song, pause it, and wait until it has a position.
@@ -176,8 +176,8 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
+        KLocalizedString::setApplicationDomain("flutterplay");
+        QIcon::setThemeName(qEnvironmentVariable("FLUTTERPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
     void theTabIsInThePanelWithAnIconAndATooltip()

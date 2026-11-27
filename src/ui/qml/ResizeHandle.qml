@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The handle on the edge of a column. The user drags it, or presses the arrow keys when it has the focus, to change the
 /// width of the column. A double click sets the default width again. The width is saved in AppSettings under the name of the

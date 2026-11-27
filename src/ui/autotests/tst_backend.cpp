@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of tst_session to the Rust object Backend (crate araeplay_desktop, src/backend.rs). The case names are the case names of tst_session.
-// The core runs on the fake server (the same FakeNavidrome as araeplay-fakeserver) and a wallet in memory. The test never uses the desktop wallet
+// The port of tst_session to the Rust object Backend (crate flutterplay_desktop, src/backend.rs). The case names are the case names of tst_session.
+// The core runs on the fake server (the same FakeNavidrome as flutterplay-fakeserver) and a wallet in memory. The test never uses the desktop wallet
 // and never makes a request to a real server.
 //
 // DIFFERENCE FROM tst_session. The C++ class changed its properties in the same call. The Rust object shows the state that the core sends, so a
 // property changes a little later: the test waits with QTRY for each change. A wait for a state that the object has already (for example
 // NoServer after the start) does not prove an end, so the test waits for the text of the error or for the state that comes next.
 // The cases have a few more waits than in tst_session. The checks of the cases are the same.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -27,8 +27,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -87,7 +87,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -698,7 +698,7 @@ private Q_SLOTS:
             {"WriteQueue", &Rust::WriteQueue::staticMetaObject, nullptr},
         };
         for (const Row &row : rows) {
-            QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/") + QLatin1String(row.file) + QLatin1String(".json"));
+            QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/") + QLatin1String(row.file) + QLatin1String(".json"));
             QVERIFY2(file.open(QIODevice::ReadOnly), row.file);
             QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
             golden.remove(QStringLiteral("qml"));

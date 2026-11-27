@@ -1,21 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_visualisercontroller.cpp to the Rust object VisualiserController (crate araeplay_desktop, module
+// The port of src/ui/glue/autotests/tst_visualisercontroller.cpp to the Rust object VisualiserController (crate flutterplay_desktop, module
 // visualiser). The case names are the names of the C++ test. The core runs with the scripted audio player, as in the application.
 //
 // DIFFERENCES FROM tst_visualisercontroller.cpp:
 //  - The C++ test reads the player (MpvPlayer::analysisEnabled). The Rust object sends commands to the core, so the test reads the
 //    scripted player (scripted_analysis_enabled) and waits for it (QTRY).
 //  - filterFollowsActivePlayerSwap swaps the decks with a real crossfade of the scripted players. The C++ test emits the signal
-//    activePlayerChanged by hand. The move of the filter in the controller of the core is also a case of the Rust crate araeplay_playback
+//    activePlayerChanged by hand. The move of the filter in the controller of the core is also a case of the Rust crate flutterplay_playback
 //    (tests/crossfade.rs, the_measurement_follows_the_active_deck).
 //  - The timer is a thread of the object, not a QTimer. The cases that wait for the timer use the real time, as the C++ cases do.
 //  - Two cases are new: the levels of the player reach the picture, and the contract of the type.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_modes.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
-#include "araeplay_desktop/src/visualiser.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_modes.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/visualiser.cxxqt.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -37,8 +37,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -125,7 +125,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_config.isValid());
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
@@ -412,7 +412,7 @@ private Q_SLOTS:
     /// New case: the Rust object has the contract of the C++ class (VisualiserController.json).
     void theContractOfVisualiserControllerStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/VisualiserController.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/VisualiserController.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "VisualiserController.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

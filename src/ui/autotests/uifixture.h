@@ -12,26 +12,26 @@
 #include "ui/shim/sortspec.h"
 #include "qmlaccess.h"
 
-#include "araeplay_desktop/src/annotations.cxxqt.h"
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/bookmarks.cxxqt.h"
-#include "araeplay_desktop/src/dynamic_theme.cxxqt.h"
-#include "araeplay_desktop/src/global_shortcuts.cxxqt.h"
-#include "araeplay_desktop/src/group_notifier.cxxqt.h"
-#include "araeplay_desktop/src/group_text.cxxqt.h"
-#include "araeplay_desktop/src/listening_stats.cxxqt.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/offline.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playlists.cxxqt.h"
-#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
-#include "araeplay_desktop/src/radio.cxxqt.h"
-#include "araeplay_desktop/src/scrobbler.cxxqt.h"
-#include "araeplay_desktop/src/search.cxxqt.h"
-#include "araeplay_desktop/src/sleep_timer.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
-#include "araeplay_desktop/src/tray.cxxqt.h"
+#include "flutterplay_desktop/src/annotations.cxxqt.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/bookmarks.cxxqt.h"
+#include "flutterplay_desktop/src/dynamic_theme.cxxqt.h"
+#include "flutterplay_desktop/src/global_shortcuts.cxxqt.h"
+#include "flutterplay_desktop/src/group_notifier.cxxqt.h"
+#include "flutterplay_desktop/src/group_text.cxxqt.h"
+#include "flutterplay_desktop/src/listening_stats.cxxqt.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/offline.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playlists.cxxqt.h"
+#include "flutterplay_desktop/src/queue_schedule.cxxqt.h"
+#include "flutterplay_desktop/src/radio.cxxqt.h"
+#include "flutterplay_desktop/src/scrobbler.cxxqt.h"
+#include "flutterplay_desktop/src/search.cxxqt.h"
+#include "flutterplay_desktop/src/sleep_timer.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/tray.cxxqt.h"
 #include "ui/shim/coverprovider.h"
 #include "ui/shim/rustofflinesettingsstore.h"
 #include "ui/shim/shortcutparts.h"
@@ -65,7 +65,7 @@ inline constexpr const char *offlineKindTypeName = "OfflineControllerKind";
 /// The declared name of the enum GroupPlayback::GroupMode in a method of the group object. The Rust enum keeps its class in its name.
 inline constexpr const char *groupModeTypeName = "GroupPlaybackGroupMode";
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace Testing
 {
@@ -305,7 +305,7 @@ public:
 
         engine.addImageProvider(QStringLiteral("cover"), coverProvider ? coverProvider : new CoverArtProvider);
         KLocalization::setupLocalizedContext(&engine);
-        engine.loadFromModule("local.arae.araeplay.app", "Main");
+        engine.loadFromModule("local.arae.flutterplay.app", "Main");
         if (engine.rootObjects().isEmpty()) {
             return false;
         }
@@ -556,10 +556,10 @@ inline void showQueue(RustUiApp &fixture)
     QTest::qWait(500);
 }
 
-/// Save the window as a PNG file in the folder of ARAEPLAY_SHOT_DIR. Nothing is saved when the variable is empty. Returns false on a failed save.
+/// Save the window as a PNG file in the folder of FLUTTERPLAY_SHOT_DIR. Nothing is saved when the variable is empty. Returns false on a failed save.
 inline bool saveWindowImage(QQuickWindow *window, const QString &name)
 {
-    const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+    const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
     if (directory.isEmpty()) {
         return true;
     }
@@ -626,4 +626,4 @@ private:
     QStringList m_ids;
 };
 } // namespace RustWindow
-} // namespace Araeplay
+} // namespace Flutterplay

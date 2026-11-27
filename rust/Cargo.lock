@@ -58,365 +58,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
-name = "araeplay_android"
-version = "0.1.0"
-dependencies = [
- "araeplay_core",
- "araeplay_offline",
- "araeplay_platform",
- "araeplay_queue",
- "araeplay_store",
- "araeplay_testserver",
- "araeplay_theme",
- "araeplay_types",
- "async-trait",
- "jni",
- "rustls-platform-verifier",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "uniffi",
- "url",
-]
-
-[[package]]
-name = "araeplay_api"
-version = "0.1.0"
-dependencies = [
- "araeplay_testserver",
- "araeplay_types",
- "getrandom 0.4.3",
- "md-5",
- "regex",
- "reqwest",
- "rustls",
- "rustls-pki-types",
- "serde_json",
- "tokio",
- "tokio-rustls",
- "url",
-]
-
-[[package]]
-name = "araeplay_core"
-version = "0.1.0"
-dependencies = [
- "araeplay_api",
- "araeplay_group",
- "araeplay_group_discovery",
- "araeplay_group_sync",
- "araeplay_lrc",
- "araeplay_offline",
- "araeplay_platform",
- "araeplay_playback",
- "araeplay_queue",
- "araeplay_store",
- "araeplay_testserver",
- "araeplay_types",
- "futures-util",
- "rusqlite",
- "serde_json",
- "sha1",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "araeplay_cxx_unify"
-version = "0.1.0"
-dependencies = [
- "syn 3.0.10",
-]
-
-[[package]]
-name = "araeplay_desktop"
-version = "0.1.0"
-dependencies = [
- "araeplay_core",
- "araeplay_cxx_unify",
- "araeplay_desktop_logic",
- "araeplay_discord",
- "araeplay_group",
- "araeplay_group_discovery",
- "araeplay_mpv",
- "araeplay_offline",
- "araeplay_platform",
- "araeplay_platform_linux",
- "araeplay_playback",
- "araeplay_queue",
- "araeplay_settings",
- "araeplay_store",
- "araeplay_theme",
- "araeplay_types",
- "cxx",
- "cxx-qt",
- "cxx-qt-build",
- "cxx-qt-lib",
- "rand 0.9.5",
- "tokio",
- "zbus",
-]
-
-[[package]]
-name = "araeplay_desktop_logic"
-version = "0.1.0"
-dependencies = [
- "araeplay_core",
- "araeplay_discord",
- "araeplay_group_crypto",
- "araeplay_offline",
- "araeplay_platform",
- "araeplay_playback",
- "araeplay_queue",
- "araeplay_settings",
- "araeplay_store",
- "araeplay_theme",
- "araeplay_types",
- "rand 0.9.5",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "araeplay_discord"
-version = "0.1.0"
-dependencies = [
- "araeplay_types",
- "getrandom 0.4.3",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
-name = "araeplay_group"
-version = "0.1.0"
-dependencies = [
- "araeplay_group_crypto",
- "araeplay_group_discovery",
- "araeplay_group_sync",
- "araeplay_group_wire",
- "araeplay_platform",
- "araeplay_queue",
- "araeplay_types",
- "futures-util",
- "getrandom 0.4.3",
- "thiserror 2.0.21",
- "tokio",
- "tokio-tungstenite",
-]
-
-[[package]]
-name = "araeplay_group_crypto"
-version = "0.1.0"
-dependencies = [
- "chacha20poly1305",
- "curve25519-dalek",
- "getrandom 0.4.3",
- "hkdf",
- "hmac",
- "libsodium-sys-stable",
- "sha2",
- "subtle",
- "zeroize",
-]
-
-[[package]]
-name = "araeplay_group_discovery"
-version = "0.1.0"
-dependencies = [
- "araeplay_group_wire",
- "araeplay_platform",
- "mdns-sd",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "araeplay_group_ffi"
-version = "0.1.0"
-dependencies = [
- "araeplay_cxx_unify",
- "araeplay_group_crypto",
- "araeplay_group_wire",
- "cxx",
- "cxx-qt-build",
-]
-
-[[package]]
-name = "araeplay_group_ffi_testing"
-version = "0.1.0"
-dependencies = [
- "araeplay_cxx_unify",
- "araeplay_group_crypto",
- "cxx",
- "cxx-qt-build",
-]
-
-[[package]]
-name = "araeplay_group_sync"
-version = "0.1.0"
-dependencies = [
- "araeplay_group_wire",
-]
-
-[[package]]
-name = "araeplay_group_wire"
-version = "0.1.0"
-
-[[package]]
-name = "araeplay_hello"
-version = "0.1.0"
-dependencies = [
- "araeplay_cxx_unify",
- "cxx",
- "cxx-qt",
- "cxx-qt-build",
- "cxx-qt-lib",
-]
-
-[[package]]
-name = "araeplay_lrc"
-version = "0.1.0"
-dependencies = [
- "araeplay_types",
-]
-
-[[package]]
-name = "araeplay_lyrics"
-version = "0.1.0"
-dependencies = [
- "araeplay_cxx_unify",
- "araeplay_lrc",
- "cxx",
- "cxx-qt-build",
-]
-
-[[package]]
-name = "araeplay_mpv"
-version = "0.1.0"
-dependencies = [
- "araeplay_platform",
- "araeplay_playback",
- "araeplay_queue",
- "araeplay_types",
- "libc",
- "libmpv2-sys",
- "tempfile",
-]
-
-[[package]]
-name = "araeplay_offline"
-version = "0.1.0"
-dependencies = [
- "araeplay_api",
- "araeplay_platform",
- "araeplay_store",
- "araeplay_types",
- "libc",
- "reqwest",
- "rusqlite",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "araeplay_platform"
-version = "0.1.0"
-
-[[package]]
-name = "araeplay_platform_linux"
-version = "0.1.0"
-dependencies = [
- "araeplay_core",
- "araeplay_group_discovery",
- "araeplay_group_sync",
- "araeplay_platform",
- "araeplay_store",
- "base64",
- "futures-util",
- "libc",
- "mdns-sd",
- "oo7",
- "tempfile",
- "thiserror 2.0.21",
- "tokio",
- "url",
- "zbus",
-]
-
-[[package]]
-name = "araeplay_playback"
-version = "0.1.0"
-dependencies = [
- "araeplay_platform",
- "araeplay_queue",
- "araeplay_types",
- "regex",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "araeplay_queue"
-version = "0.1.0"
-dependencies = [
- "araeplay_types",
- "base64",
- "flate2",
- "getrandom 0.4.3",
- "rand 0.9.5",
-]
-
-[[package]]
-name = "araeplay_settings"
-version = "0.1.0"
-dependencies = [
- "tempfile",
-]
-
-[[package]]
-name = "araeplay_store"
-version = "0.1.0"
-dependencies = [
- "araeplay_types",
- "getrandom 0.4.3",
- "rusqlite",
- "serde_json",
- "tempfile",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "araeplay_testserver"
-version = "0.1.0"
-dependencies = [
- "reqwest",
- "serde_json",
- "tokio",
- "url",
-]
-
-[[package]]
-name = "araeplay_theme"
-version = "0.1.0"
-dependencies = [
- "araeplay_cxx_unify",
- "cxx",
- "cxx-qt-build",
-]
-
-[[package]]
-name = "araeplay_types"
-version = "0.1.0"
-dependencies = [
- "url",
-]
-
-[[package]]
 name = "ashpd"
 version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1154,6 +795,365 @@ dependencies = [
  "futures-core",
  "futures-sink",
  "spin",
+]
+
+[[package]]
+name = "flutterplay_android"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "flutterplay_core",
+ "flutterplay_offline",
+ "flutterplay_platform",
+ "flutterplay_queue",
+ "flutterplay_store",
+ "flutterplay_testserver",
+ "flutterplay_theme",
+ "flutterplay_types",
+ "jni",
+ "rustls-platform-verifier",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uniffi",
+ "url",
+]
+
+[[package]]
+name = "flutterplay_api"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_testserver",
+ "flutterplay_types",
+ "getrandom 0.4.3",
+ "md-5",
+ "regex",
+ "reqwest",
+ "rustls",
+ "rustls-pki-types",
+ "serde_json",
+ "tokio",
+ "tokio-rustls",
+ "url",
+]
+
+[[package]]
+name = "flutterplay_core"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_api",
+ "flutterplay_group",
+ "flutterplay_group_discovery",
+ "flutterplay_group_sync",
+ "flutterplay_lrc",
+ "flutterplay_offline",
+ "flutterplay_platform",
+ "flutterplay_playback",
+ "flutterplay_queue",
+ "flutterplay_store",
+ "flutterplay_testserver",
+ "flutterplay_types",
+ "futures-util",
+ "rusqlite",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "flutterplay_cxx_unify"
+version = "0.1.0"
+dependencies = [
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "flutterplay_desktop"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "flutterplay_core",
+ "flutterplay_cxx_unify",
+ "flutterplay_desktop_logic",
+ "flutterplay_discord",
+ "flutterplay_group",
+ "flutterplay_group_discovery",
+ "flutterplay_mpv",
+ "flutterplay_offline",
+ "flutterplay_platform",
+ "flutterplay_platform_linux",
+ "flutterplay_playback",
+ "flutterplay_queue",
+ "flutterplay_settings",
+ "flutterplay_store",
+ "flutterplay_theme",
+ "flutterplay_types",
+ "rand 0.9.5",
+ "tokio",
+ "zbus",
+]
+
+[[package]]
+name = "flutterplay_desktop_logic"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_core",
+ "flutterplay_discord",
+ "flutterplay_group_crypto",
+ "flutterplay_offline",
+ "flutterplay_platform",
+ "flutterplay_playback",
+ "flutterplay_queue",
+ "flutterplay_settings",
+ "flutterplay_store",
+ "flutterplay_theme",
+ "flutterplay_types",
+ "rand 0.9.5",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "flutterplay_discord"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_types",
+ "getrandom 0.4.3",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "flutterplay_group"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_group_crypto",
+ "flutterplay_group_discovery",
+ "flutterplay_group_sync",
+ "flutterplay_group_wire",
+ "flutterplay_platform",
+ "flutterplay_queue",
+ "flutterplay_types",
+ "futures-util",
+ "getrandom 0.4.3",
+ "thiserror 2.0.21",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "flutterplay_group_crypto"
+version = "0.1.0"
+dependencies = [
+ "chacha20poly1305",
+ "curve25519-dalek",
+ "getrandom 0.4.3",
+ "hkdf",
+ "hmac",
+ "libsodium-sys-stable",
+ "sha2",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "flutterplay_group_discovery"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_group_wire",
+ "flutterplay_platform",
+ "mdns-sd",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "flutterplay_group_ffi"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt-build",
+ "flutterplay_cxx_unify",
+ "flutterplay_group_crypto",
+ "flutterplay_group_wire",
+]
+
+[[package]]
+name = "flutterplay_group_ffi_testing"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt-build",
+ "flutterplay_cxx_unify",
+ "flutterplay_group_crypto",
+]
+
+[[package]]
+name = "flutterplay_group_sync"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_group_wire",
+]
+
+[[package]]
+name = "flutterplay_group_wire"
+version = "0.1.0"
+
+[[package]]
+name = "flutterplay_hello"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt",
+ "cxx-qt-build",
+ "cxx-qt-lib",
+ "flutterplay_cxx_unify",
+]
+
+[[package]]
+name = "flutterplay_lrc"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_types",
+]
+
+[[package]]
+name = "flutterplay_lyrics"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt-build",
+ "flutterplay_cxx_unify",
+ "flutterplay_lrc",
+]
+
+[[package]]
+name = "flutterplay_mpv"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_platform",
+ "flutterplay_playback",
+ "flutterplay_queue",
+ "flutterplay_types",
+ "libc",
+ "libmpv2-sys",
+ "tempfile",
+]
+
+[[package]]
+name = "flutterplay_offline"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_api",
+ "flutterplay_platform",
+ "flutterplay_store",
+ "flutterplay_types",
+ "libc",
+ "reqwest",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "flutterplay_platform"
+version = "0.1.0"
+
+[[package]]
+name = "flutterplay_platform_linux"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "flutterplay_core",
+ "flutterplay_group_discovery",
+ "flutterplay_group_sync",
+ "flutterplay_platform",
+ "flutterplay_store",
+ "futures-util",
+ "libc",
+ "mdns-sd",
+ "oo7",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "zbus",
+]
+
+[[package]]
+name = "flutterplay_playback"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_platform",
+ "flutterplay_queue",
+ "flutterplay_types",
+ "regex",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "flutterplay_queue"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "flate2",
+ "flutterplay_types",
+ "getrandom 0.4.3",
+ "rand 0.9.5",
+]
+
+[[package]]
+name = "flutterplay_settings"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
+]
+
+[[package]]
+name = "flutterplay_store"
+version = "0.1.0"
+dependencies = [
+ "flutterplay_types",
+ "getrandom 0.4.3",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "flutterplay_testserver"
+version = "0.1.0"
+dependencies = [
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "flutterplay_theme"
+version = "0.1.0"
+dependencies = [
+ "cxx",
+ "cxx-qt-build",
+ "flutterplay_cxx_unify",
+]
+
+[[package]]
+name = "flutterplay_types"
+version = "0.1.0"
+dependencies = [
+ "url",
 ]
 
 [[package]]

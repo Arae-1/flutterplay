@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_artistinfosource.cpp to the Rust object ArtistInfoSource (crate araeplay_desktop, module
+// The port of src/ui/glue/autotests/tst_artistinfosource.cpp to the Rust object ArtistInfoSource (crate flutterplay_desktop, module
 // artist_info_source). The core runs as in the application: the Rust Backend connects to the fake server. The case names are the same as
 // in the C++ test. Each case has its own folders, so no case reads the cache of another one.
-#include "araeplay_desktop/src/artist_info_source.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/artist_info_source.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -21,8 +21,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -85,7 +85,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -331,7 +331,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (ArtistInfoSource.json). The registration is in qmltypes.h and tst_qmlcontract.
     void theContractOfArtistInfoSourceStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/ArtistInfoSource.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/ArtistInfoSource.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "ArtistInfoSource.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

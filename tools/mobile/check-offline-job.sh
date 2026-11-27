@@ -5,14 +5,14 @@
 #   denied   the job with the permission POST_NOTIFICATIONS denied
 #   kill     the process ends with SIGKILL while a file loads (the phases kill-1 and kill-2)
 #   stop     the same with `am force-stop` (not the button Stop of the Task Manager: no adb command presses it)
-# Needs the emulator (emulator-ctl.sh), the installed app and test APKs, and `araeplay-fakeserver` ($ARAEPLAY_FAKESERVER) with the
+# Needs the emulator (emulator-ctl.sh), the installed app and test APKs, and `flutterplay-fakeserver` ($FLUTTERPLAY_FAKESERVER) with the
 # options `serveSongFiles`, `songFileBytes`, and `fileBytesPerSecond`. Set ANDROID_SERIAL when more than one device is connected.
 # The script starts the fake server. Do not start the bridge yourself.
 #
 # usage: check-offline-job.sh [all|denied|kill|stop]...   (no argument runs all four groups)
 set -euo pipefail
 
-package=local.arae.araeplay
+package=local.arae.flutterplay
 runner=$package.test/androidx.test.runner.AndroidJUnitRunner
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 work=$(mktemp -d)
@@ -35,7 +35,7 @@ fail() {
 instrument() {
     local phase=$1 method=$2 args=()
     [ -n "$phase" ] && args+=(-e phase "$phase")
-    local class=local.arae.araeplay.ui.OfflineJobTest
+    local class=local.arae.flutterplay.ui.OfflineJobTest
     [ -n "$method" ] && class=$class#$method
     adb shell am instrument -w -e serverUrl "$url" "${args[@]}" -e class "$class" "$runner" >"$work/instrument.txt" 2>&1 || true
     cat "$work/instrument.txt"
@@ -49,7 +49,7 @@ part_sizes() { adb shell run-as "$package" find files -name '*.part' -exec wc -c
 # usage: kill_run <kill|stop> : phase 1 runs in the background, the script ends the process, phase 2 checks the restart
 kill_run() {
     local how=$1
-    adb shell am instrument -w -e serverUrl "$url" -e phase kill-1 -e class local.arae.araeplay.ui.OfflineJobTest#beforeTheKill "$runner" >"$work/kill-1.log" 2>&1 &
+    adb shell am instrument -w -e serverUrl "$url" -e phase kill-1 -e class local.arae.flutterplay.ui.OfflineJobTest#beforeTheKill "$runner" >"$work/kill-1.log" 2>&1 &
     local instrument_pid=$!
     for _ in $(seq 1 240); do [ -n "$(parts)" ] && break; sleep 0.5; done
     [ -n "$(parts)" ] || { kill "$instrument_pid" 2>/dev/null || true; fail "no .part file with data appeared"; }

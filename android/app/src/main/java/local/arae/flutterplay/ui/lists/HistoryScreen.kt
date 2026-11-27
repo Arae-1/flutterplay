@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package local.arae.flutterplay.ui.lists
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import local.arae.flutterplay.R
+import local.arae.flutterplay.core.NoticeView
+import local.arae.flutterplay.core.PlayHistoryEntryView
+import local.arae.flutterplay.core.SongOfflineState
+import local.arae.flutterplay.core.SortOrder
+import local.arae.flutterplay.core.SortScope
+import local.arae.flutterplay.core.defaultSortOrder
+import local.arae.flutterplay.data.CoreSession
+import local.arae.flutterplay.ui.common.DIMMED_ALPHA
+import local.arae.flutterplay.ui.common.ListLoading
+import local.arae.flutterplay.ui.common.ListMessage
+import local.arae.flutterplay.ui.common.ListTag
+import local.arae.flutterplay.ui.common.LocalCore
+import local.arae.flutterplay.ui.common.ScreenMargin
+import local.arae.flutterplay.ui.common.ScreenTitle
+import local.arae.flutterplay.ui.common.SongListRow
+import local.arae.flutterplay.ui.common.TopRow
+import local.arae.flutterplay.ui.common.bottomListPadding
+import local.arae.flutterplay.ui.common.itemMotion
+import local.arae.flutterplay.ui.player.LocalPlaybackActions
+
+enum class HistoryDayBucket { TODAY, YESTERDAY, OTHER }
+
+fun historyDayBucket(
+    playedAtMs: Long,
+    nowMs: Long = System.currentTimeMillis(),
+    zone: ZoneId = ZoneId.systemDefault(),
+): Pair<LocalDate, HistoryDayBucket> {
+    val date = Instant.ofEpochMilli(playedAtMs).atZone(zone).toLocalDate()
+    val today = Instant.ofEpochMilli(nowMs).atZone(zone).toLocalDate()
+    val bucket = when (date) {
+        today -> HistoryDayBucket.TODAY
+        today.minusDays(1) -> HistoryDayBucket.YESTERDAY
+        else -> HistoryDayBucket.OTHER
+    }
+    return date to bucket
+}
+
+fun formatHistoryDate(date: LocalDate, locale: Locale = Locale.getDefault()): String =
+    date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).withLocale(locale))
+
+fun formatHistoryTime(
+    playedAtMs: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String = Instant.ofEpochMilli(playedAtMs)
+    .atZone(zone)
+    .toLocalTime()
+    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))
+
+class HistoryViewModel(private val core: CoreSession) : ViewModel() {
+    var entries by mutableStateOf<List<PlayHistoryEntryView>>(emptyList())
+        private set
+    var sort by mutableStateOf(defaultSortOrder(SortScope.HISTORY))
+        private set
+    var loading by mutableStateOf(true)
+        private set
+    var error by mutableStateOf(false)
+        private set
+
+    init {
+        viewModelScope.launch { load() }
+        viewModelScope.launch {
+            core.libraryRevision.drop(1).collect { load() }
+        }
+    }
+
+    fun chooseSort(next: SortOrder) {
+        sort = next
+        viewModelScope.launch { load() }
+    }
+
+    fun retry() {
+        viewModelScope.launch { load() }
+    }
+
+    fun clearPlays() {
+        core.library.clearPlays()
+    }
+
+    private suspend fun load() {
+        if (entries.isEmpty()) loading = true
+        val result = runCatching { core.library.playHistory(sort) }
+        result.onSuccess { list ->
+            entries = list
+            error = false
+        }.onFailure {
+            error = true
+        }
+        loading = false
+    }
+}
+
+@Composable
+fun HistoryScreen(
+    model: HistoryViewModel,
+    onBack: () -> Unit,
+    onArtist: (String) -> Unit,
+) {
+    val core = LocalCore.current
+    val actions = LocalPlaybackActions.current
+    val offline by core.playableOnly.collectAsStateWithLifecycle()
+    val songStates by core.songStates.collectAsStateWithLifecycle()
+    var confirmClear by remember { mutableStateOf(false) }
+
+    val showDayHeadings = model.sort.field == "time"
+    val songIds = remember(model.entries) { model.entries.map { it.song.id } }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        TopRow(onBack = onBack) {
+            TextButton(
+                onClick = { confirmClear = true },
+                enabled = model.entries.isNotEmpty(),
+            ) {
+                Text(stringResource(R.string.history_clear))
+            }
+            SortButton(
+                scope = SortScope.HISTORY,
+                sort = model.sort,
+                onChoose = model::chooseSort,
+            )
+        }
+
+        LazyColumn(
+            contentPadding = bottomListPadding(),
+            modifier = Modifier.weight(1f).testTag(ListTag),
+        ) {
+            item(key = "title") {
+                ScreenTitle(title = stringResource(R.string.title_history))
+            }
+            when {
+                model.loading -> item(key = "status") { ListLoading() }
+                model.error && model.entries.isEmpty() -> item(key = "status") {
+                    ListMessage(
+                        text = stringResource(R.string.error_list),
+                        actionLabel = stringResource(R.string.action_retry),
+                        onAction = model::retry,
+                    )
+                }
+                model.entries.isEmpty() -> item(key = "status") {
+                    ListMessage(stringResource(R.string.empty_history))
+                }
+                else -> {
+                    itemsIndexed(
+                        items = model.entries,
+                        key = { index, entry -> "${entry.playedAtMs}-${entry.song.id}-$index" },
+                    ) { index, entry ->
+                        if (showDayHeadings) {
+                            val (date, bucket) = historyDayBucket(entry.playedAtMs)
+                            val prevDate = if (index > 0) {
+                                historyDayBucket(model.entries[index - 1].playedAtMs).first
+                            } else {
+                                null
+                            }
+                            if (date != prevDate) {
+                                val heading = when (bucket) {
+                                    HistoryDayBucket.TODAY -> stringResource(R.string.history_today)
+                                    HistoryDayBucket.YESTERDAY -> stringResource(R.string.history_yesterday)
+                                    HistoryDayBucket.OTHER -> formatHistoryDate(date)
+                                }
+                                Text(
+                                    text = heading,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.padding(
+                                        start = ScreenMargin,
+                                        end = ScreenMargin,
+                                        top = 16.dp,
+                                        bottom = 4.dp,
+                                    ),
+                                )
+                            }
+                        }
+                        val dimmed = offline && songStates[entry.song.id] != SongOfflineState.READY
+                        val timeText = formatHistoryTime(entry.playedAtMs)
+                        val subtitle = listOf(entry.song.artistName, timeText)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" • ")
+                        SongListRow(
+                            song = entry.song,
+                            subtitle = subtitle,
+                            onClick = {
+                                if (dimmed) {
+                                    core.postNotice(NoticeView.OfflineNotPossible)
+                                } else {
+                                    actions.playSongs(songIds, index)
+                                }
+                            },
+                            onGoToArtist = { onArtist(entry.song.artistId) },
+                            modifier = itemMotion().alpha(if (dimmed) DIMMED_ALPHA else 1f),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text(stringResource(R.string.history_clear_title)) },
+            text = { Text(stringResource(R.string.history_clear_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        model.clearPlays()
+                        confirmClear = false
+                    },
+                ) {
+                    Text(stringResource(R.string.action_clear))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+}

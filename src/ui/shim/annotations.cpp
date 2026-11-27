@@ -5,7 +5,7 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 int markKindOf(const QVariant &item)
 {
@@ -68,4 +68,4 @@ QString ratingFailedText(const QString &name, const QString &reason)
 {
     return i18nc("@info %1 is the name of a song; %2 is the reason", "The rating of \"%1\" could not be saved: %2", name, reason);
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

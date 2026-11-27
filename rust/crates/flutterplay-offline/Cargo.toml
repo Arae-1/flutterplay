@@ -1,0 +1,57 @@
+[package]
+name = "flutterplay_offline"
+description = "Offline cache storage, SQLite pin/file/write-queue stores, downloader, manager, and offline mode. Zero Qt or KDE types."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = ["reqwest-downloader"]
+reqwest-downloader = ["dep:reqwest", "dep:tokio"]
+bundled = ["rusqlite/bundled", "flutterplay_store/bundled"]
+
+[dependencies]
+flutterplay_api = { path = "../flutterplay-api" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+flutterplay_store = { path = "../flutterplay-store" }
+flutterplay_types = { path = "../flutterplay-types" }
+rusqlite = { workspace = true }
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+url.workspace = true
+reqwest = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["sync"], optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+flutterplay_api = { path = "../flutterplay-api", features = ["reqwest-transport"] }
+rusqlite = { workspace = true, features = ["bundled"] }
+tempfile = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "io-util", "time", "sync"] }
+
+[[test]]
+name = "offline_mode"
+required-features = ["reqwest-downloader"]
+
+[[test]]
+name = "write_queue"
+required-features = ["reqwest-downloader"]
+
+[[test]]
+name = "offline_downloader"
+required-features = ["reqwest-downloader"]
+
+[[test]]
+name = "offline_manager"
+required-features = ["reqwest-downloader"]
+
+[[test]]
+name = "redirects"
+required-features = ["reqwest-downloader"]

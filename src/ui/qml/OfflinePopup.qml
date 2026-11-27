@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The popup of the downloads: the state of the run, the problems, and the list of the pins. The parent is the button of the top bar.
 QQC2.Popup {

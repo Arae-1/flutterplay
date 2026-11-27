@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/coverprovider.h"
 
-#include "araeplay_desktop/src/cover.cxx.h"
+#include "flutterplay_desktop/src/cover.cxx.h"
 
 #include <cstdint>
 
@@ -13,7 +13,7 @@
 #include <QRunnable>
 #include <QThreadPool>
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace
 {
@@ -57,7 +57,7 @@ private:
     static QImage load(const QString &id, int size)
     {
         const QByteArray utf8 = id.toUtf8();
-        const QString path = fromRust(Araeplay::Cover::cover_offline_path(rust::Str(utf8.constData(), size_t(utf8.size()))));
+        const QString path = fromRust(Flutterplay::Cover::cover_offline_path(rust::Str(utf8.constData(), size_t(utf8.size()))));
         if (!path.isEmpty()) {
             QImage image = QImageReader(path).read();
             if (!image.isNull()) {
@@ -75,7 +75,7 @@ private:
     static QImage decode(const QString &id, int size, bool useOfflineFile)
     {
         const QByteArray utf8 = id.toUtf8();
-        const rust::Vec<uint8_t> bytes = Araeplay::Cover::cover_art_bytes(rust::Str(utf8.constData(), size_t(utf8.size())), size, useOfflineFile);
+        const rust::Vec<uint8_t> bytes = Flutterplay::Cover::cover_art_bytes(rust::Str(utf8.constData(), size_t(utf8.size())), size, useOfflineFile);
         if (bytes.empty()) {
             return QImage();
         }
@@ -112,4 +112,4 @@ QQuickImageResponse *CoverArtProvider::requestImageResponse(const QString &id, c
 {
     return new CoverArtResponse(id, bucketFor(requestedSize));
 }
-} // namespace Araeplay
+} // namespace Flutterplay

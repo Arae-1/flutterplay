@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import local.arae.araeplay.probe
+import local.arae.flutterplay.probe
 
 Item {
     id: root

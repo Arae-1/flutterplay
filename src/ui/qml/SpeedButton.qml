@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The button of the bar that opens the popup of the playback speed. The button shows the speed when it is not 1.
 /// A group sets the speed, so the button is off while the device is in a group.

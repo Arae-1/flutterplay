@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The Home page: rows of albums that the server lists. A row with no album is hidden.
 Kirigami.ScrollablePage {

@@ -1,0 +1,18 @@
+[package]
+name = "flutterplay_lyrics"
+description = "The cxx bridge of the LRC parser for C++. Only the C++ build links this crate. The parser is in flutterplay_lrc."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+flutterplay_lrc = { path = "../flutterplay-lrc" }
+flutterplay_cxx_unify = { path = "../flutterplay-cxx-unify" }
+cxx.workspace = true
+
+[build-dependencies]
+cxx-qt-build.workspace = true

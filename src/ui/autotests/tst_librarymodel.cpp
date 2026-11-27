@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/core/library/autotests/tst_librarymodel.cpp to the Rust object LibraryModel (crate araeplay_desktop, module
+// The port of src/core/library/autotests/tst_librarymodel.cpp to the Rust object LibraryModel (crate flutterplay_desktop, module
 // library_model). The core runs as in the application: the Rust Backend connects to the fake server, and the test seeds the library
 // through a second connection to the library file (testing.rs). The case names are the same as in the C++ test. The first case
 // (theQueryOfAListTakesTheKeysOfThePage) tests a function without a QObject: it is the cargo test of the same name in
-// araeplay_desktop_logic::song_query.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/library_model.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+// flutterplay_desktop_logic::song_query.
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/library_model.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 
@@ -22,8 +22,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -88,7 +88,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()

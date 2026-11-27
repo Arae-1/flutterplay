@@ -8,10 +8,10 @@
 -dontwarn java.awt.**
 
 # The UniFFI bindings of the Rust core. They declare JNA structures, callback interfaces, and the library interface.
--keep class local.arae.araeplay.core.** { *; }
+-keep class local.arae.flutterplay.core.** { *; }
 
 # The Rust library calls this method of Kotlin through JNI (name and signature).
--keepclasseswithmembers class local.arae.araeplay.platform.TlsVerifier {
+-keepclasseswithmembers class local.arae.flutterplay.platform.TlsVerifier {
     native <methods>;
 }
 

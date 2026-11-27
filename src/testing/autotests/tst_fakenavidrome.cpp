@@ -10,8 +10,8 @@
 #include <QNetworkReply>
 #include <QTest>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {

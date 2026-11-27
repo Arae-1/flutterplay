@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Starts araeplay-fakeserver and bridges its local TCP port to an Android device/emulator via adb reverse.
+# Starts flutterplay-fakeserver and bridges its local TCP port to an Android device/emulator via adb reverse.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,18 +17,18 @@ usage() {
     cat <<'EOF'
 Usage: tools/mobile/fakeserver-bridge.sh [OPTIONS] [-- FAKESERVER_ARGS...]
 
-Start araeplay-fakeserver and expose it to a connected Android emulator/device
+Start flutterplay-fakeserver and expose it to a connected Android emulator/device
 at the same http://127.0.0.1:<port> URL using 'adb reverse'.
 
 Options:
-  --fakeserver <path>  Path to araeplay-fakeserver binary
-                       (default: $ARAEPLAY_FAKESERVER or build/bin/araeplay-fakeserver)
+  --fakeserver <path>  Path to flutterplay-fakeserver binary
+                       (default: $FLUTTERPLAY_FAKESERVER or build/bin/flutterplay-fakeserver)
   --url-file <path>    Write the base URL (http://127.0.0.1:<port>) to <path>
   --no-adb             Skip 'adb reverse' (for host-only testing)
   -h, --help           Show this help message
 
 Any additional flags (such as --stream-seconds 30, --artists 5, --no-native)
-are forwarded directly to araeplay-fakeserver.
+are forwarded directly to flutterplay-fakeserver.
 EOF
 }
 
@@ -73,18 +73,18 @@ done
 FAKESERVER_BIN=""
 if [[ -n "$FAKESERVER_ARG" ]]; then
     FAKESERVER_BIN="$FAKESERVER_ARG"
-elif [[ -n "${ARAEPLAY_FAKESERVER:-}" ]]; then
-    FAKESERVER_BIN="$ARAEPLAY_FAKESERVER"
+elif [[ -n "${FLUTTERPLAY_FAKESERVER:-}" ]]; then
+    FAKESERVER_BIN="$FLUTTERPLAY_FAKESERVER"
 else
-    FAKESERVER_BIN="$REPO_ROOT/build/bin/araeplay-fakeserver"
+    FAKESERVER_BIN="$REPO_ROOT/build/bin/flutterplay-fakeserver"
 fi
 
 if [[ ! -x "$FAKESERVER_BIN" ]]; then
     cat >&2 <<EOF
-araeplay-fakeserver binary not found or not executable: $FAKESERVER_BIN
+flutterplay-fakeserver binary not found or not executable: $FAKESERVER_BIN
 Build it first with:
   cmake -S . -B build -G Ninja
-  cmake --build build --target araeplay-fakeserver
+  cmake --build build --target flutterplay-fakeserver
 EOF
     exit 1
 fi
@@ -125,7 +125,7 @@ SERVER_PID=$!
 BASE_URL=""
 for _ in $(seq 1 100); do
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-        echo "araeplay-fakeserver exited before printing its URL." >&2
+        echo "flutterplay-fakeserver exited before printing its URL." >&2
         exit 1
     fi
     if [[ -s "$STDOUT_FILE" ]]; then
@@ -139,14 +139,14 @@ for _ in $(seq 1 100); do
 done
 
 if [[ -z "$BASE_URL" ]]; then
-    echo "Timed out waiting for araeplay-fakeserver URL." >&2
+    echo "Timed out waiting for flutterplay-fakeserver URL." >&2
     exit 1
 fi
 
 if [[ "$BASE_URL" =~ ^https?://[^:/]+:([0-9]+)$ ]]; then
     PORT="${BASH_REMATCH[1]}"
 else
-    echo "Unexpected URL printed by araeplay-fakeserver: $BASE_URL" >&2
+    echo "Unexpected URL printed by flutterplay-fakeserver: $BASE_URL" >&2
     exit 1
 fi
 

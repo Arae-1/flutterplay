@@ -3,7 +3,7 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString queueSharingSummaryText(int songs, const QString &duration)
 {
@@ -48,4 +48,4 @@ QString queueSharingServerFailedText()
 {
     return i18nc("@info", "The server did not answer. Try again later.");
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

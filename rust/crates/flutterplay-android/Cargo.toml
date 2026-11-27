@@ -1,0 +1,35 @@
+[package]
+name = "flutterplay_android"
+description = "The UniFFI crate of the Android app. It exports the Rust core to Kotlin as a cdylib."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# The `bundled` feature compiles SQLite from source. Android has no SQLite library for native code.
+flutterplay_core = { path = "../flutterplay-core", features = ["bundled"] }
+flutterplay_offline = { path = "../flutterplay-offline" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+flutterplay_queue = { path = "../flutterplay-queue" }
+flutterplay_store = { path = "../flutterplay-store" }
+flutterplay_types = { path = "../flutterplay-types" }
+# No cxx bridge: Android has no Qt.
+flutterplay_theme = { path = "../flutterplay-theme", default-features = false }
+async-trait.workspace = true
+thiserror.workspace = true
+uniffi.workspace = true
+url.workspace = true
+
+# The TLS verifier of Android calls into the JVM. The Kotlin side starts it (see `tls.rs`).
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+rustls-platform-verifier.workspace = true
+
+[dev-dependencies]
+flutterplay_testserver = { path = "../flutterplay-testserver" }
+tempfile.workspace = true
+tokio.workspace = true

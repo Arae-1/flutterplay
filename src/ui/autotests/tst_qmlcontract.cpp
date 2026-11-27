@@ -5,16 +5,16 @@
 // the properties, the signals, the methods, the enums, and the roles of a model. The test compares the type that qmltypes.h registers with its file,
 // checking that the Rust class gives QML the expected contract (and its `.rust-omit.json` delta if present).
 //
-// ARAEPLAY_WRITE_CONTRACT=1 writes the files from the types. ARAEPLAY_CONTRACT_DUMP_DIR=<folder> writes the dump of every type to that folder
+// FLUTTERPLAY_WRITE_CONTRACT=1 writes the files from the types. FLUTTERPLAY_CONTRACT_DUMP_DIR=<folder> writes the dump of every type to that folder
 // (the file name is the same). src/tools/qmlcontract-diff.py compares two such folders.
 #include "testing/metaobjectdump.h"
 #include "ui/qmltypes.h"
 
-#include "araeplay_desktop/src/group_members_model.cxxqt.h"
-#include "araeplay_desktop/src/group_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/group_suggestions_model.cxxqt.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/song_links.cxxqt.h"
+#include "flutterplay_desktop/src/group_members_model.cxxqt.h"
+#include "flutterplay_desktop/src/group_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/group_suggestions_model.cxxqt.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/song_links.cxxqt.h"
 #include "ui/shim/shortcutparts.h"
 
 #include <KLocalizedString>
@@ -31,8 +31,8 @@
 #include <memory>
 #include <type_traits>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -127,7 +127,7 @@ private:
 
     static QString contractDir()
     {
-        return QStringLiteral(ARAEPLAY_CONTRACT_DIR);
+        return QStringLiteral(FLUTTERPLAY_CONTRACT_DIR);
     }
 
     static QJsonValue rolesOfModel(const QAbstractItemModel &model)
@@ -239,9 +239,9 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         // The objects are made like UiFixture makes them. No object starts a session, a player, or a connection.
-        const QString config = m_config.filePath(QStringLiteral("araeplayrc"));
+        const QString config = m_config.filePath(QStringLiteral("flutterplayrc"));
         m_appShortcuts = Shim::makeAppShortcuts(KSharedConfig::openConfig(config, KConfig::SimpleConfig), this);
         m_offlineController = std::make_unique<Rust::OfflineController>();
         m_bookmarks = std::make_unique<Rust::Bookmarks>();
@@ -288,7 +288,7 @@ private Q_SLOTS:
         const QJsonObject actual = contractOf(entry);
         const QByteArray actualText = QJsonDocument(actual).toJson();
 
-        const QString dumpDir = qEnvironmentVariable("ARAEPLAY_CONTRACT_DUMP_DIR");
+        const QString dumpDir = qEnvironmentVariable("FLUTTERPLAY_CONTRACT_DUMP_DIR");
         if (!dumpDir.isEmpty()) {
             QVERIFY(QDir().mkpath(dumpDir));
             QFile dump(dumpDir + QLatin1Char('/') + entry.name + QLatin1String(".json"));
@@ -297,12 +297,12 @@ private Q_SLOTS:
         }
 
         QFile file(contractDir() + QLatin1Char('/') + entry.name + QLatin1String(".json"));
-        if (qEnvironmentVariableIsSet("ARAEPLAY_WRITE_CONTRACT")) {
+        if (qEnvironmentVariableIsSet("FLUTTERPLAY_WRITE_CONTRACT")) {
             QVERIFY2(file.open(QIODevice::WriteOnly | QIODevice::Truncate), qPrintable(file.fileName()));
             file.write(actualText);
             return;
         }
-        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName() + QStringLiteral(": the file of the type is missing. Write it with ARAEPLAY_WRITE_CONTRACT=1.")));
+        QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(file.fileName() + QStringLiteral(": the file of the type is missing. Write it with FLUTTERPLAY_WRITE_CONTRACT=1.")));
         const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         QJsonObject expected = golden;
         QJsonObject compared = actual;

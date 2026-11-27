@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The sort order of one list in one place of the window. The user's choice is saved for the kind of list (albums, artists, songs, playlists).
 /// A list shows that choice when its field fits the list. Else it shows its default order.

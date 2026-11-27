@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/closetotray.h"
 
-#include "araeplay_desktop/src/app_settings.cxxqt.h"
-#include "araeplay_desktop/src/tray.cxxqt.h"
+#include "flutterplay_desktop/src/app_settings.cxxqt.h"
+#include "flutterplay_desktop/src/tray.cxxqt.h"
 
 #include <QCloseEvent>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QWindow>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 CloseToTray::CloseToTray(QWindow *window,
-                         const Araeplay::Rust::AppSettings *settings,
-                         const Araeplay::Rust::TrayIcon *tray,
+                         const Flutterplay::Rust::AppSettings *settings,
+                         const Flutterplay::Rust::TrayIcon *tray,
                          std::function<bool()> needsConfirmation,
                          QObject *parent)
     : QObject(parent)
@@ -22,7 +22,7 @@ CloseToTray::CloseToTray(QWindow *window,
     , m_tray(tray)
     , m_quitOnLastWindowClosed(QGuiApplication::quitOnLastWindowClosed())
     , m_needsConfirmation(std::move(needsConfirmation))
-    , m_guard(Araeplay::Rust::new_close_to_tray_guard())
+    , m_guard(Flutterplay::Rust::new_close_to_tray_guard())
 {
     QGuiApplication::setQuitOnLastWindowClosed(false);
     QCoreApplication::instance()->installEventFilter(this);
@@ -45,7 +45,7 @@ bool CloseToTray::eventFilter(QObject *watched, QEvent *event)
         const bool closeToTray = isMainWindow && m_settings && m_settings->closeToTrayValue();
         const bool trayAvailable = isMainWindow && m_tray && m_tray->isAvailable();
         const bool confirm = isMainWindow && !m_guard->is_quitting() && !(closeToTray && trayAvailable) && m_needsConfirmation && m_needsConfirmation();
-        const Araeplay::Rust::CloseToTrayDecision decision = m_guard->decide_window_close(isMainWindow, closeToTray, trayAvailable, confirm);
+        const Flutterplay::Rust::CloseToTrayDecision decision = m_guard->decide_window_close(isMainWindow, closeToTray, trayAvailable, confirm);
         if (decision.ignore_close) {
             event->ignore();
         }
@@ -61,4 +61,4 @@ bool CloseToTray::eventFilter(QObject *watched, QEvent *event)
     }
     return false;
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

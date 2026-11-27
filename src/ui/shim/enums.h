@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// The enums of the Rust objects as QML sees them. The method is described in rust/crates/araeplay-desktop/src/qt_support/mod.rs and used
+// The enums of the Rust objects as QML sees them. The method is described in rust/crates/flutterplay-desktop/src/qt_support/mod.rs and used
 // in src/ui/autotests/probe/probetypes.h: a Rust "qenum" has a name that is unique in all of C++ (BackendState), and QML shall see the bare
 // name (Backend.State, OfflineMode.State). A small QObject class holds the enum with the bare name. The registration of the Rust type
 // names the class with QML_EXTENDED. The static_asserts tie the values of the class to the values of the Rust enum.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_browser.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_modes.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/listening_stats.cxxqt.h"
-#include "araeplay_desktop/src/offline.cxxqt.h"
-#include "araeplay_desktop/src/search.cxxqt.h"
-#include "araeplay_desktop/src/sleep_timer.cxxqt.h"
-#include "araeplay_desktop/src/visualiser.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_browser.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_modes.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/listening_stats.cxxqt.h"
+#include "flutterplay_desktop/src/offline.cxxqt.h"
+#include "flutterplay_desktop/src/search.cxxqt.h"
+#include "flutterplay_desktop/src/sleep_timer.cxxqt.h"
+#include "flutterplay_desktop/src/visualiser.cxxqt.h"
 
 #include <QObject>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// The enums of Backend as QML sees them.
 class BackendEnums : public QObject
@@ -300,4 +300,4 @@ public:
 static_assert(int(GroupPlaybackEnums::Role::None) == int(Rust::GroupPlayback::GroupPlaybackRole::None));
 static_assert(int(GroupPlaybackEnums::Role::Host) == int(Rust::GroupPlayback::GroupPlaybackRole::Host));
 static_assert(int(GroupPlaybackEnums::Role::Member) == int(Rust::GroupPlayback::GroupPlaybackRole::Member));
-} // namespace Araeplay
+} // namespace Flutterplay

@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The buttons Previous, Play or Pause, Stop, and Next. They act on the controller of the player. The buttons are off when the
 /// queue has nothing to do for them.

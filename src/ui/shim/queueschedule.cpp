@@ -10,7 +10,7 @@
 #include <algorithm>
 #include <cstdint>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 std::int64_t queueNowEpochMs()
 {
@@ -34,4 +34,4 @@ QString queueWidestText()
     const QString now = queueNowText();
     return std::max({clock, length, now}, [](const QString &a, const QString &b) { return a.size() < b.size(); });
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

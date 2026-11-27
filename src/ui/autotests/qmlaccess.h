@@ -17,7 +17,7 @@
 #include <type_traits>
 #include <utility>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// Read the property "name" of "object" as a "T". A missing property fails the test and gives a default value.
 template<typename T>
@@ -185,4 +185,4 @@ inline bool waitForProp(const QObject *object, const char *name, const QVariant 
         },
         timeoutMs);
 }
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

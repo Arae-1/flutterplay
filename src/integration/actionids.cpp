@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "integration/actionids.h"
 
-namespace Araeplay
+namespace Flutterplay
 {
 QStringList globalActionIds()
 {
@@ -14,4 +14,4 @@ QStringList globalActionIds()
         QStringLiteral("volume-down"),
     };
 }
-} // namespace Araeplay
+} // namespace Flutterplay

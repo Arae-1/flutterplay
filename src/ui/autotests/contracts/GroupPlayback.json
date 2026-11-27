@@ -219,7 +219,7 @@
         {
             "name": "browser",
             "notify": "",
-            "type": "Araeplay::GroupBrowser*",
+            "type": "Flutterplay::GroupBrowser*",
             "writable": false
         }
     ],
@@ -291,7 +291,7 @@
         },
         {
             "returns": "void",
-            "signature": "notice(Araeplay::Notice)"
+            "signature": "notice(Flutterplay::Notice)"
         },
         {
             "returns": "void",
@@ -331,11 +331,11 @@
         },
         {
             "returns": "void",
-            "signature": "suggestionAdded(Araeplay::Suggestion)"
+            "signature": "suggestionAdded(Flutterplay::Suggestion)"
         },
         {
             "returns": "void",
-            "signature": "suggestionResolved(Araeplay::Suggestion,SuggestionEnd)"
+            "signature": "suggestionResolved(Flutterplay::Suggestion,SuggestionEnd)"
         },
         {
             "returns": "void",

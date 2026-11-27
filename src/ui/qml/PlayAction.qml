@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// An action of a page that plays a list of songs, plays it in a random order, plays it after the current song,
 /// or adds it to the end of the queue.

@@ -19,7 +19,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -121,7 +121,7 @@ QList<QQuickItem *> itemsNamed(QQuickWindow *window, const QString &name)
 
 void saveImage(QQuickWindow *window, const QString &name)
 {
-    const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+    const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
     if (directory.isEmpty()) {
         return;
     }
@@ -368,7 +368,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 

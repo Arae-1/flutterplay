@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Builds the AppImage in a podman container. Run this script by hand on the build machine.
-# Output: dist/araeplay-<version>-<shorthash>-x86_64.AppImage in the repository.
+# Output: dist/flutterplay-<version>-<shorthash>-x86_64.AppImage in the repository.
 set -euo pipefail
 
 # The tools of the bundling step. Each download is checked against the SHA-256 value.
@@ -16,7 +16,7 @@ APPIMAGETOOL_SHA256=ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb38
 RUNTIME_URL=https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
 RUNTIME_SHA256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 
-IMAGE_TAG=araeplay-appimage-build
+IMAGE_TAG=flutterplay-appimage-build
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -48,12 +48,12 @@ fetch_tool "$QT_PLUGIN_URL" "$QT_PLUGIN_SHA256"
 fetch_tool "$APPIMAGETOOL_URL" "$APPIMAGETOOL_SHA256"
 fetch_tool "$RUNTIME_URL" "$RUNTIME_SHA256"
 
-VERSION="$(sed -n 's/^project(araeplay VERSION \([0-9.]*\).*/\1/p' "$REPO/CMakeLists.txt")"
+VERSION="$(sed -n 's/^project(flutterplay VERSION \([0-9.]*\).*/\1/p' "$REPO/CMakeLists.txt")"
 HASH="$(git -C "$REPO" rev-parse --short HEAD)"
 if ! git -C "$REPO" diff --quiet HEAD --; then
     HASH="$HASH-dirty"
 fi
-NAME="araeplay-$VERSION-$HASH-x86_64.AppImage"
+NAME="flutterplay-$VERSION-$HASH-x86_64.AppImage"
 
 # The Rust version comes from the file that rustup reads. The image build fetches the crates of Cargo.lock.
 RUST_TOOLCHAIN="$(sed -n 's/^channel *= *"\([^"]*\)".*/\1/p' "$REPO/rust/rust-toolchain.toml")"

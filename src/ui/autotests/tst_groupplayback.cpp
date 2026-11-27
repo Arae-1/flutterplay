@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The test of the Rust object GroupPlayback (crate araeplay_desktop, module group_playback), at the level of the object: the properties
+// The test of the Rust object GroupPlayback (crate flutterplay_desktop, module group_playback), at the level of the object: the properties
 // follow the state of the core, the events of the core are the signals of the C++ class, and the contract of the object.
 //
 // The 28 slots of src/group/autotests/tst_groupplayback.cpp (initTestCase and 27 cases) test the C++ class GroupPlayback, the group logic. The
-// group logic is ported to the crate araeplay_group, where the 27 cases have the same names in snake case
-// (crates/araeplay-group/tests/tst_groupplayback.rs), and the core wiring has core tests (group_sim). The Rust objects have ONE core in the
+// group logic is ported to the crate flutterplay_group, where the 27 cases have the same names in snake case
+// (crates/flutterplay-group/tests/tst_groupplayback.rs), and the core wiring has core tests (group_sim). The Rust objects have ONE core in the
 // process (decision of the main chat). So the object under test is the Rust device, and the other device is a peer of the C++ group code
 // (CppDevice in groupdevice.h). The cross tests of the group show that the C++ and the Rust group code interoperate.
 //
@@ -16,20 +16,20 @@
 // theLyricsFollowTheSongOfTheGroupAndAMemberCannotSeekWhenTheHostControls of tst_uigroup.cpp (a window test) has its object part here: the
 // property canSeek of the Lyrics object.
 //
-// NOT PORTED AT THE LEVEL OF THE OBJECT (QSKIP with the same name; the case of the same name in snake case is in araeplay-group):
+// NOT PORTED AT THE LEVEL OF THE OBJECT (QSKIP with the same name; the case of the same name in snake case is in flutterplay-group):
 // the cases that need the audio position or the sync of the players (the scripted player has no audio), a second or third Rust device,
 // or the C++ probe functions and timers of the class. See each stub for its reason. `enqueue` is internal to the core/group layer and is
-// tested in araeplay-group/tests/tst_groupplayback.rs (`enqueue_suggests_in_mode_2_and_keeps_the_order_in_mode_1`).
+// tested in flutterplay-group/tests/tst_groupplayback.rs (`enqueue_suggests_in_mode_2_and_keeps_the_order_in_mode_1`).
 //
 // The object cases above (the first part of the file) take the state and the events from the hooks group_feed_* of testing.rs.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_browser.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_browser.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
 #include "ui/autotests/groupdevice.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
 #include "ui/shim/groupmeta.h"
@@ -50,8 +50,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -116,7 +116,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -398,7 +398,7 @@ private Q_SLOTS:
         makeFixture(server, f);
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Party"), QStringLiteral("Party"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Party"), QStringLiteral("Party"), Flutterplay::GroupMode::Equal));
         Rust::GroupPlayback *group = f.playback->getGroup();
         QSignalSpy failed(group, &Rust::GroupPlayback::joinFailed);
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), QStringLiteral("wrong1"), QStringLiteral("Sam"));
@@ -431,7 +431,7 @@ private Q_SLOTS:
         makeFixture(server, f);
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Party"), QStringLiteral("Party"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Party"), QStringLiteral("Party"), Flutterplay::GroupMode::Equal));
         Rust::GroupPlayback *group = f.playback->getGroup();
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Sam"));
         QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), waitMs);
@@ -457,7 +457,7 @@ private Q_SLOTS:
         makeFixture(server, f);
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Party"), QStringLiteral("Party"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Party"), QStringLiteral("Party"), Flutterplay::GroupMode::Equal));
         Rust::GroupPlayback *group = f.playback->getGroup();
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Sam"));
         QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), waitMs);
@@ -528,23 +528,23 @@ private Q_SLOTS:
         Rust::LyricsController lyrics;
         CppDevice host(server, m_credentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Sam's group"), QStringLiteral("Sam"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Sam's group"), QStringLiteral("Sam"), Flutterplay::GroupMode::Equal));
         Rust::GroupPlayback *group = f.playback->getGroup();
         group->join(QStringLiteral("127.0.0.1"), host.group()->port(), host.group()->joinKey(), QStringLiteral("Robin"));
         QTRY_VERIFY_WITH_TIMEOUT(group->inGroupValue(), waitMs);
         // Mode 1: the member controls the playback.
         QVERIFY(lyrics.canSeekValue());
         // Mode 2: the host controls. The member cannot seek.
-        host.group()->setMode(Araeplay::GroupMode::HostControl);
+        host.group()->setMode(Flutterplay::GroupMode::HostControl);
         QTRY_VERIFY_WITH_TIMEOUT(!group->canControlValue(), waitMs);
         QTRY_VERIFY_WITH_TIMEOUT(!lyrics.canSeekValue(), waitMs);
-        host.group()->setMode(Araeplay::GroupMode::Equal);
+        host.group()->setMode(Flutterplay::GroupMode::Equal);
         QTRY_VERIFY_WITH_TIMEOUT(lyrics.canSeekValue(), waitMs);
     }
 
     void threeDevicesPlayTheQueueInStepWithGaplessChanges()
     {
-        QSKIP("not at object level: needs three devices and the audio positions (core level: araeplay-group tests/tst_groupplayback.rs, three_devices_play_the_queue_in_step_with_gapless_changes)");
+        QSKIP("not at object level: needs three devices and the audio positions (core level: flutterplay-group tests/tst_groupplayback.rs, three_devices_play_the_queue_in_step_with_gapless_changes)");
     }
 
     void repeatOneAndShuffleChangeSongsWithoutAGap()
@@ -642,10 +642,10 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (GroupPlayback.json), except the members of the file GroupPlayback.rust-omit.json.
     void theContractOfGroupPlaybackStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/GroupPlayback.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/GroupPlayback.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "GroupPlayback.json");
         const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
-        QFile omitFile(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/GroupPlayback.rust-omit.json"));
+        QFile omitFile(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/GroupPlayback.rust-omit.json"));
         QVERIFY2(omitFile.open(QIODevice::ReadOnly), "GroupPlayback.rust-omit.json");
         const QJsonObject delta = QJsonDocument::fromJson(omitFile.readAll()).object();
 

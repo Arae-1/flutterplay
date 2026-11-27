@@ -18,7 +18,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::EnumArg;
 using Testing::child;
 using Testing::invoke;
@@ -28,7 +28,7 @@ using Testing::prop;
 using Testing::setProp;
 
 /// Opens every page at different window widths, with the sidebar and the side panel open. No visible item may reach
-/// beyond the window. With ARAEPLAY_SHOT_DIR set, the test also saves an image of each page.
+/// beyond the window. With FLUTTERPLAY_SHOT_DIR set, the test also saves an image of each page.
 class TestUiLayout : public QObject
 {
     Q_OBJECT
@@ -39,7 +39,7 @@ private:
     void check(QQuickWindow *window, const QString &name)
     {
         QTest::qWait(700);
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QDir().mkpath(directory);
             QVERIFY(window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png"))));
@@ -104,13 +104,13 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
+        KLocalizedString::setApplicationDomain("flutterplay");
+        QIcon::setThemeName(qEnvironmentVariable("FLUTTERPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
     void pagesFitTheWindow()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         // The setup page, before the window has a server.
@@ -144,7 +144,7 @@ private Q_SLOTS:
                                 QStringLiteral("RadioPage")};
         const QList<int> widths{window->minimumWidth(), 800, 1400};
         // An empty name stands for a closed side panel.
-        const QStringList modules = qEnvironmentVariable("ARAEPLAY_LAYOUT_MODULES", QStringLiteral("none,queue,nowplaying,equalizer,group")).split(QLatin1Char(','));
+        const QStringList modules = qEnvironmentVariable("FLUTTERPLAY_LAYOUT_MODULES", QStringLiteral("none,queue,nowplaying,equalizer,group")).split(QLatin1Char(','));
         for (const QString &module : modules) {
             setProp(fixture.settingsObject(), "sidePanelModule", module == QLatin1String("none") ? QString() : module);
             setProp(fixture.settingsObject(), "sidePanelVisible", module != QLatin1String("none"));

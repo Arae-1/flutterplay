@@ -1,0 +1,10 @@
+[package]
+name = "flutterplay_platform"
+description = "Pure Rust platform traits and plain data types for audio playback, discovery, downloads, secrets, media controls, notifications, tray, shortcuts, paths, and network state."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]

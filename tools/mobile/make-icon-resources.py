@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Make the Android icon resources from android/icon-source/araeplay-icon.svg.
+"""Make the Android icon resources from android/icon-source/flutterplay-icon.svg.
 
 The script writes four files in android/app/src/main/res:
   drawable/ic_launcher_background.xml   the background layer (108 dp)
@@ -17,7 +17,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SVG = ROOT / "android/icon-source/araeplay-icon.svg"
+SVG = ROOT / "android/icon-source/flutterplay-icon.svg"
 RES = ROOT / "android/app/src/main/res"
 NS = {"s": "http://www.w3.org/2000/svg"}
 SPDX = "<!-- SPDX-License-Identifier: GPL-3.0-or-later -->"

@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_offlineerrortext.cpp. The texts come from the Rust rules (araeplay_desktop, src/offline_text.rs)
+// The port of src/ui/glue/autotests/tst_offlineerrortext.cpp. The texts come from the Rust rules (flutterplay_desktop, src/offline_text.rs)
 // and the shim (src/ui/shim/offlinetexts.cpp). The case names are the names of the C++ test.
-#include "araeplay_desktop/src/offline_text.cxx.h"
+#include "flutterplay_desktop/src/offline_text.cxx.h"
 #include "ui/shim/offlinetexts.h"
 
 #include <KLocalizedString>
 
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
-// The numbers of the offline rules (rust/crates/araeplay-desktop/src/offline_text.rs).
+// The numbers of the offline rules (rust/crates/flutterplay-desktop/src/offline_text.rs).
 enum class FileErrorCode : std::uint8_t {
     None = 0,
     Unknown = 1,
@@ -62,22 +62,22 @@ enum class StopReasonCode : std::uint8_t {
 
 QString fileText(FileErrorCode code, std::int32_t status = 0)
 {
-    return Shim::offlineText(Araeplay::OfflineRules::file_error_text(static_cast<std::uint8_t>(code), status), status);
+    return Shim::offlineText(Flutterplay::OfflineRules::file_error_text(static_cast<std::uint8_t>(code), status), status);
 }
 
 QString pinText(PinErrorCode error)
 {
-    return Shim::offlineText(Araeplay::OfflineRules::pin_error_text(static_cast<std::uint8_t>(error)), 0);
+    return Shim::offlineText(Flutterplay::OfflineRules::pin_error_text(static_cast<std::uint8_t>(error)), 0);
 }
 
 QString moveText(MoveErrorCode error)
 {
-    return Shim::offlineText(Araeplay::OfflineRules::move_error_text(static_cast<std::uint8_t>(error)), 0);
+    return Shim::offlineText(Flutterplay::OfflineRules::move_error_text(static_cast<std::uint8_t>(error)), 0);
 }
 
 QString stopText(StopReasonCode reason)
 {
-    return Shim::offlineText(Araeplay::OfflineRules::stop_reason_text(static_cast<std::uint8_t>(reason)), 0);
+    return Shim::offlineText(Flutterplay::OfflineRules::stop_reason_text(static_cast<std::uint8_t>(reason)), 0);
 }
 } // namespace
 
@@ -88,7 +88,7 @@ class TestOfflineErrorTextRs : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void noErrorGivesNoText()

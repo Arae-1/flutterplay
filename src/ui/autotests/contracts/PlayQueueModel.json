@@ -61,7 +61,7 @@
         {
             "name": "modes",
             "notify": "",
-            "type": "Araeplay::PlaybackModes*",
+            "type": "Flutterplay::PlaybackModes*",
             "writable": false
         }
     ],

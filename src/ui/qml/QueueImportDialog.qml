@@ -4,7 +4,7 @@ import QtQuick.Controls as QQC2
 import QtQuick.Dialogs
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The dialog that reads a queue code or a queue file. It has three steps: the input of the code, the lookup of the songs, and the choice
 /// of the place in the queue.
@@ -74,7 +74,7 @@ Kirigami.Dialog {
         id: openDialog
 
         title: i18nc("@title:window", "Open a queue file")
-        nameFilters: [i18nc("@item:inlistbox file type filter", "Queue files (*.araeplay-queue)"), i18nc("@item:inlistbox file type filter", "All files (*)")]
+        nameFilters: [i18nc("@item:inlistbox file type filter", "Queue files (*.flutterplay-queue)"), i18nc("@item:inlistbox file type filter", "All files (*)")]
         onAccepted: root.sharing.loadFile(selectedFile)
     }
 

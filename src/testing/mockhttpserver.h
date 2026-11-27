@@ -15,7 +15,7 @@
 class QTcpServer;
 class QTcpSocket;
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 struct MockRequest {
     QByteArray method;
@@ -90,4 +90,4 @@ private:
     Handler m_handler;
     QList<MockRequest> m_requests;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

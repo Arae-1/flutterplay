@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The tile of an album: the cover, the name, and the artist. A click opens the album. The name of the artist is a link.
 /// The grid of the albums and the rows of the Home page use the tile.

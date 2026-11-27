@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The submenu of the sleep timer: the lengths, a custom length, and the ends of a song, an album, and the queue.
 QQC2.Menu {

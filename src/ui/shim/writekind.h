@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// What a row of the queue of writes does. The numbers are stored.
 enum class WriteKind {
@@ -11,4 +11,4 @@ enum class WriteKind {
     Rating = 3, ///< payload: song, rating (0 to 5)
     PlayQueue = 4, ///< payload: songs (the ids), index, position (milliseconds)
 };
-} // namespace Araeplay
+} // namespace Flutterplay

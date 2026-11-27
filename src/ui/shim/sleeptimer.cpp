@@ -3,7 +3,7 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString sleepBadgeHoursText(int hours, int minutes)
 {
@@ -40,4 +40,4 @@ QString sleepEndOfQueueStatus()
 {
     return i18nc("@info:tooltip", "Sleep timer: stops at the end of the queue");
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

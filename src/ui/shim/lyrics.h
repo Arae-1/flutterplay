@@ -2,11 +2,11 @@
 #pragma once
 
 // The C++ parts of the Rust object LyricsController (QML name Lyrics). The header only declares them. The makers and the cast
-// are in lyricsparts.cpp, which the crate araeplay_desktop compiles, because they need the headers that cxx-qt writes.
+// are in lyricsparts.cpp, which the crate flutterplay_desktop compiles, because they need the headers that cxx-qt writes.
 
 class QAbstractItemModel;
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace Rust
 {
@@ -21,4 +21,4 @@ Rust::LyricsModel *makeLyricsModel(Rust::LyricsController *parent);
 /// The model of the lines as the base class that the property of QML has.
 QAbstractItemModel *asItemModel(Rust::LyricsModel *model);
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

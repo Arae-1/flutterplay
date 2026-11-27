@@ -8,7 +8,7 @@
 
 #include <QColor>
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace
 {
@@ -117,4 +117,4 @@ QString visualiserStyleName(int style)
     }
 }
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

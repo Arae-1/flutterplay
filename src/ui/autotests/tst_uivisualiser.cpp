@@ -3,7 +3,7 @@
 // // on the offscreen platform. A test acts as the user does: clicks on the strip and presses keys. No test uses a real server.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 
 #include <KIconTheme>
 #include <KLocalizedString>
@@ -23,7 +23,7 @@
 #include <clocale>
 #include <cmath>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -168,7 +168,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
         QVERIFY(m_config.isValid());
     }

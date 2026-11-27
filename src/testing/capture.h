@@ -6,7 +6,7 @@
 #include <functional>
 #include <optional>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// Keep the result that an asynchronous API call gives to its callback.
 /// Wait for it with QTRY_VERIFY(capture.done()).
@@ -39,4 +39,4 @@ public:
 private:
     std::optional<ApiResult<T>> m_result;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

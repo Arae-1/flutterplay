@@ -14,7 +14,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;
@@ -62,7 +62,7 @@ private:
     void checkEntries(QQuickWindow *window, const QString &name, bool open)
     {
         QTest::qWait(700);
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QDir().mkpath(directory);
             QVERIFY(window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png"))));
@@ -97,14 +97,14 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
+        KLocalizedString::setApplicationDomain("flutterplay");
+        QIcon::setThemeName(qEnvironmentVariable("FLUTTERPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
     /// The window starts without a profile and has its default size. The sidebar is on the screen after the sign-in.
     void sidebarAppearsAfterSignIn()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         QTest::qWait(300);
@@ -124,7 +124,7 @@ private Q_SLOTS:
     /// A wrong password first, then the right one.
     void sidebarAppearsAfterFailedSignIn()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         invoke(fixture.sessionObject(), "connectToServer", QStringLiteral("Home"), fixture.server.url().toString(), fixture.server.user, QStringLiteral("wrong"));
@@ -137,7 +137,7 @@ private Q_SLOTS:
 
     void entriesAreOnTheScreenOnce()
     {
-        UiFixture fixture(m_config.filePath(QStringLiteral("araeplayrc")));
+        UiFixture fixture(m_config.filePath(QStringLiteral("flutterplayrc")));
         QVERIFY(fixture.load());
         QQuickWindow *window = fixture.window;
         // A narrow window before the connection: the sidebar is modal and closed.

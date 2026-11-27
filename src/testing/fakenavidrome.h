@@ -11,7 +11,7 @@
 
 #include <optional>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// A fake server that answers like a Navidrome server, with a generated library.
 /// The answers follow the OpenSubsonic documentation and the source of Navidrome v0.64.2.
@@ -326,4 +326,4 @@ private:
     int m_nextRadioId = 1;
     int m_randomAlbumCalls = 0;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

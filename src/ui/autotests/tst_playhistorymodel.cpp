@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_playhistorymodel.cpp to the second class of the model in Rust (crate araeplay_desktop, module
+// The port of src/ui/glue/autotests/tst_playhistorymodel.cpp to the second class of the model in Rust (crate flutterplay_desktop, module
 // play_history_core). The model reads through the core (Core::play_history), and the Rust Backend connects to the fake server. The
 // case names are the same as in the C++ test. Each case has its own folders. The plays and the stars are written through a second
 // connection to the library file (testing.rs), and the core is asked to read the library again (Refresh). The contract case compares
 // the metaobject and the roles with PlayHistoryModel.json.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/play_history_core.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/play_history_core.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "ui/shim/sortspec.h"
 #include "testing/fakenavidrome.h"
@@ -28,8 +28,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -112,7 +112,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -354,7 +354,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (PlayHistoryModel.json: the properties, the methods, and the roles).
     void theContractOfPlayHistoryModelStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlayHistoryModel.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/PlayHistoryModel.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "PlayHistoryModel.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

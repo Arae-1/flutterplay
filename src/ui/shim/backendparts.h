@@ -10,7 +10,7 @@
 
 // The make of the parts of the Rust object Backend. cxx-qt cannot make a QObject from Rust, so Rust calls these three functions.
 // The header only declares them. The classes come from the header that cxx-qt writes (see backendparts.cpp).
-namespace Araeplay
+namespace Flutterplay
 {
 class Backend;
 namespace Rust
@@ -32,4 +32,4 @@ std::unique_ptr<ApiError> makeApiError(int kind, const QString &detail, int code
 /// Process queued events on the Qt application thread when a QCoreApplication is running on this thread.
 void flushQueuedEvents();
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

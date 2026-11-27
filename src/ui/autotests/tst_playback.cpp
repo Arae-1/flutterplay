@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_playback.cpp to the Rust object Playback (crate araeplay_desktop, module playback). The case names
+// The port of src/ui/glue/autotests/tst_playback.cpp to the Rust object Playback (crate flutterplay_desktop, module playback). The case names
 // are the names of tst_playback.cpp. The core runs on the fake server; the audio is the scripted player (the test plays the engine).
 //
 // DIFFERENCES FROM tst_playback.cpp (see the report of the slice):
@@ -12,14 +12,14 @@
 // NOT PORTED HERE (blocked, see the report): the cases of a group (S23), the star of a song (S15), and the
 // replace of the queue with the Song values of a group. The crossfade case checks the clamp, the signal, and the equalizer of the
 // secondary player.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/equalizer.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/queue_schedule.cxxqt.h"
-#include "araeplay_desktop/src/song_links.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/equalizer.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/queue_schedule.cxxqt.h"
+#include "flutterplay_desktop/src/song_links.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 
 #include <array>
@@ -41,8 +41,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -175,7 +175,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -773,7 +773,7 @@ private Q_SLOTS:
         // The default delay of the write is two seconds.
         QTRY_COMPARE_WITH_TIMEOUT(server.playQueueSaves, 1, 10'000);
         QCOMPARE(server.playQueue.ids, queueIds(queueOf(f)));
-        QCOMPARE(server.playQueue.changedBy, QStringLiteral("araeplay"));
+        QCOMPARE(server.playQueue.changedBy, QStringLiteral("flutterplay"));
     }
 
     void shutdownWritesAtOnce()
@@ -953,11 +953,11 @@ private Q_SLOTS:
     void theContractOfPlaybackStaysTheSame()
     {
         Rust::Playback playback;
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Playback.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Playback.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "Playback.json");
         const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
 
-        QFile omitFile(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Playback.rust-omit.json"));
+        QFile omitFile(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Playback.rust-omit.json"));
         QVERIFY2(omitFile.open(QIODevice::ReadOnly), "Playback.rust-omit.json");
         const QJsonObject delta = QJsonDocument::fromJson(omitFile.readAll()).object();
 

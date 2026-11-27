@@ -3,7 +3,7 @@
 
 #include <qt6keychain/keychain.h>
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace
 {
@@ -47,7 +47,7 @@ void startJob(const QString &key, QObject *context, CredentialStore::Callback do
 
 QString KeychainCredentialStore::serviceName()
 {
-    return QStringLiteral("araeplay");
+    return QStringLiteral("flutterplay");
 }
 
 void KeychainCredentialStore::readPassword(const QString &key, QObject *context, Callback done)
@@ -90,4 +90,4 @@ void KeychainCredentialStore::deletePassword(const QString &key, QObject *contex
             }
         });
 }
-} // namespace Araeplay
+} // namespace Flutterplay

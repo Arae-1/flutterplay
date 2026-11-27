@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The square image of an artist. The initials of the name show in its place when the setting is off,
 /// when the artist has no image, and while the image loads.

@@ -189,11 +189,11 @@ def run_test(build):
     dump = build / DUMP_DIR
     environment = dict(
         os.environ,
-        ARAEPLAY_CONTRACT_DUMP_DIR=str(dump),
+        FLUTTERPLAY_CONTRACT_DUMP_DIR=str(dump),
         QT_QPA_PLATFORM="offscreen",
         DBUS_SESSION_BUS_ADDRESS="unix:path=/nonexistent",
     )
-    environment.pop("ARAEPLAY_WRITE_CONTRACT", None)
+    environment.pop("FLUTTERPLAY_WRITE_CONTRACT", None)
     # The test writes the dump of each type before it compares the type with its file. A failing comparison does not stop the dump.
     result = subprocess.run([str(test)], env=environment, capture_output=True, text=True)
     if not dump.is_dir():

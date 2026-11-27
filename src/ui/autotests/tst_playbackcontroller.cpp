@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The port of the view-level cases of src/core/player/autotests/tst_playbackcontroller.cpp to the Rust view PlaybackController (crate
-// araeplay_desktop, module playback_controller). The logic of the playback (the order of songs, the gapless play, the speed of a song that
-// starts) is in the crate araeplay-playback, where the cases with the same names are (accepted by the main chat).
+// flutterplay_desktop, module playback_controller). The logic of the playback (the order of songs, the gapless play, the speed of a song that
+// starts) is in the crate flutterplay-playback, where the cases with the same names are (accepted by the main chat).
 //
 // The view sends its commands to the core. The test reads them with the recorder of testing.rs (playback_commands). The view takes the
 // updates of the core: the test sends them with the feed hooks (playback_feed_*), as the core would send them.
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
 
@@ -18,14 +18,14 @@
 #include <QSignalSpy>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
 /// The commands sent since the last call, as their Debug text joined by " | " (see testing.rs).
 QString commands()
 {
-    const auto text = Araeplay::Testing::playback_commands();
+    const auto text = Flutterplay::Testing::playback_commands();
     return QString::fromUtf8(text.data(), static_cast<qsizetype>(text.size()));
 }
 
@@ -39,7 +39,7 @@ void flush()
 void feed(bool playing, const char *songId, qint64 positionMs, qint64 durationMs, int volume, double speed, bool hasNext,
           bool speedLocked = false, bool pitchCorrection = true)
 {
-    Araeplay::Testing::playback_feed_state(playing, ::rust::Str(songId), positionMs, durationMs, volume, speed, hasNext, speedLocked,
+    Flutterplay::Testing::playback_feed_state(playing, ::rust::Str(songId), positionMs, durationMs, volume, speed, hasNext, speedLocked,
                                            pitchCorrection);
     flush();
 }
@@ -212,11 +212,11 @@ private Q_SLOTS:
     void theContractOfPlaybackControllerStaysTheSame()
     {
         Rust::PlaybackController controller;
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlaybackController.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/PlaybackController.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "PlaybackController.json");
         const QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
 
-        QFile omitFile(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlaybackController.rust-omit.json"));
+        QFile omitFile(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/PlaybackController.rust-omit.json"));
         QVERIFY2(omitFile.open(QIODevice::ReadOnly), "PlaybackController.rust-omit.json");
         const QJsonObject delta = QJsonDocument::fromJson(omitFile.readAll()).object();
 

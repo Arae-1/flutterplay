@@ -9,7 +9,7 @@ Files:
 | [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md) | Technical decisions, verified versions, Compose component names, build, service, security, and the milestone list |
 | [../../MOBILE_TESTING.md](../../MOBILE_TESTING.md) | Test tools, the emulator, the fake server, and wireless debugging on a Pixel |
 | `images/` | PNG renders of the screens in light mode. `images/dark/` has the dark mode renders |
-| `mockup/araeplay-android-mockup.html` | The mockup as one HTML file. Open it in a browser. The page needs no network except for the font Roboto Flex |
+| `mockup/flutterplay-android-mockup.html` | The mockup as one HTML file. Open it in a browser. The page needs no network except for the font Roboto Flex |
 
 Where to start:
 

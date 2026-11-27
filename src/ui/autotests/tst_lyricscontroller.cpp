@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // The port of the cases of src/ui/autotests/tst_uilyrics.cpp to the Rust QObject LyricsController (QML name Lyrics, crate
-// araeplay_desktop, module lyrics). The core runs on the fake Navidrome server and a fake lrclib.net server, as in the application.
+// flutterplay_desktop, module lyrics). The core runs on the fake Navidrome server and a fake lrclib.net server, as in the application.
 // The case names are the names of tst_uilyrics.cpp.
 //
 // A case with a window step uses the Rust window (RustUiApp in uifixture.h). A case without a window step uses the scripted
 // core with the object only. A click on a line is the call seekToLine of the object, which is what the click of the window calls.
 #include "uifixture.h"
 
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 #include "testing/mockhttpserver.h"
@@ -41,8 +41,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -253,7 +253,7 @@ private:
 
     static void shot(QQuickWindow *window, const QString &name)
     {
-        const QString directory = qEnvironmentVariable("ARAEPLAY_SHOT_DIR");
+        const QString directory = qEnvironmentVariable("FLUTTERPLAY_SHOT_DIR");
         if (!directory.isEmpty()) {
             QDir().mkpath(directory);
             QVERIFY(window->grabWindow().save(QDir(directory).filePath(name + QStringLiteral(".png"))));
@@ -302,8 +302,8 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
-        QIcon::setThemeName(qEnvironmentVariable("ARAEPLAY_ICON_THEME", QStringLiteral("breeze")));
+        KLocalizedString::setApplicationDomain("flutterplay");
+        QIcon::setThemeName(qEnvironmentVariable("FLUTTERPLAY_ICON_THEME", QStringLiteral("breeze")));
     }
 
     void cleanup()
@@ -704,7 +704,7 @@ private Q_SLOTS:
 
     void theContractOfLyricsControllerStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/LyricsController.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/LyricsController.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "LyricsController.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

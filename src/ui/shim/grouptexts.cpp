@@ -5,7 +5,7 @@
 
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString groupErrorText(int reason)
 {
@@ -165,4 +165,4 @@ QString groupUnavailableText()
 {
     return i18nc("@info:status", "Listen together is not available in offline mode.");
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

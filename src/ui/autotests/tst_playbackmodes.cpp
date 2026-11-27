@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The test of the Rust object PlaybackModes (crate araeplay_desktop, module playback_modes). The C++ class has no test of its own: its
+// The test of the Rust object PlaybackModes (crate flutterplay_desktop, module playback_modes). The C++ class has no test of its own: its
 // rules are the setters (a signal only on a change, the repeat count limited to 1 to 10) and the enum values of the contract.
 // The cases run in both modes: the object is made in C++, the registration is in qmltypes.h and tst_qmlcontract.
-#include "araeplay_desktop/src/playback_modes.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/playback_modes.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 
 #include "testing/metaobjectdump.h"
 #include "ui/shim/enums.h"
@@ -14,7 +14,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestPlaybackModesRs : public QObject
 {
@@ -125,7 +125,7 @@ private Q_SLOTS:
         QSignalSpy autoSpy(&modes, SIGNAL(autoContinueChanged()));
         QSignalSpy countSpy(&modes, SIGNAL(repeatCountChanged()));
 
-        Araeplay::Testing::playback_feed_modes(true, 1, true, 4);
+        Flutterplay::Testing::playback_feed_modes(true, 1, true, 4);
         QTRY_COMPARE_WITH_TIMEOUT(modes.property("repeatCount").toInt(), 4, 5000);
         QCOMPARE(modes.property("stopAfterCurrent").toBool(), true);
         QCOMPARE(modes.property("shuffleStyle").toInt(), static_cast<int>(PlaybackModesEnums::ShuffleByAlbum));
@@ -136,7 +136,7 @@ private Q_SLOTS:
         QCOMPARE(countSpy.count(), 1);
 
         // The same values again send no signal.
-        Araeplay::Testing::playback_feed_modes(true, 1, true, 4);
+        Flutterplay::Testing::playback_feed_modes(true, 1, true, 4);
         QTest::qWait(100);
         QCOMPARE(stopSpy.count(), 1);
         QCOMPARE(styleSpy.count(), 1);
@@ -144,7 +144,7 @@ private Q_SLOTS:
         QCOMPARE(countSpy.count(), 1);
 
         // Other values come back as the core sends them.
-        Araeplay::Testing::playback_feed_modes(false, 0, false, 1);
+        Flutterplay::Testing::playback_feed_modes(false, 0, false, 1);
         QTRY_COMPARE_WITH_TIMEOUT(modes.property("repeatCount").toInt(), 1, 5000);
         QCOMPARE(modes.property("stopAfterCurrent").toBool(), false);
         QCOMPARE(modes.property("shuffleStyle").toInt(), static_cast<int>(PlaybackModesEnums::ShuffleRandom));
@@ -154,7 +154,7 @@ private Q_SLOTS:
 
     void theContractOfPlaybackModesStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/PlaybackModes.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/PlaybackModes.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "PlaybackModes.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

@@ -4,7 +4,7 @@
 #include <QFile>
 #include <QtEndian>
 
-namespace Araeplay
+namespace Flutterplay
 {
 namespace
 {
@@ -59,4 +59,4 @@ bool writeClickTrack(const QString &path, int seconds, QString *error)
     }
     return true;
 }
-} // namespace Araeplay
+} // namespace Flutterplay

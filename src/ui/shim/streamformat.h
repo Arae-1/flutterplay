@@ -10,7 +10,7 @@
 
 #include <cstdint>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 inline QString songSuffix(const Song &song)
 {
@@ -41,4 +41,4 @@ inline std::int32_t streamChannels(const StreamInfo &info)
 {
     return info.channels;
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

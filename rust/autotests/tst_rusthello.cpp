@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Calls the Rust crate araeplay-hello through cxx. This test proves the link between C++ and Rust.
-#include "araeplay_hello/src/lib.cxx.h"
+// Calls the Rust crate flutterplay-hello through cxx. This test proves the link between C++ and Rust.
+#include "flutterplay_hello/src/lib.cxx.h"
 
 #include <QTest>
 
@@ -11,7 +11,7 @@ class TestRustHello : public QObject
 private Q_SLOTS:
     void greeting()
     {
-        QCOMPARE(araeplay::hello::greeting(QStringLiteral("araeplay")), QStringLiteral("Hello, araeplay"));
+        QCOMPARE(flutterplay::hello::greeting(QStringLiteral("flutterplay")), QStringLiteral("Hello, flutterplay"));
     }
 };
 

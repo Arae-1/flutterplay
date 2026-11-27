@@ -2,11 +2,11 @@
 #pragma once
 
 // The texts of the Rust object QueueSharing (the msgids and the contexts of queuesharing.cpp). The rules are in
-// araeplay_desktop_logic::queue_sharing. The error texts of a code are in playlists.h (queueCodeErrorText).
+// flutterplay_desktop_logic::queue_sharing. The error texts of a code are in playlists.h (queueCodeErrorText).
 
 #include <QString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The summary of the songs of a code, for example "12 songs · 0:45:10". The duration is the text of the total length.
 QString queueSharingSummaryText(int songs, const QString &duration);
@@ -24,4 +24,4 @@ QString queueSharingFileWriteText();
 QString queueSharingNoServerText();
 /// The text when the server did not answer the lookup.
 QString queueSharingServerFailedText();
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

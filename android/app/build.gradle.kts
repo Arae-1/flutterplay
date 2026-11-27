@@ -23,15 +23,15 @@ val rustlsVerifierVersion: String = rustDir.file("Cargo.lock").asFile.readText()
 // Release signing. The keystore and the passwords stay outside the repository. Gradle reads each value from the Gradle properties
 // (`gradle.properties` in the Gradle user home) or from an environment variable of the same name.
 class ReleaseSigning(private val read: (String) -> String?) {
-    val keystore = read("ARAEPLAY_KEYSTORE")
-    val storePassword = read("ARAEPLAY_KEYSTORE_PASSWORD")
-    val keyAlias = read("ARAEPLAY_KEY_ALIAS")
-    val keyPassword = read("ARAEPLAY_KEY_PASSWORD")
+    val keystore = read("FLUTTERPLAY_KEYSTORE")
+    val storePassword = read("FLUTTERPLAY_KEYSTORE_PASSWORD")
+    val keyAlias = read("FLUTTERPLAY_KEY_ALIAS")
+    val keyPassword = read("FLUTTERPLAY_KEY_PASSWORD")
     val missing = listOf(
-        "ARAEPLAY_KEYSTORE" to keystore,
-        "ARAEPLAY_KEYSTORE_PASSWORD" to storePassword,
-        "ARAEPLAY_KEY_ALIAS" to keyAlias,
-        "ARAEPLAY_KEY_PASSWORD" to keyPassword,
+        "FLUTTERPLAY_KEYSTORE" to keystore,
+        "FLUTTERPLAY_KEYSTORE_PASSWORD" to storePassword,
+        "FLUTTERPLAY_KEY_ALIAS" to keyAlias,
+        "FLUTTERPLAY_KEY_PASSWORD" to keyPassword,
     ).filter { it.second.isNullOrBlank() }.map { it.first }
     val complete get() = missing.isEmpty()
 }
@@ -41,7 +41,7 @@ val releaseSigning = ReleaseSigning { name ->
 }
 
 android {
-    namespace = "local.arae.araeplay"
+    namespace = "local.arae.flutterplay"
     // The installed platform is android-37.2. The minor level selects it.
     compileSdk {
         version = release(37) {
@@ -52,7 +52,7 @@ android {
     ndkVersion = "30.0.16248370"
 
     defaultConfig {
-        applicationId = "local.arae.araeplay"
+        applicationId = "local.arae.flutterplay"
         minSdk = minSdkLevel
         targetSdk = 37
         versionCode = 1
@@ -161,7 +161,7 @@ val buildRustLibraries = tasks.register<Exec>("buildRustLibraries") {
     }
     commandLine(
         listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } +
-            listOf("-o", rustJniLibs.get().asFile.path, "build", "--release", "--locked", "-p", "araeplay_android")
+            listOf("-o", rustJniLibs.get().asFile.path, "build", "--release", "--locked", "-p", "flutterplay_android")
     )
 }
 
@@ -170,7 +170,7 @@ val generateUniffiBindings = tasks.register<Exec>("generateUniffiBindings") {
     group = "rust"
     description = "Generates the Kotlin bindings of the Rust library with the UniFFI bindgen."
     dependsOn(buildRustLibraries)
-    val library = rustJniLibs.map { it.file("arm64-v8a/libaraeplay_android.so") }
+    val library = rustJniLibs.map { it.file("arm64-v8a/libflutterplay_android.so") }
     workingDir = rustDir.asFile
     inputs.file(library).withPropertyName("library")
     inputs.files(rustSources).withPropertyName("rustSources").withPathSensitivity(PathSensitivity.RELATIVE)
@@ -209,7 +209,7 @@ val checkReleaseSigning = tasks.register("checkReleaseSigning") {
             )
         }
         if (!file(keystore!!).isFile) {
-            throw GradleException("The keystore file of ARAEPLAY_KEYSTORE does not exist. See docs/android/ANDROID_ARCHITECTURE.md, section 10.")
+            throw GradleException("The keystore file of FLUTTERPLAY_KEYSTORE does not exist. See docs/android/ANDROID_ARCHITECTURE.md, section 10.")
         }
     }
 }

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 cmake_minimum_required(VERSION 3.24)
 
-project(araeplay VERSION 0.1.0 LANGUAGES CXX)
+project(flutterplay VERSION 0.1.0 LANGUAGES CXX)
 
-option(ARAEPLAY_BENCH "Include the benchmark QML hook for scripted runs" OFF)
+option(FLUTTERPLAY_BENCH "Include the benchmark QML hook for scripted runs" OFF)
 
 set(QT_MIN_VERSION "6.8.0")
 set(KF_MIN_VERSION "6.10.0")
@@ -22,8 +22,8 @@ include(ECMAddTests)
 include(ECMQmlModule)
 include(FeatureSummary)
 include(CTest)
-include(AraeplayModule)
-include(AraeplayBuildSpeed)
+include(FlutterplayModule)
+include(FlutterplayBuildSpeed)
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS
     Core DBus Gui Qml Quick QuickControls2 Widgets)
@@ -40,17 +40,17 @@ pkg_check_modules(MPV REQUIRED IMPORTED_TARGET mpv)
 
 qt_policy(SET QTP0001 NEW)
 
-if(ARAEPLAY_PRECOMPILED_HEADERS)
-    araeplay_setup_pch()
+if(FLUTTERPLAY_PRECOMPILED_HEADERS)
+    flutterplay_setup_pch()
 endif()
 
 add_subdirectory(rust)
 add_subdirectory(src)
 add_subdirectory(data)
 
-if(ARAEPLAY_PRECOMPILED_HEADERS)
-    cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL araeplay_reuse_pch ${CMAKE_SOURCE_DIR})
+if(FLUTTERPLAY_PRECOMPILED_HEADERS)
+    cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL flutterplay_reuse_pch ${CMAKE_SOURCE_DIR})
 endif()
-cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL _araeplay_make_autogen_include_dirs ${CMAKE_SOURCE_DIR})
+cmake_language(DEFER DIRECTORY ${CMAKE_SOURCE_DIR} CALL _flutterplay_make_autogen_include_dirs ${CMAKE_SOURCE_DIR})
 
 feature_summary(WHAT ALL INCLUDE_QUIET_PACKAGES FATAL_ON_MISSING_REQUIRED_PACKAGES)

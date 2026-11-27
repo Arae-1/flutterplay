@@ -5,7 +5,7 @@
 #include <QString>
 #include <QtGlobal>
 
-namespace Araeplay
+namespace Flutterplay
 {
 enum class RepeatMode : quint8 {
     Off = 0,
@@ -114,4 +114,4 @@ enum class Error {
 };
 Q_ENUM_NS(Error)
 } // namespace GroupGuest
-} // namespace Araeplay
+} // namespace Flutterplay

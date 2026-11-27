@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# araeplay for Android: group listening design (draft)
+# flutterplay for Android: group listening design (draft)
 
-This document defines the user interface of group listening for the Android app of araeplay.
+This document defines the user interface of group listening for the Android app of flutterplay.
 It is a draft. Group listening is not in version 1. Read [ANDROID_DESIGN.md](ANDROID_DESIGN.md), section 1, first.
 The technical decisions of the app are in [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md).
 The desktop behaviour is in `DESIGN.md`, section 6 (group playing).
@@ -53,25 +53,25 @@ Use these words in every screen. Do not use other words for these things.
 | Suggestion | A song that a member sends to the host in the mode "Host controls, others suggest". | Request, proposal |
 
 Verified in code: the mode names in the desktop app are "Everyone controls" and "Host controls, others suggest"
-(`src/ui/shim/grouptexts.cpp`). The core enum has the values `Equal = 1` and `HostControl = 2` (`rust/crates/araeplay-group-wire/src/state.rs`).
+(`src/ui/shim/grouptexts.cpp`). The core enum has the values `Equal = 1` and `HostControl = 2` (`rust/crates/flutterplay-group-wire/src/state.rs`).
 
 ## 3. How a group works
 
 ### 3.1 Start and find a group
 
 - The host starts a group with a group name, a display name, a mode, and a port. Port 0 selects a free port
-  (`rust/crates/araeplay-core/src/types.rs`, `Command::GroupHost`).
-- The host announces the group with the service `_araeplay._tcp` on the local network. Verified in code: `DESIGN.md`, section 6.3.
+  (`rust/crates/flutterplay-core/src/types.rs`, `Command::GroupHost`).
+- The host announces the group with the service `_flutterplay._tcp` on the local network. Verified in code: `DESIGN.md`, section 6.3.
 - A joining device lists the groups that it finds. It can also type the address, the port, and the join key. This is the fallback
   when discovery does not work (`DESIGN.md`, section 6.3).
 - The join key has six characters from `0-9`, `A-Z`, and `a-z`. The key is case-sensitive. The key is never in the discovery records
-  (`rust/crates/araeplay-group-crypto/src/join_key.rs`, `DESIGN.md`, section 6.3).
+  (`rust/crates/flutterplay-group-crypto/src/join_key.rs`, `DESIGN.md`, section 6.3).
 - A group that uses another version of the app, or that does not accept new members, is shown but cannot be joined
   (`DESIGN.md`, section 6.3).
 
 ### 3.2 What the group synchronises
 
-Verified in code (`GroupState` in `rust/crates/araeplay-core/src/types.rs`):
+Verified in code (`GroupState` in `rust/crates/flutterplay-core/src/types.rs`):
 
 - The group queue: each item has an item id, the song, and the name of the member that added it.
 - The current item, the next item (loaded early on every device, for a gapless start), and the playing state.
@@ -87,7 +87,7 @@ Per device, not synchronised:
 - Output device, stream quality, and sleep timer (Design: these stay local; section 14 asks to confirm the sleep timer).
 
 Verified in code: the group owns the playback speed while it runs. The speed and the pitch of the user return when the group ends
-(`rust/crates/araeplay-core/src/types.rs`, field of the speed state).
+(`rust/crates/flutterplay-core/src/types.rs`, field of the speed state).
 
 ### 3.3 Accounts and servers
 
@@ -132,7 +132,7 @@ Verified in code (`DESIGN.md`, section 6.4a):
 
 ## 4. Core and UniFFI status
 
-The table shows what exists. "Core" means the Rust crates. "UniFFI" means `CoreHandle` in `rust/crates/araeplay-android`.
+The table shows what exists. "Core" means the Rust crates. "UniFFI" means `CoreHandle` in `rust/crates/flutterplay-android`.
 
 | Item | Core | UniFFI (`CoreHandle`) | Note |
 |---|---|---|---|
@@ -141,7 +141,7 @@ The table shows what exists. "Core" means the Rust crates. "UniFFI" means `CoreH
 | Group events (`Update::GroupEvent`) | Yes | No | Dropped in `CoreHandle.start`. |
 | Groups found (`Update::GroupsFound`) | Yes | No | Dropped in `CoreHandle.start`. |
 | Notices (`Update::Notice`) | Yes | No | Dropped in `CoreHandle.start`. |
-| Platform group (`Platform.group`) | Field exists | Set to `None` | `rust/crates/araeplay-android/src/handle.rs`. Without it the device cannot host or join. |
+| Platform group (`Platform.group`) | Field exists | Set to `None` | `rust/crates/flutterplay-android/src/handle.rs`. Without it the device cannot host or join. |
 | Clock for the group | Trait `Clock` | No | Needs a clock on `CLOCK_MONOTONIC_RAW` (`RUST_PLAN.md`, the clock rule). |
 | Discovery publisher and browser | Traits | No | Needs `NsdManager` behind the traits (`RUST_PLAN.md`, the discovery rule). |
 | Group transport on Android | Not verified | No | `Platform.transport` is a plain HTTP transport. The group transport must be checked. |
@@ -569,9 +569,9 @@ These items are needed before the screens of this document can work. The list fo
 2. Forward `Update::Group`, `Update::GroupEvent`, `Update::GroupsFound`, and `Update::Notice` in `CoreHandle.start`. Today the `_ => {}` arm drops them.
 3. Add a UniFFI view of `GroupState`, `GroupMember`, `GroupQueueItem`, `GroupSuggestion`, and `GroupSong`.
    `GroupSuggest` takes a `Song`. Export the song type or a view of it.
-4. Set `Platform.group` in `rust/crates/araeplay-android/src/handle.rs`. It needs a clock on `CLOCK_MONOTONIC_RAW`, a publisher, and a browser.
+4. Set `Platform.group` in `rust/crates/flutterplay-android/src/handle.rs`. It needs a clock on `CLOCK_MONOTONIC_RAW`, a publisher, and a browser.
 5. Implement the discovery publisher and browser on `NsdManager`, behind the core traits (`RUST_PLAN.md`).
-6. Confirm the group transport for Android. Verified in code: `araeplay-group` has the transport link. Not verified: an Android build of the transport and the TLS and socket rules on Android.
+6. Confirm the group transport for Android. Verified in code: `flutterplay-group` has the transport link. Not verified: an Android build of the transport and the TLS and socket rules on Android.
 7. Confirm that the player trait gives an exact position and small speed changes. The decision is in `RUST_PLAN.md` (Media3 or a Rust audio path, milestone A3).
 8. Check how the core routes the queue commands in a group. The desktop routes them in its glue (`DESIGN.md`, section 6.14). The core `Command` enum has no separate "Add" for a group. Verify before the UniFFI methods are named.
 9. Add the group texts to the Android string resources. The core sends codes and parameters only (`RUST_PLAN.md`).

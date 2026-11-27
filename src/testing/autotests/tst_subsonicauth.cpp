@@ -5,7 +5,7 @@
 #include <QSet>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 class TestSubsonicAuth : public QObject
 {

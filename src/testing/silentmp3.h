@@ -5,7 +5,7 @@
 
 #include <algorithm>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// An MP3 stream of silence: MPEG 1 Layer III, 44.1 kHz, stereo, 128 kbit/s, constant bit rate, no tags.
 /// Each frame has a valid header and an empty payload, and a decoder plays it as silence. The stream has no length field,
@@ -56,4 +56,4 @@ inline QByteArray silentMp3WithoutStart(const QByteArray &mp3, int seconds)
 
 /// The number of bytes of one second of the stream of silentMp3().
 inline constexpr int silentMp3BytesPerSecond = 16000;
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

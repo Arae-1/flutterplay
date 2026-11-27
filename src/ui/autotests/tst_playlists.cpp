@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_playlists.cpp to the Rust object Playlists (crate araeplay_desktop, module playlists). The core
+// The port of src/ui/glue/autotests/tst_playlists.cpp to the Rust object Playlists (crate flutterplay_desktop, module playlists). The core
 // runs on the fake server, as in the application. The case names are the names of tst_playlists.cpp. The cache is read through the
 // test hook library_playlist_songs (testing.rs).
 //
@@ -7,11 +7,11 @@
 //  - The Rust objects change when the core answers, so the checks wait (QTRY) for the value.
 //  - The queue of the test is made with playSongList (the Rust Playback starts the songs). The C++ test replaced the queue only.
 //  - copyCodeSaveToFileAndQueueSharingImportWork: the copy, the save, and the import with the QueueSharing child of the playback object.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playlists.cxxqt.h"
-#include "araeplay_desktop/src/queue_sharing.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playlists.cxxqt.h"
+#include "flutterplay_desktop/src/queue_sharing.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -32,8 +32,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -100,7 +100,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -275,12 +275,12 @@ private Q_SLOTS:
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 1, waitMs);
         QCOMPARE(messages.constFirst().at(0).toString(), QStringLiteral("Playlist code copied"));
         const QString code = QGuiApplication::clipboard()->text();
-        QVERIFY(code.startsWith(QLatin1String("araeplay-playlist:1:")));
+        QVERIFY(code.startsWith(QLatin1String("flutterplay-playlist:1:")));
 
         // Save p1 to a file.
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
-        const QUrl fileUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("fav.araeplay-playlist")));
+        const QUrl fileUrl = QUrl::fromLocalFile(dir.filePath(QStringLiteral("fav.flutterplay-playlist")));
         playlists.saveToFile(QStringLiteral("p1"), fileUrl);
         QTRY_COMPARE_WITH_TIMEOUT(messages.size(), 2, waitMs);
         QCOMPARE(messages.at(1).at(0).toString(), QStringLiteral("Playlist saved"));
@@ -333,7 +333,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (Playlists.json: the properties, the methods, and the signals).
     void theContractOfPlaylistsStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Playlists.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Playlists.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "Playlists.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The state of the offline mode, at the top of the window. It is there while the application is offline.
 /// A manual choice stays until the user ends it. An automatic state ends when the server answers.

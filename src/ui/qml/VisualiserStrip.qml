@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The strip of the visualiser in the player bar. A click, Space, or Enter goes to the next style.
 /// The strip is decoration, so the screen reader skips it. The tool tip names the style.

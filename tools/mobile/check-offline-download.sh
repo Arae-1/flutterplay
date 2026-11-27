@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Checks the first download from end to end (OFFLINE_DESIGN.md, milestone O4): pin an album in the app, watch the notification and the
 # state of the toggle, stop the fake server, and play a downloaded song. It runs the test DownloadFlowTest in two phases.
-# Needs the emulator (emulator-ctl.sh), the installed app and test APKs, and `araeplay-fakeserver` ($ARAEPLAY_FAKESERVER).
+# Needs the emulator (emulator-ctl.sh), the installed app and test APKs, and `flutterplay-fakeserver` ($FLUTTERPLAY_FAKESERVER).
 # The script starts the fake server and stops it between the phases. Do not start the bridge yourself.
 #
 # usage: check-offline-download.sh
 set -euo pipefail
 
-package=local.arae.araeplay
+package=local.arae.flutterplay
 runner=$package.test/androidx.test.runner.AndroidJUnitRunner
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 work=$(mktemp -d)
@@ -25,7 +25,7 @@ trap 'stop_bridge; rm -rf "$work"' EXIT
 run_phase() {
     local phase=$1 url=$2
     adb shell am instrument -w -e serverUrl "$url" -e phase "$phase" \
-        -e class "local.arae.araeplay.ui.DownloadFlowTest" "$runner" | tee /dev/stderr | grep -q '^OK (' ||
+        -e class "local.arae.flutterplay.ui.DownloadFlowTest" "$runner" | tee /dev/stderr | grep -q '^OK (' ||
         { echo "FAIL: the phase $phase failed" >&2; exit 1; }
 }
 

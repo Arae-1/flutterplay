@@ -15,7 +15,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::child;
 using Testing::invoke;
 using Testing::invokeR;
@@ -105,7 +105,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void theApplicationStartsOnTheHomePageAndRowsWithNoAlbumAreHidden()
@@ -117,7 +117,7 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QWindow *window = fixture.window;
         QTRY_COMPARE(sectionOf(fixture.window), QStringLiteral("HomePage"));
-        QCOMPARE(window->property("title").toString(), QStringLiteral("araeplay"));
+        QCOMPARE(window->property("title").toString(), QStringLiteral("flutterplay"));
         QTRY_VERIFY(shows(row(fixture.window, QStringLiteral("newest"))));
         QTRY_VERIFY(shows(row(fixture.window, QStringLiteral("random"))));
         QTRY_VERIFY(!shows(row(fixture.window, QStringLiteral("recent"))));

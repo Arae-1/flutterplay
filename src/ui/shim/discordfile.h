@@ -2,12 +2,12 @@
 #pragma once
 
 // The group "Discord" of the settings file for the Rust object DiscordController.
-// The bridge of the crate araeplay_desktop includes this header, so this header has no KConfig include.
+// The bridge of the crate flutterplay_desktop includes this header, so this header has no KConfig include.
 // The class DiscordFile is in discordstore.h.
 
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 class DiscordFile;
 
@@ -21,4 +21,4 @@ void discordWriteInt(const DiscordFile &file, const QString &key, int value);
 void discordWriteText(const DiscordFile &file, const QString &key, const QString &value);
 void discordSync(const DiscordFile &file);
 } // namespace Shim
-} // namespace Araeplay
+} // namespace Flutterplay

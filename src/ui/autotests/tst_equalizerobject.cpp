@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_equalizerobject.cpp to the Rust object Equalizer (crate araeplay_desktop, module equalizer). The
+// The port of src/ui/glue/autotests/tst_equalizerobject.cpp to the Rust object Equalizer (crate flutterplay_desktop, module equalizer). The
 // case names are the same as in the C++ test. The object shows a change at once and sends it to the core; the test checks the core's
 // state through the test hook equalizer_core_is (the core keeps its own test of the commands that reach the player). The cases without a
 // core run the object alone. The contract case compares the metaobject with Equalizer.json.
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/equalizer.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/equalizer.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
 
@@ -22,14 +22,14 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
 using State = Backend::BackendState;
 
-// The numbers of the core (EqSettings in araeplay_platform).
+// The numbers of the core (EqSettings in flutterplay_platform).
 constexpr int kBands = 10;
 constexpr double kMaxPreampDb = 12.0;
 
@@ -82,7 +82,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void init()
@@ -248,7 +248,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (Equalizer.json: the properties, the methods, and the signals).
     void theContractOfEqualizerStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Equalizer.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Equalizer.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "Equalizer.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

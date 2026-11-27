@@ -114,8 +114,8 @@
         },
         {
             "name": "activePlayer",
-            "notify": "activePlayerChanged(Araeplay::MpvPlayer*)",
-            "type": "Araeplay::MpvPlayer*",
+            "notify": "activePlayerChanged(Flutterplay::MpvPlayer*)",
+            "type": "Flutterplay::MpvPlayer*",
             "writable": false
         },
         {
@@ -161,7 +161,7 @@
     "signals": [
         {
             "returns": "void",
-            "signature": "activePlayerChanged(Araeplay::MpvPlayer*)"
+            "signature": "activePlayerChanged(Flutterplay::MpvPlayer*)"
         },
         {
             "returns": "void",
@@ -201,7 +201,7 @@
         },
         {
             "returns": "void",
-            "signature": "moreSongsNeeded(Araeplay::Song)"
+            "signature": "moreSongsNeeded(Flutterplay::Song)"
         },
         {
             "returns": "void",
@@ -213,7 +213,7 @@
         },
         {
             "returns": "void",
-            "signature": "playBegan(Araeplay::Song)"
+            "signature": "playBegan(Flutterplay::Song)"
         },
         {
             "returns": "void",
@@ -237,11 +237,11 @@
         },
         {
             "returns": "void",
-            "signature": "songFailed(Araeplay::Song,QString,bool)"
+            "signature": "songFailed(Flutterplay::Song,QString,bool)"
         },
         {
             "returns": "void",
-            "signature": "songFinished(Araeplay::Song,bool)"
+            "signature": "songFinished(Flutterplay::Song,bool)"
         },
         {
             "returns": "void",

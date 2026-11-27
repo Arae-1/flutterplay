@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The test of the three Rust list models of a group: GroupMembersModel, GroupQueueModel, and GroupSuggestionsModel (crate araeplay_desktop).
+// The test of the three Rust list models of a group: GroupMembersModel, GroupQueueModel, and GroupSuggestionsModel (crate flutterplay_desktop).
 // The C++ classes had no test of their own (tst_groupglue and tst_uigroup used them). The models take the state of the group from the core.
 // The test sends the state with the hook group_feed_lists of testing.rs. Like the C++ classes, a model resets when what its roles
 // show changed, and for no other change.
-#include "araeplay_desktop/src/group_members_model.cxxqt.h"
-#include "araeplay_desktop/src/group_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/group_suggestions_model.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/group_members_model.cxxqt.h"
+#include "flutterplay_desktop/src/group_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/group_suggestions_model.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/metaobjectdump.h"
 
 #include <QAbstractItemModelTester>
@@ -19,7 +19,7 @@
 
 #include <string>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -55,7 +55,7 @@ QVariant roleOf(QAbstractItemModel &model, int row, const char *name)
 
 void compareContract(const QString &name, const QMetaObject &type)
 {
-    QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/") + name + QStringLiteral(".json"));
+    QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/") + name + QStringLiteral(".json"));
     QVERIFY2(file.open(QIODevice::ReadOnly), qPrintable(name));
     QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
     golden.remove(QStringLiteral("qml"));

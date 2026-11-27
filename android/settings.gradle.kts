@@ -19,5 +19,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "araeplay"
+rootProject.name = "flutterplay"
 include(":app")

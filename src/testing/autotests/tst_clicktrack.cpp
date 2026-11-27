@@ -15,7 +15,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("clicks.wav"));
-        QVERIFY(Araeplay::writeClickTrack(path, 3));
+        QVERIFY(Flutterplay::writeClickTrack(path, 3));
 
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -32,7 +32,7 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         const QString path = dir.filePath(QStringLiteral("clicks.wav"));
-        QVERIFY(Araeplay::writeClickTrack(path, 2));
+        QVERIFY(Flutterplay::writeClickTrack(path, 2));
 
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
@@ -50,14 +50,14 @@ private Q_SLOTS:
     {
         QTemporaryDir dir;
         QString error;
-        QVERIFY(!Araeplay::writeClickTrack(dir.filePath(QStringLiteral("x.wav")), 0, &error));
+        QVERIFY(!Flutterplay::writeClickTrack(dir.filePath(QStringLiteral("x.wav")), 0, &error));
         QVERIFY(!error.isEmpty());
     }
 
     void reportsUnwritablePath()
     {
         QString error;
-        QVERIFY(!Araeplay::writeClickTrack(QStringLiteral("/nonexistent-directory/x.wav"), 1, &error));
+        QVERIFY(!Flutterplay::writeClickTrack(QStringLiteral("/nonexistent-directory/x.wav"), 1, &error));
         QVERIFY(!error.isEmpty());
     }
 };

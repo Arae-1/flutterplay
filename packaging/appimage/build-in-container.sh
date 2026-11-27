@@ -10,7 +10,7 @@ SRC=/src
 BUILD=/work/build
 APPDIR=/work/AppDir
 PACKAGING="$SRC/packaging/appimage"
-ICON_FILE="$SRC/data/icons/local.arae.araeplay.svg"
+ICON_FILE="$SRC/data/icons/local.arae.flutterplay.svg"
 
 # The AppImage tools run without FUSE inside the container.
 export APPIMAGE_EXTRACT_AND_RUN=1
@@ -73,8 +73,8 @@ export EXTRA_PLATFORM_PLUGINS="libqwayland.so;libqoffscreen.so"
 
 linuxdeploy-x86_64.AppImage \
     --appdir "$APPDIR" \
-    --executable "$APPDIR/usr/bin/araeplay" \
-    --desktop-file "$APPDIR/usr/share/applications/local.arae.araeplay.desktop" \
+    --executable "$APPDIR/usr/bin/flutterplay" \
+    --desktop-file "$APPDIR/usr/share/applications/local.arae.flutterplay.desktop" \
     --icon-file "$ICON_FILE" \
     --custom-apprun "$PACKAGING/AppRun" \
     --deploy-deps-only "$APPDIR/usr/plugins/kf6/kirigami" \

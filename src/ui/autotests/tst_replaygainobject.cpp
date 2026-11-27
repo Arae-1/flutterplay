@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_replaygainobject.cpp to the Rust object ReplayGain (crate araeplay_desktop, module replay_gain).
+// The port of src/ui/glue/autotests/tst_replaygainobject.cpp to the Rust object ReplayGain (crate flutterplay_desktop, module replay_gain).
 // The case names are the same as in the C++ test. The object runs alone (the cases make no core). The contract case compares the
 // metaobject with ReplayGain.json.
-#include "araeplay_desktop/src/replay_gain.cxxqt.h"
+#include "flutterplay_desktop/src/replay_gain.cxxqt.h"
 #include "testing/metaobjectdump.h"
 
 #include <KLocalizedString>
@@ -13,7 +13,7 @@
 #include <QSignalSpy>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 
 namespace
 {
@@ -31,7 +31,7 @@ class TestReplayGainObjectRs : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void startsWithAlbumInOrderAndClippingPrevention()
@@ -89,7 +89,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (ReplayGain.json: the properties and the signals).
     void theContractOfReplayGainStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/ReplayGain.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/ReplayGain.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "ReplayGain.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

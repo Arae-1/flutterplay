@@ -2,7 +2,7 @@
 import QtQuick
 import QtQuick.Controls as QQC2
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The offset of the audio device of this device, in milliseconds. A member plays its audio earlier or later by this time.
 QQC2.SpinBox {

@@ -2,16 +2,16 @@
 #pragma once
 
 // The QObject of the sort menus for QML (QML name SortOptions). It is a thin shim: the Qt types are converted here, and the rules are
-// the Rust functions of the crate araeplay_desktop (module sort_options). The shim holds no rules. Its signatures are those of the C++
-// class Araeplay::SortOptions (src/ui/glue/sortoptions.h), so the contract (SortOptions.json) is the same. The class is compiled
-// by the crate araeplay_desktop (build.rs), because it calls the functions that cxx writes.
+// the Rust functions of the crate flutterplay_desktop (module sort_options). The shim holds no rules. Its signatures are those of the C++
+// class Flutterplay::SortOptions (src/ui/glue/sortoptions.h), so the contract (SortOptions.json) is the same. The class is compiled
+// by the crate flutterplay_desktop (build.rs), because it calls the functions that cxx writes.
 #include "ui/shim/sortspec.h"
 
 #include <QObject>
 #include <QString>
 #include <QStringList>
 
-namespace Araeplay::Rust
+namespace Flutterplay::Rust
 {
 class SortOptions : public QObject
 {
@@ -31,4 +31,4 @@ public:
     /// A sort order for a field and a direction.
     Q_INVOKABLE static SortSpec make(const QString &field, bool descending);
 };
-} // namespace Araeplay::Rust
+} // namespace Flutterplay::Rust

@@ -7,7 +7,7 @@
 #include <QKeySequence>
 #include <QVariantMap>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 namespace
 {
@@ -122,4 +122,4 @@ QVariant shortcutEntry(const QString &id, const QString &label, const QString &s
     item.insert(QStringLiteral("isDefault"), isDefault);
     return item;
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

@@ -16,11 +16,11 @@
 //    waits for the requests of the lyrics.
 //  - The pin in thePinsSyncAfterTheSyncOfTheLibraryAndOnlyWithAFolder goes through the object. Before the choice of the folder the core
 //    holds the pin, and the object shows the dialog of the folder (the C++ manager stored the pin and said that the folder is missing).
-#include "araeplay_desktop/src/cover.cxx.h"
-#include "araeplay_desktop/src/lyrics.cxxqt.h"
-#include "araeplay_desktop/src/offline.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/cover.cxx.h"
+#include "flutterplay_desktop/src/lyrics.cxxqt.h"
+#include "flutterplay_desktop/src/offline.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "offlineapp.h"
 #include "testing/fakenavidrome.h"
 #include "ui/shim/coverprovider.h"
@@ -37,8 +37,8 @@
 #include <QTemporaryDir>
 #include <QTest>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -91,7 +91,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
         QVERIFY(m_config.isValid());
@@ -102,7 +102,7 @@ private Q_SLOTS:
         stop_test_app();
         QDir(m_data.path()).removeRecursively();
         QDir(m_cache.path()).removeRecursively();
-        QFile::remove(m_config.filePath(QStringLiteral("araeplayrc")));
+        QFile::remove(m_config.filePath(QStringLiteral("flutterplayrc")));
         lyrics_lrclib_address(::rust::Str(""));
     }
 
@@ -181,7 +181,7 @@ private Q_SLOTS:
         for (const bool chosen : {true, false}) {
             stop_test_app();
             QDir(m_data.path()).removeRecursively();
-            QFile::remove(m_config.filePath(QStringLiteral("araeplayrc")));
+            QFile::remove(m_config.filePath(QStringLiteral("flutterplayrc")));
             auto server = makeServer();
             QVERIFY(server);
             OfflineApp app(dirs(), OfflineSettingsSpec::fromStored(m_data.filePath(QStringLiteral("files")), QStringLiteral("original"), chosen));

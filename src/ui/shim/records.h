@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QVariant recordAlbum(const QMap<QString, QVariant> &fields);
 QVariant recordArtist(const QMap<QString, QVariant> &fields);
@@ -26,4 +26,4 @@ QString dayLabel(const QString &dayKey);
 
 /// A Song gadget as a QVariant, including non-Q_PROPERTY ReplayGain fields.
 QVariant songVariant(const QMap<QString, QVariant> &fields);
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

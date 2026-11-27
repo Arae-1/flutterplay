@@ -10,7 +10,7 @@
 
 #include <QString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 class OfflineSettingsStore
 {
@@ -47,4 +47,4 @@ inline void storeOfflineValues(OfflineSettingsStore &store, const QString &stora
 {
     store.store(storageDirectory, qualityKey, storageChosen);
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

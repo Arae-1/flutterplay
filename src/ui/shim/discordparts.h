@@ -5,7 +5,7 @@
 // cxx-qt makes the object without a file, so this function attaches the file.
 // Only the C++ application and the tests include this header.
 
-#include "araeplay_desktop/src/discord.cxxqt.h"
+#include "flutterplay_desktop/src/discord.cxxqt.h"
 #include "ui/shim/discordstore.h"
 
 #include <KSharedConfig>
@@ -14,7 +14,7 @@
 
 #include <utility>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// Make the Discord controller of the settings file of `config`. The object is the child of `parent` and owns its file.
 inline Rust::DiscordController *makeDiscordController(KSharedConfig::Ptr config, QObject *parent)
@@ -29,4 +29,4 @@ inline Rust::DiscordController *makeDiscordController(KSharedConfig::Ptr config,
     discord->attach(file);
     return discord;
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

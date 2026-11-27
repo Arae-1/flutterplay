@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 
-// A second device in the same process for group tests: an independent araeplay_core::Core (Testing::TestGroupPeer).
+// A second device in the same process for group tests: an independent flutterplay_core::Core (Testing::TestGroupPeer).
 
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "testing/fakenavidrome.h"
 #include "testing/memorycredentialstore.h"
 #include "testing/silentmp3.h"
@@ -17,7 +17,7 @@
 
 #include <string>
 
-namespace Araeplay::Testing
+namespace Flutterplay::Testing
 {
 /// The songs of the fake server are a silent MP3. The player of the peer opens it. A song that is not a file of audio makes the
 /// player of the peer fail, and a failed load of libmpv has damaged the heap of the process in these tests.
@@ -334,4 +334,4 @@ struct CppDevice {
     GroupProxy m_group;
     PlaybackProxy playback;
 };
-} // namespace Araeplay::Testing
+} // namespace Flutterplay::Testing

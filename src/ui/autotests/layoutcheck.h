@@ -5,7 +5,7 @@
 #include <QRectF>
 #include <QStringList>
 
-namespace Araeplay::LayoutCheck
+namespace Flutterplay::LayoutCheck
 {
 /// The visible items that draw something below an item and reach beyond the left or right edge of the window, or beyond an edge
 /// of an item that clips them. An item that is wholly outside of such a clip rectangle (a delegate of a list that is far
@@ -54,4 +54,4 @@ inline QStringList clippedItems(QQuickItem *item, QRectF clipRect)
     }
     return result;
 }
-} // namespace Araeplay::LayoutCheck
+} // namespace Flutterplay::LayoutCheck

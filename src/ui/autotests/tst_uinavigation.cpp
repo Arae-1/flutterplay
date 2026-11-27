@@ -19,7 +19,7 @@
 
 #include <clocale>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using Testing::invoke;
 using Testing::prop;
 using Testing::setProp;
@@ -165,7 +165,7 @@ private:
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QIcon::setThemeName(QStringLiteral("breeze"));
     }
 
@@ -175,7 +175,7 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         QTest::failOnWarning(QRegularExpression(QStringLiteral(".")));
 
-        QQmlComponent component(&fixture.engine, QStringLiteral("local.arae.araeplay.app"), QStringLiteral("ScrollingText"));
+        QQmlComponent component(&fixture.engine, QStringLiteral("local.arae.flutterplay.app"), QStringLiteral("ScrollingText"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.createWithInitialProperties(
             {{QStringLiteral("text"), QStringLiteral("A very long line of text that cannot fit in a narrow box")},
@@ -203,7 +203,7 @@ private Q_SLOTS:
         QVERIFY(fixture.load());
         QTest::failOnWarning(QRegularExpression(QStringLiteral(".")));
 
-        QQmlComponent component(&fixture.engine, QStringLiteral("local.arae.araeplay.app"), QStringLiteral("ScrollingText"));
+        QQmlComponent component(&fixture.engine, QStringLiteral("local.arae.flutterplay.app"), QStringLiteral("ScrollingText"));
         QVERIFY2(component.isReady(), qPrintable(component.errorString()));
         QScopedPointer<QObject> object(component.createWithInitialProperties(
             {{QStringLiteral("text"), QStringLiteral("A very long line of text that cannot fit in a narrow box")},

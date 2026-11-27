@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The module of the side panel with the graphic equalizer: a switch, the presets, and one slider for each band and for the preamp.
 PanelModule {

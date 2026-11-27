@@ -27,13 +27,13 @@
         {
             "name": "session",
             "notify": "sessionChanged()",
-            "type": "Araeplay::Backend*",
+            "type": "Flutterplay::Backend*",
             "writable": true
         },
         {
             "name": "sort",
             "notify": "sortChanged()",
-            "type": "Araeplay::SortSpec",
+            "type": "Flutterplay::SortSpec",
             "writable": true
         },
         {

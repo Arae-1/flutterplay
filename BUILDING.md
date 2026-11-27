@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Building araeplay
+# Building flutterplay
 
-Build araeplay on your own machine. The program needs the same Qt minor version that you build it with.
+Build flutterplay on your own machine. The program needs the same Qt minor version that you build it with.
 A binary from another machine, or from another Qt version, can fail to start.
 The source code contains no server address, no account, and no personal data.
 
@@ -13,7 +13,7 @@ The source code contains no server address, no account, and no personal data.
 - Extra CMake Modules, Kirigami, and Kirigami Addons 1.8 or newer
 - QtKeychain for Qt 6, version 0.14 or newer
 - mpv development files (libmpv)
-- SQLite development files (the Rust code links the SQLite of the system, the copy that Qt uses). Without them, give the build a directory with a `libsqlite3.so` in `-DARAEPLAY_SQLITE3_LIB_DIR=<directory>`
+- SQLite development files (the Rust code links the SQLite of the system, the copy that Qt uses). Without them, give the build a directory with a `libsqlite3.so` in `-DFLUTTERPLAY_SQLITE3_LIB_DIR=<directory>`
 - The Qt SVG runtime plugin, for the icons
 - Rust, installed with rustup. The file `rust/rust-toolchain.toml` pins the version, and rustup installs it. The first configure needs the network (CMake takes Corrosion and cxx-qt-cmake, and cargo takes the crates)
 
@@ -71,7 +71,7 @@ ctest --test-dir build --output-on-failure
 
 ## Developer build notes
 
-Add `-DARAEPLAY_SQLITE3_LIB_DIR=<directory>` when the system has no `sqlite-devel` (see Requirements).
+Add `-DFLUTTERPLAY_SQLITE3_LIB_DIR=<directory>` when the system has no `sqlite-devel` (see Requirements).
 Use `CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0` to keep the Rust target directory small.
 Build one directory at a time with Ninja on a machine with low memory.
 Run `ctest` with `-j3` when another build runs.
@@ -82,7 +82,7 @@ These options are for a build with the tests (BUILD_TESTING on, the default). A 
 
 On automatically:
 
-- One precompiled header for the common Qt headers. To switch it off, add `-DARAEPLAY_PRECOMPILED_HEADERS=OFF` to the configure command.
+- One precompiled header for the common Qt headers. To switch it off, add `-DFLUTTERPLAY_PRECOMPILED_HEADERS=OFF` to the configure command.
   Switch it off to check that each source file includes the headers that it needs.
 - The compiler cache `ccache`, when the program is installed. CMake sets the launcher and the two ccache settings that a precompiled header needs.
   To use another launcher, add `-DCMAKE_CXX_COMPILER_LAUNCHER=<program>` to the configure command.
@@ -100,7 +100,7 @@ Run the configure command again after you install a program.
 ## Run
 
 ```sh
-build/bin/araeplay
+build/bin/flutterplay
 ```
 
 ## Install (optional)
@@ -113,5 +113,5 @@ sudo cmake --install build
 
 ## AppImage (optional)
 
-Run `packaging/appimage/build.sh` to build an AppImage in a podman container. The file is `dist/araeplay-<version>-<shorthash>-x86_64.AppImage`.
+Run `packaging/appimage/build.sh` to build an AppImage in a podman container. The file is `dist/flutterplay-<version>-<shorthash>-x86_64.AppImage`.
 Read `packaging/appimage/README.md` for the requirements and the limits. The AppImage runs only on a system with a glibc that is as new as 2.43 or newer.

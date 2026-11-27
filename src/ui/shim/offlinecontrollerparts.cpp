@@ -4,7 +4,7 @@
 #include <KFormat>
 #include <KLocalizedString>
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 QString formatBytes(std::int64_t bytes)
 {
@@ -86,4 +86,4 @@ QString redownloadFailedText()
 {
     return i18nc("@info:status", "The library cache failed.");
 }
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

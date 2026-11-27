@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of src/ui/glue/autotests/tst_annotations.cpp to the Rust object Annotations (crate araeplay_desktop, module annotations). The
+// The port of src/ui/glue/autotests/tst_annotations.cpp to the Rust object Annotations (crate flutterplay_desktop, module annotations). The
 // core runs on the fake server, as in the application. The case names are the names of tst_annotations.cpp. The queue, the controller,
 // and the search results are the Rust objects. The library cache is read through the test hooks of the crate (testing.rs).
 //
@@ -14,15 +14,15 @@
 //  - The case theStarOfASongOfAGroupTogglesAndRollsBack is in tst_playback.cpp. The queue of the C++ test has a bare song (an id only). In
 //    the Rust test a device of the C++ group code (CppDevice) hosts a group and puts a bare song in its queue, and the Rust device joins:
 //    a song of a group is bare. The delay of the refusal is the same as above.
-#include "araeplay_desktop/src/annotations.cxxqt.h"
-#include "araeplay_desktop/src/backend.cxxqt.h"
-#include "araeplay_desktop/src/group_playback.cxxqt.h"
-#include "araeplay_desktop/src/library_model.cxxqt.h"
-#include "araeplay_desktop/src/play_queue_model.cxxqt.h"
-#include "araeplay_desktop/src/playback.cxxqt.h"
-#include "araeplay_desktop/src/playback_controller.cxxqt.h"
-#include "araeplay_desktop/src/search.cxxqt.h"
-#include "araeplay_desktop/src/testing.cxx.h"
+#include "flutterplay_desktop/src/annotations.cxxqt.h"
+#include "flutterplay_desktop/src/backend.cxxqt.h"
+#include "flutterplay_desktop/src/group_playback.cxxqt.h"
+#include "flutterplay_desktop/src/library_model.cxxqt.h"
+#include "flutterplay_desktop/src/play_queue_model.cxxqt.h"
+#include "flutterplay_desktop/src/playback.cxxqt.h"
+#include "flutterplay_desktop/src/playback_controller.cxxqt.h"
+#include "flutterplay_desktop/src/search.cxxqt.h"
+#include "flutterplay_desktop/src/testing.cxx.h"
 #include "ui/shim/recordsdata.h"
 #include "testing/fakenavidrome.h"
 #include "testing/metaobjectdump.h"
@@ -43,8 +43,8 @@
 #include <memory>
 #include <string>
 
-using namespace Araeplay;
-using namespace Araeplay::Testing;
+using namespace Flutterplay;
+using namespace Flutterplay::Testing;
 
 namespace
 {
@@ -156,7 +156,7 @@ private Q_SLOTS:
     void initTestCase()
     {
         std::setlocale(LC_NUMERIC, "C"); // mpv needs the numeric locale "C" (the peer device plays with mpv).
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
         QVERIFY(m_data.isValid());
         QVERIFY(m_cache.isValid());
     }
@@ -364,7 +364,7 @@ private Q_SLOTS:
         MemoryCredentialStore hostCredentials;
         CppDevice host(server, hostCredentials);
         QVERIFY(host.waitReady());
-        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Araeplay::GroupMode::Equal));
+        QVERIFY(host.group()->host(QStringLiteral("Room"), QStringLiteral("Room"), Flutterplay::GroupMode::Equal));
         // A song of a group is bare: it has the id and the text of the other device. The core reads the rest from the library.
         Song bare;
         bare.id = QStringLiteral("s0-0-1");
@@ -564,7 +564,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (Annotations.json: the error text, the methods, and the signal).
     void theContractOfAnnotationsStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/Annotations.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/Annotations.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "Annotations.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         golden.remove(QStringLiteral("qml"));

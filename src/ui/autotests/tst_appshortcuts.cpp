@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The port of tst_appshortcuts to the Rust object AppShortcuts (crate araeplay_desktop, src/app_shortcuts.rs). The cases keep their
+// The port of tst_appshortcuts to the Rust object AppShortcuts (crate flutterplay_desktop, src/app_shortcuts.rs). The cases keep their
 // names. The C++ class keeps its own test (src/ui/glue/autotests/tst_appshortcuts.cpp). The contract (AppShortcuts.json) is compared too.
-#include "araeplay_desktop/src/app_shortcuts.cxxqt.h"
+#include "flutterplay_desktop/src/app_shortcuts.cxxqt.h"
 #include "testing/metaobjectdump.h"
 #include "ui/shim/shortcutparts.h"
 
@@ -17,9 +17,9 @@
 #include <QTemporaryDir>
 #include <QTest>
 
-using namespace Araeplay;
+using namespace Flutterplay;
 using namespace Qt::StringLiterals;
-using Shortcuts = Araeplay::Rust::AppShortcuts;
+using Shortcuts = Flutterplay::Rust::AppShortcuts;
 
 namespace
 {
@@ -39,7 +39,7 @@ class TestAppShortcutsRs : public QObject
 private Q_SLOTS:
     void initTestCase()
     {
-        KLocalizedString::setApplicationDomain("araeplay");
+        KLocalizedString::setApplicationDomain("flutterplay");
     }
 
     void defaultShortcutsMatchSpecification()
@@ -152,7 +152,7 @@ private Q_SLOTS:
     /// The Rust object has the contract of the C++ class (the file of the type).
     void theContractOfAppShortcutsStaysTheSame()
     {
-        QFile file(QStringLiteral(ARAEPLAY_CONTRACT_DIR "/AppShortcuts.json"));
+        QFile file(QStringLiteral(FLUTTERPLAY_CONTRACT_DIR "/AppShortcuts.json"));
         QVERIFY2(file.open(QIODevice::ReadOnly), "AppShortcuts.json");
         QJsonObject golden = QJsonDocument::fromJson(file.readAll()).object();
         const QJsonObject roles = golden.take(QStringLiteral("roles")).toObject();

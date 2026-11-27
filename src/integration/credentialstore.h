@@ -6,7 +6,7 @@
 
 #include <functional>
 
-namespace Araeplay
+namespace Flutterplay
 {
 /// The outcome of a credential store call.
 struct CredentialResult {
@@ -54,4 +54,4 @@ public:
     void writePassword(const QString &key, const QString &password, QObject *context, Callback done) override;
     void deletePassword(const QString &key, QObject *context, Callback done) override;
 };
-} // namespace Araeplay
+} // namespace Flutterplay

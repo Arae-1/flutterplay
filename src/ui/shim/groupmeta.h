@@ -12,13 +12,13 @@
 #include <cstdint>
 #include <memory>
 
-Q_DECLARE_METATYPE(Araeplay::RepeatMode)
-Q_DECLARE_METATYPE(Araeplay::CommandResult)
-Q_DECLARE_METATYPE(Araeplay::Notice)
-Q_DECLARE_METATYPE(Araeplay::Suggestion)
-Q_DECLARE_METATYPE(Araeplay::SuggestionEnd)
+Q_DECLARE_METATYPE(Flutterplay::RepeatMode)
+Q_DECLARE_METATYPE(Flutterplay::CommandResult)
+Q_DECLARE_METATYPE(Flutterplay::Notice)
+Q_DECLARE_METATYPE(Flutterplay::Suggestion)
+Q_DECLARE_METATYPE(Flutterplay::SuggestionEnd)
 
-namespace Araeplay::Shim
+namespace Flutterplay::Shim
 {
 /// The enum Error of the guest transport. The alias is a plain name for the bridge of Rust.
 using GuestError = GroupGuest::Error;
@@ -35,4 +35,4 @@ std::unique_ptr<Suggestion> makeSuggestion(std::uint64_t suggestionId,
 std::unique_ptr<CommandResult> makeCommandResult(int value);
 std::unique_ptr<SuggestionEnd> makeSuggestionEnd(int value);
 std::unique_ptr<GuestError> makeGuestError(int value);
-} // namespace Araeplay::Shim
+} // namespace Flutterplay::Shim

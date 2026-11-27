@@ -3,8 +3,8 @@
     ],
     "methods": [
         {
-            "returns": "Araeplay::SortSpec",
-            "signature": "effective(QString,Araeplay::SortSpec)"
+            "returns": "Flutterplay::SortSpec",
+            "signature": "effective(QString,Flutterplay::SortSpec)"
         },
         {
             "returns": "QStringList",
@@ -19,7 +19,7 @@
             "signature": "listName(QString)"
         },
         {
-            "returns": "Araeplay::SortSpec",
+            "returns": "Flutterplay::SortSpec",
             "signature": "make(QString,bool)"
         }
     ],

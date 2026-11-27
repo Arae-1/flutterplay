@@ -7,7 +7,7 @@
         {
             "name": "source",
             "notify": "sourceChanged()",
-            "type": "Araeplay::VisualiserController*",
+            "type": "Flutterplay::VisualiserController*",
             "writable": true
         },
         {

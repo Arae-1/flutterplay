@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// Everything about the group: starting and joining, and, in a group, the members, the join key, the mode, the suggestions,
 /// and the settings of this device. The module "Group" of the side panel shows an overview of the same state.

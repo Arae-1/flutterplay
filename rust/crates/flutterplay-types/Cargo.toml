@@ -1,0 +1,13 @@
+[package]
+name = "flutterplay_types"
+description = "Plain data types of the server API: library records, API errors, artist info, and the server profile. No I/O."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+url.workspace = true

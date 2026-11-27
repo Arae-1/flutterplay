@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The base of the pages of the settings window. A page that has default values shows the action "Reset to defaults".
 /// The action asks for a confirmation and then emits resetConfirmed().

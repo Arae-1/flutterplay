@@ -7,7 +7,7 @@
 
 #include <QString>
 
-namespace Araeplay
+namespace Flutterplay
 {
 class VisualiserFile
 {
@@ -25,4 +25,4 @@ public:
 private:
     KSharedConfig::Ptr m_config;
 };
-} // namespace Araeplay
+} // namespace Flutterplay

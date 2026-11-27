@@ -3,7 +3,7 @@ import QtQuick
 import QtQuick.Controls as QQC2
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
-import local.arae.araeplay.app
+import local.arae.flutterplay.app
 
 /// The plays of the user, one row for each play (see PlayHistoryModel). In the order of the time the rows are in groups, one for each day.
 ListView {
