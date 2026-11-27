@@ -37,6 +37,7 @@ class AppSettingsTest {
         assertEquals(PlayModeSettings(ShuffleStyle.Random, 1, autoContinue = false, pitchCorrection = true), settings.playModes)
         assertEquals(false, settings.showArtistInfo)
         assertEquals(true, settings.showArtistImages)
+        assertEquals(VisualiserSettings(), settings.visualiser)
     }
 
     @Test
@@ -84,6 +85,12 @@ class AppSettingsTest {
             playModes = PlayModeSettings(ShuffleStyle.Weighted, repeatCount = 5, autoContinue = true, pitchCorrection = false),
             showArtistInfo = true,
             showArtistImages = false,
+            visualiser = VisualiserSettings(
+                enabled = true,
+                style = VisualiserStyle.MirroredBars,
+                sensitivityDb = 6f,
+                gradient = true,
+            ),
         )
         val preferences = mutablePreferencesOf()
         SettingsKeys.write(preferences, changed)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.flutterplay
 
+import android.provider.Settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,6 +19,7 @@ import local.arae.flutterplay.data.ColorSourceKind
 import local.arae.flutterplay.ui.common.CoverSource
 import local.arae.flutterplay.ui.common.LocalCore
 import local.arae.flutterplay.ui.common.LocalCoverSource
+import local.arae.flutterplay.ui.common.LocalReducedMotion
 import local.arae.flutterplay.ui.common.LocalSettings
 import local.arae.flutterplay.ui.common.LocalStreamQuality
 import local.arae.flutterplay.ui.common.coverServerKey
@@ -29,7 +31,11 @@ import local.arae.flutterplay.ui.theme.rememberCurrentCoverPixels
 /** Shows the sign-in screen or the app, by the state of the session in the core. */
 @Composable
 fun FlutterplayRoot() {
-    val app = LocalContext.current.applicationContext as FlutterplayApplication
+    val context = LocalContext.current
+    val app = context.applicationContext as FlutterplayApplication
+    val reducedMotion = remember(context) {
+        Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }
     val core = app.core
     val settings by app.settings.settings.collectAsStateWithLifecycle()
     val quality by app.streamQuality.collectAsStateWithLifecycle()
@@ -47,6 +53,7 @@ fun FlutterplayRoot() {
             phase == PhaseView.READY -> CompositionLocalProvider(
                 LocalCore provides core,
                 LocalCoverSource provides covers,
+                LocalReducedMotion provides reducedMotion,
                 LocalSettings provides saved,
                 LocalStreamQuality provides quality,
             ) {

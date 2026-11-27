@@ -103,11 +103,13 @@ fn the_lyrics_of_the_server_reach_the_app_as_lines() {
             lines: vec![
                 LyricLineView {
                     start_ms: 1000,
-                    text: "First line".to_owned()
+                    text: "First line".to_owned(),
+                    words: Vec::new(),
                 },
                 LyricLineView {
                     start_ms: 4000,
-                    text: "Second line".to_owned()
+                    text: "Second line".to_owned(),
+                    words: Vec::new(),
                 },
             ],
         }

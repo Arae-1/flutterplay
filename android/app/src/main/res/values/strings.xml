@@ -640,4 +640,15 @@
     <string name="group_refused_seek_taken">%1$s seeked at the same time.</string>
     <string name="group_another_member">Another member</string>
     <string name="notice_not_available_in_group">Not available while you are in a group.</string>
+    <string name="settings_visualiser">Visualiser</string>
+    <string name="settings_visualiser_show">Show visualiser in the player</string>
+    <string name="settings_visualiser_style">Style</string>
+    <string name="settings_visualiser_sensitivity">Sensitivity</string>
+    <string name="settings_visualiser_gradient">Two-tone gradient</string>
+    <string name="settings_visualiser_gradient_summary">Use a second theme colour at the tips</string>
+    <string name="visualiser_style_bars">Bars</string>
+    <string name="visualiser_style_waveform">Waveform</string>
+    <string name="visualiser_style_mirrored">Mirrored bars</string>
+    <string name="visualiser_description">Audio visualiser, style: %1$s</string>
+    <string name="visualiser_next_style">Switch visualiser style</string>
 </resources>

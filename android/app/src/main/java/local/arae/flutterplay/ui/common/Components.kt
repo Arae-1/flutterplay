@@ -86,6 +86,9 @@ val LocalSettings = compositionLocalOf { AppSettings() }
 /** The maximum bit rate and the format that apply now. The root of the app sets them. */
 val LocalStreamQuality = compositionLocalOf { StreamQuality() }
 
+/** True when the system has reduced motion / animator duration scale set to 0. */
+val LocalReducedMotion = compositionLocalOf { false }
+
 /** True while the core reads the library from the server. A list that is empty then is not empty for good. */
 @Composable
 fun rememberSyncing(): Boolean {

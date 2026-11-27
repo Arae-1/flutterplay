@@ -46,6 +46,7 @@ import local.arae.flutterplay.playback.AudioCache
 import local.arae.flutterplay.ui.common.CoverInterceptor
 import local.arae.flutterplay.playback.CoreSessionPlayer
 import local.arae.flutterplay.playback.ExoAudioPlayer
+import local.arae.flutterplay.playback.VisualiserController
 import local.arae.flutterplay.platform.TlsVerifier
 import local.arae.flutterplay.widget.PlaybackWidgetUpdater
 
@@ -87,6 +88,10 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
 
     /** Updates all home screen playback widgets whenever playback state changes. */
     lateinit var widgetUpdater: PlaybackWidgetUpdater
+        private set
+
+    /** Real-time audio visualiser controller driven by [ExoAudioPlayer.analysisProcessor]. */
+    lateinit var visualiser: VisualiserController
         private set
 
     /** The maximum bit rate and the format that apply now: the set of the settings for the network that is active. */
@@ -177,6 +182,13 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
         startOffline(scope)
         startAudioOptions(scope)
         widgetUpdater = PlaybackWidgetUpdater(this, core, scope).also { it.start() }
+        visualiser = VisualiserController(
+            processor = audio.analysisProcessor,
+            settingsFlow = settings.settings.filterNotNull().map { it.visualiser },
+            playingFlow = core.player.map { it?.playing == true },
+            settingsRepo = settings,
+            scope = scope,
+        ).also { it.start() }
     }
 
     /**

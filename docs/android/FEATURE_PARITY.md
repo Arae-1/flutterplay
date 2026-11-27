@@ -108,7 +108,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Audio output device | not on the desktop (mpv chooses) | Done | `playback/OutputDevice.kt`, output chip. This is an Android addition. |
 | Audio focus and "becoming noisy" pause | not on the desktop | Done | `ExoAudioPlayer.kt` (`handleAudioFocus`, `setHandleAudioBecomingNoisy`). |
 | Seek hold (press and hold for a fast seek) | not on the desktop | Done | `data/SeekHold.kt`. |
-| Visualiser | `qml/VisualiserStrip`, `qml/VisualiserSettingsPage`, `Command::SetAnalysisEnabled` | Missing | Not in the scope of version 1. Not in UniFFI. |
+| Visualiser | `qml/VisualiserStrip`, `qml/VisualiserSettingsPage`, `Command::SetAnalysisEnabled` | Done | `playback/AnalysisAudioProcessor.kt`, `playback/SpectrumAnalyzer.kt`, `playback/VisualiserController.kt`, `ui/player/VisualiserStrip.kt`, Settings, Now playing. The strip shows bars, waveform, or mirrored bars in `PlayerScreen.kt`. |
 | Mini player window | `qml/MiniPlayerWindow` | N/A | The mini player pill replaces it (`ui/player/NowPlayingPill.kt`). |
 | Playback error and skip notices | `Update::Notice`, `Command::DismissPlayerError` | Done | `PlayerView.error` shows the error. `CoreHandle.start` forwards `Update::Notice` (`SongsSkipped`, `NoSongCanPlay`) as `CoreUpdate.Notice`, and `NoticeHost` shows them. |
 | Play similar songs | `qml/PlaySimilarMenuItem`, `Command::PlaySimilar`, `core/similar.rs` | Done | `CoreHandle.play_similar(song_id)`. "Play similar" is in the overflow sheet, the song menu, and the album menu. |
@@ -170,7 +170,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 
 | Feature | Desktop (where in code) | Android status | Notes |
 |---|---|---|---|
-| Lyrics (synced, word-level, unsynced) | `qml/LyricsModule`, `core/lyrics.rs`, `flutterplay-lyrics`, `flutterplay-lrc` | Partial | Synced and plain lyrics, in the player in the place of the cover (`ui/player/LyricsPanel.kt`, UniFFI `CoreHandle.lyrics`). The current line is highlighted and followed, a tap on a line seeks, a scroll by hand stops the follow ("Follow" brings it back). Word-level timing is not shown (the core parses it, the screen shows whole lines). |
+| Lyrics (synced, word-level, unsynced) | `qml/LyricsModule`, `core/lyrics.rs`, `flutterplay-lyrics`, `flutterplay-lrc` | Done | Synced, word-level, and plain lyrics show in the player (`ui/player/LyricsPanel.kt`, `rust/crates/flutterplay-android/src/lyrics.rs`). The active line highlights each word progressively when word cues exist. A tap on a line seeks, and a scroll by hand stops the follow until the user taps "Follow". |
 | Lyrics of pinned songs on the device | `core/lyrics.rs` (local source), `flutterplay-offline` | Done | The downloader stores the lyrics with each pinned song. The core reads them first, also in offline mode (`audio_tests.rs`). |
 | Lookup of lyrics on lrclib.net | `Command::SetLookupOnLrclib`, `core/lrclib.rs` | Done | Settings, Playback, "Look up on lrclib.net" (off by default). `CoreHandle.set_lookup_on_lrclib`. |
 | Cover art | `qml/CoverArt`, `core::Core::cover_art` | Done | `CoreHandle.cover_url`, `ui/common/CoverLoader.kt`. |
@@ -257,7 +257,7 @@ The order is by value for a phone player. Items that version 1 excludes are mark
 
 1. (Done) Playlist management on the detail screen: rename, delete, remove a song, reorder, public switch.
 2. (Done) Offline downloads and offline mode (offline O0 to O9). Pins, the screen "Downloads", the settings, the job and its notification, the offline bar, offline lists and covers, the audio cache, and the automatic switch on a returned network are built and tested. What is still missing is in section 10.
-3. (Done) Lyrics. UniFFI call, the lyrics view in the player, and the lrclib switch. Word-level timing is not shown.
+3. (Done) Lyrics. UniFFI call, the lyrics view in the player, the lrclib switch, and word-level highlighting.
 4. (Done) ReplayGain. UniFFI call, the settings, and a gain processor in the audio sink of Media3.
 5. Artist page: image, biography, similar artists. The core has `artist_info`. It needs UniFFI calls and a header.
 6. (Done) Shuffle options and play modes: shuffle style, repeat count, stop after current song, auto-continue with similar songs, play similar, and pitch correction. The sleep timer menu has "End of album".
@@ -313,8 +313,8 @@ The user set this order for the work after milestone 9:
 2. (Done) Playlists and lists work (add whole album or playlist, shared playlists tab, song details, ratings and play counts on rows, saved sort order, fast scroller on remaining lists).
 3. (Done) Queue work ("Playing from" source line, clock start times toggle, custom sleep timer dialog, "Play similar" for albums, queue restore and write interval settings, skip notices, gapless ReplayGain sync).
 4. (Done) Group listening ("Listen together").
-5. Word-level lyrics.
-6. Visualiser.
+5. (Done) Word-level lyrics.
+6. (Done) Visualiser.
 7. Offline and settings work (selectable storage folder, immediate offline switch on network loss, probe interval setting, per-page reset, immediate cache size limit).
 8. Internet radio.
 9. Android-specific work (Quick Settings tile, settings backup and restore, core log export, scroll position across process death, `PagedList` page eviction, real-device and real-server checks).

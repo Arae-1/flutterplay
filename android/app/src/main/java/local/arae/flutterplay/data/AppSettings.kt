@@ -84,6 +84,7 @@ data class AppSettings(
     val restoreQueue: Boolean = true,
     val queueWriteIntervalSeconds: Int = DEFAULT_QUEUE_WRITE_INTERVAL_SECONDS,
     val sortOrders: Map<SortScope, SortOrder> = emptyMap(),
+    val visualiser: VisualiserSettings = VisualiserSettings(),
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -201,6 +202,10 @@ internal object SettingsKeys {
     private val restoreQueue = booleanPreferencesKey("restore_queue")
     private val queueWriteIntervalSeconds = intPreferencesKey("queue_write_interval_seconds")
     private val sortOrders = stringPreferencesKey("sort_orders")
+    private val visualiserEnabled = booleanPreferencesKey("visualiser_enabled")
+    private val visualiserStyle = stringPreferencesKey("visualiser_style")
+    private val visualiserSensitivity = floatPreferencesKey("visualiser_sensitivity_db")
+    private val visualiserGradient = booleanPreferencesKey("visualiser_gradient")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -262,6 +267,13 @@ internal object SettingsKeys {
                 ?.takeIf { it in AppSettings.QUEUE_WRITE_INTERVAL_CHOICES }
                 ?: defaults.queueWriteIntervalSeconds,
             sortOrders = decodeSortOrders(preferences[sortOrders]),
+            visualiser = VisualiserSettings(
+                enabled = preferences[visualiserEnabled] ?: defaults.visualiser.enabled,
+                style = preferences[visualiserStyle].toEnum(defaults.visualiser.style),
+                sensitivityDb = preferences[visualiserSensitivity]?.let(VisualiserSettings::limitedSensitivity)
+                    ?: defaults.visualiser.sensitivityDb,
+                gradient = preferences[visualiserGradient] ?: defaults.visualiser.gradient,
+            ),
         )
     }
 
@@ -316,6 +328,10 @@ internal object SettingsKeys {
         preferences[restoreQueue] = settings.restoreQueue
         preferences[queueWriteIntervalSeconds] = settings.queueWriteIntervalSeconds
         preferences[sortOrders] = encodeSortOrders(settings.sortOrders)
+        preferences[visualiserEnabled] = settings.visualiser.enabled
+        preferences[visualiserStyle] = settings.visualiser.style.name
+        preferences[visualiserSensitivity] = settings.visualiser.sensitivityDb
+        preferences[visualiserGradient] = settings.visualiser.gradient
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */

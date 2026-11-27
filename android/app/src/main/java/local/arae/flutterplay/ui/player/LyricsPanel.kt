@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.flutterplay.ui.player
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -28,6 +29,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -35,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -42,14 +45,20 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import local.arae.flutterplay.R
+import local.arae.flutterplay.core.LyricWordView
 import local.arae.flutterplay.core.SongRow
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.ui.common.ListLoading
 import local.arae.flutterplay.ui.common.ListMessage
+import local.arae.flutterplay.ui.common.LocalReducedMotion
 import local.arae.flutterplay.ui.common.PressShapes
 import local.arae.flutterplay.ui.common.PressSurface
 
@@ -105,7 +114,11 @@ fun LyricsPanel(core: CoreSession, song: SongRow, position: State<Long>, modifie
                     modifier = Modifier.testTag(LyricsTags.Retry),
                 )
             }
-            is LyricsState.Found -> LyricsList(shown, position, onSeek = core::seek)
+            is LyricsState.Found -> {
+                val hasWordTiming = remember(shown) { shown.synced && shown.lines.any { it.words.isNotEmpty() } }
+                val livePosition = rememberWordPositionMs(core, position, active = hasWordTiming)
+                LyricsList(shown, livePosition, onSeek = core::seek)
+            }
         }
     }
 }
@@ -140,6 +153,9 @@ private fun LyricsList(found: LyricsState.Found, position: State<Long>, onSeek: 
                     line.text.isBlank() -> Spacer(Modifier.height(BreakHeight))
                     found.synced -> SyncedLine(
                         text = line.text,
+                        words = line.words,
+                        lineEndMs = found.lines.getOrNull(index + 1)?.startMs,
+                        position = position,
                         current = isCurrent,
                         modifier = Modifier.testTag(if (isCurrent) LyricsTags.Current else LyricsTags.line(index)),
                         onClick = {
@@ -168,7 +184,15 @@ private fun LyricsList(found: LyricsState.Found, position: State<Long>, onSeek: 
 
 /** A line of synced lyrics. It is a button of 48 dp at least: a tap seeks to the line. */
 @Composable
-private fun SyncedLine(text: String, current: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun SyncedLine(
+    text: String,
+    words: List<LyricWordView>,
+    lineEndMs: Long?,
+    position: State<Long>,
+    current: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     PressSurface(
         onClick = onClick,
         onClickLabel = stringResource(R.string.lyrics_seek),
@@ -176,8 +200,45 @@ private fun SyncedLine(text: String, current: Boolean, onClick: () -> Unit, modi
         contentAlignment = Alignment.CenterStart,
         modifier = modifier.fillMaxWidth().heightIn(min = 48.dp).semantics { selected = current },
     ) {
-        LineText(text, current, Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        if (current && words.isNotEmpty()) {
+            WordSyncedLineText(
+                words = words,
+                lineEndMs = lineEndMs,
+                positionMs = position.value,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            )
+        } else {
+            LineText(text, current, Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
+        }
     }
+}
+
+@Composable
+private fun WordSyncedLineText(
+    words: List<LyricWordView>,
+    lineEndMs: Long?,
+    positionMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val activeColor = MaterialTheme.colorScheme.primary
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val reducedMotion = LocalReducedMotion.current
+    val annotated = buildAnnotatedString {
+        words.forEachIndexed { index, word ->
+            val progress = wordFillProgress(
+                word = word,
+                nextWordStartMs = words.getOrNull(index + 1)?.startMs,
+                lineEndMs = lineEndMs,
+                positionMs = positionMs,
+            )
+            val effectiveProgress = if (reducedMotion) (if (progress > 0f) 1f else 0f) else progress
+            val color = lerp(inactiveColor, activeColor, effectiveProgress)
+            withStyle(SpanStyle(color = color)) {
+                append(word.text)
+            }
+        }
+    }
+    Text(text = annotated, style = MaterialTheme.typography.titleLarge, modifier = modifier)
 }
 
 @Composable
@@ -189,3 +250,23 @@ private fun LineText(text: String, current: Boolean, modifier: Modifier = Modifi
     )
     Text(text = text, style = MaterialTheme.typography.titleLarge, color = color, modifier = modifier)
 }
+
+@Composable
+private fun rememberWordPositionMs(
+    core: CoreSession,
+    fallback: State<Long>,
+    active: Boolean,
+): State<Long> {
+    if (!active) return fallback
+    val fastPosition = remember(core) { mutableLongStateOf(fallback.value) }
+    LaunchedEffect(core, active) {
+        while (true) {
+            val sample = core.player.value?.positionNow() ?: fallback.value
+            fastPosition.longValue = core.seekHold.shown(sample, SystemClock.elapsedRealtimeNanos())
+            delay(WORD_TICK_MS)
+        }
+    }
+    return fastPosition
+}
+
+private const val WORD_TICK_MS = 50L

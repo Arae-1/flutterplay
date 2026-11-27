@@ -54,9 +54,10 @@ class ExoAudioPlayer(
     @Volatile
     private var sink: PlayerEventSink? = null
 
-    // The processors of the audio sink: 10-band EQ followed by ReplayGain.
+    // The processors of the audio sink: 10-band EQ, ReplayGain, and real-time spectrum analysis.
     private val eqProcessor = EqAudioProcessor()
     private val gainProcessor = GainAudioProcessor()
+    val analysisProcessor = AnalysisAudioProcessor()
 
     /** The answer of `can_seek_to`. The listener sets it, so the call of the core never touches ExoPlayer. */
     @Volatile
@@ -234,7 +235,7 @@ class ExoAudioPlayer(
                 DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .setAudioProcessors(arrayOf(eqProcessor, gainProcessor))
+                    .setAudioProcessors(arrayOf(eqProcessor, gainProcessor, analysisProcessor))
                     .build()
         }
         val player = ExoPlayer.Builder(context, renderers)

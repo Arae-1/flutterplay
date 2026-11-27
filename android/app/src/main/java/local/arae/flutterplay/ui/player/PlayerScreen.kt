@@ -310,6 +310,11 @@ fun PlayerScreen(
                                 onAlbum = { onAlbum(current.song.albumId); onClose() },
                                 onArtist = { onArtist(current.song.artistId); onClose() },
                             )
+                            val visualiserSettings = LocalSettings.current.visualiser
+                            if (visualiserSettings.enabled) {
+                                Spacer(Modifier.height(8.dp))
+                                VisualiserStrip(settings = visualiserSettings)
+                            }
                         }
                         // The touch area of the line is 48 dp high, 9 dp more than the line at each side. The gaps are smaller by the same size.
                         Spacer(Modifier.height(5.dp))
