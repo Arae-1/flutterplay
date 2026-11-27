@@ -35,6 +35,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
@@ -48,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +72,7 @@ import local.arae.flutterplay.core.GroupModeView
 import local.arae.flutterplay.core.GroupRoleView
 import local.arae.flutterplay.core.GroupStateView
 import local.arae.flutterplay.core.GroupSuggestionView
+import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.data.CoreSession
 
 private const val OFFSET_STEP_MS = 5
@@ -86,6 +89,8 @@ fun GroupScreen(
     onBack: () -> Unit,
 ) {
     val groupState by core.group.collectAsStateWithLifecycle()
+    val offline by core.offline.collectAsStateWithLifecycle()
+    val session by core.session.collectAsStateWithLifecycle()
     val state = groupState
     val resources = LocalResources.current
     val context = LocalContext.current
@@ -94,15 +99,44 @@ fun GroupScreen(
     var modeMenuOpen by remember { mutableStateOf(false) }
     var confirmEndOpen by remember { mutableStateOf(false) }
     var memberToRemove by remember { mutableStateOf<GroupMemberView?>(null) }
+    var startGroupOpen by rememberSaveable { mutableStateOf(false) }
+    var joinGroupOpen by rememberSaveable { mutableStateOf(false) }
+    var wasInGroup by rememberSaveable { mutableStateOf(state?.inGroup == true) }
 
     LaunchedEffect(state?.inGroup) {
-        if (state != null && !state.inGroup) {
+        if (state?.inGroup == true) {
+            wasInGroup = true
+        } else if (wasInGroup && state != null && !state.inGroup) {
             onBack()
         }
     }
 
     if (state == null || !state.inGroup) {
-        Box(modifier = Modifier.fillMaxSize().background(colors.surface))
+        val available = state?.available ?: (offline.kind == OfflineKindView.ONLINE)
+        val defaultUserName = session?.userName.orEmpty()
+        GroupEmptyScreen(
+            available = available,
+            onBack = onBack,
+            onStartGroup = { startGroupOpen = true },
+            onJoinGroup = { joinGroupOpen = true },
+        )
+        if (startGroupOpen) {
+            StartGroupSheet(
+                core = core,
+                defaultUserName = defaultUserName,
+                available = available,
+                onDismiss = { startGroupOpen = false },
+                onStarted = {},
+            )
+        }
+        if (joinGroupOpen) {
+            JoinGroupSheet(
+                core = core,
+                defaultUserName = defaultUserName,
+                onDismiss = { joinGroupOpen = false },
+                onJoined = {},
+            )
+        }
         return
     }
 
@@ -393,6 +427,90 @@ fun GroupScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun GroupEmptyScreen(
+    available: Boolean,
+    onBack: () -> Unit,
+    onStartGroup: () -> Unit,
+    onJoinGroup: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_back),
+                    contentDescription = stringResource(R.string.action_back),
+                    tint = colors.onSurface,
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.group_title),
+                style = MaterialTheme.typography.headlineMedium,
+                color = colors.onSurface,
+            )
+            Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = onStartGroup,
+                enabled = available,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.group_start))
+            }
+            Spacer(Modifier.height(12.dp))
+            FilledTonalButton(
+                onClick = onJoinGroup,
+                enabled = available,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_group),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.group_join))
+            }
+            if (!available) {
+                Spacer(Modifier.height(16.dp))
+                Text(
+                    text = stringResource(R.string.group_offline_unavailable),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

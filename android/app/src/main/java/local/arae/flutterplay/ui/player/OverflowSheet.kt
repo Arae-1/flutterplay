@@ -190,7 +190,7 @@ fun OverflowSheet(
                 onClick = { onDismiss(); onEqualizer() },
             )
             SheetRow(
-                icon = R.drawable.ic_person,
+                icon = R.drawable.ic_group,
                 label = stringResource(R.string.group_title),
                 onClick = { onDismiss(); onGroup() },
             )

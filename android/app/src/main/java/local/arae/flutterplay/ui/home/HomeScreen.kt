@@ -101,10 +101,13 @@ class HomeViewModel(private val core: CoreSession) : ViewModel() {
         get() = lists.all { it.loaded && it.failed && it.albums.isEmpty() }
 }
 
-/** The top row of Home and Library: the search, the settings, and the account. */
+/** The top row of Home and Library: group listening, search, settings, and account. */
 @Composable
-fun HomeTopRow(onSearch: () -> Unit, onSettings: () -> Unit) {
+fun HomeTopRow(onSearch: () -> Unit, onSettings: () -> Unit, onGroup: () -> Unit = {}) {
     TopRow {
+        IconButton(onClick = onGroup, shapes = IconButtonDefaults.shapes()) {
+            Icon(painterResource(R.drawable.ic_group), contentDescription = stringResource(R.string.group_title))
+        }
         IconButton(onClick = onSearch, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_search), contentDescription = stringResource(R.string.tab_search))
         }
@@ -181,7 +184,7 @@ fun HomeScreen(
     val settings = LocalSettings.current
     val titles = HomeSection.entries.associateWith { stringResource(it.title) }
     Column(modifier = Modifier.fillMaxSize()) {
-        HomeTopRow(onSearch = onSearch, onSettings = onSettings)
+        HomeTopRow(onSearch = onSearch, onSettings = onSettings, onGroup = { onOpen(Destination.Group) })
         PullToRefreshBox(isRefreshing = model.refreshing, onRefresh = model::refresh, modifier = Modifier.weight(1f)) {
             LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
                 item(key = "title") {

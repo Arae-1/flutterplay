@@ -114,7 +114,7 @@ fun GroupEntrySheet(
             )
             Spacer(Modifier.height(8.dp))
             GroupEntryRow(
-                icon = R.drawable.ic_person,
+                icon = R.drawable.ic_group,
                 label = stringResource(R.string.group_join),
                 enabled = available,
                 onClick = {

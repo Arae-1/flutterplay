@@ -863,7 +863,7 @@ private fun Chips(
         if (inGroup) {
             val colors = MaterialTheme.colorScheme
             PlayerChip(
-                icon = R.drawable.ic_person,
+                icon = R.drawable.ic_group,
                 text = if (groupName.isNotBlank()) "${stringResource(R.string.group_title)} · $groupName" else stringResource(R.string.group_title),
                 onClick = onGroup,
                 container = colors.secondaryContainer,

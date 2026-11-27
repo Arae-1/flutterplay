@@ -42,7 +42,7 @@ fun LibraryScreen(
 ) {
     val newestTitle = stringResource(R.string.section_recently_added)
     Column(modifier = Modifier.fillMaxSize()) {
-        HomeTopRow(onSearch = onSearch, onSettings = onSettings)
+        HomeTopRow(onSearch = onSearch, onSettings = onSettings, onGroup = { onOpen(Destination.Group) })
         LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.weight(1f).testTag(ListTag)) {
             item(key = "title") {
                 Column {

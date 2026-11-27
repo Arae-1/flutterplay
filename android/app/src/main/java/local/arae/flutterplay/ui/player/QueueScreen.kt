@@ -145,6 +145,12 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                     color = colors.onSurface,
                     modifier = Modifier.weight(1f),
                 )
+                IconButton(onClick = onOpenGroup, shapes = IconButtonDefaults.shapes()) {
+                    Icon(
+                        painterResource(R.drawable.ic_group),
+                        contentDescription = stringResource(R.string.group_title),
+                    )
+                }
                 TextButton(
                     onClick = {
                         if (!canControl) {
@@ -199,7 +205,44 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
             }
         }
         if (current == null && queue.isEmpty()) {
+            val activeGroup = groupState
+            if (inGroup && activeGroup != null) {
+                item(key = "empty-group-banner") {
+                    Text(
+                        text = stringResource(
+                            R.string.group_queue_banner,
+                            activeGroup.groupName,
+                            activeGroup.mode.label(resources),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenGroup)
+                            .padding(horizontal = ScreenMargin, vertical = 8.dp),
+                    )
+                }
+            }
             item(key = "empty") { ListMessage(stringResource(R.string.queue_empty)) }
+            if (!inGroup) {
+                item(key = "empty-group-action") {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FilledTonalButton(
+                            onClick = onOpenGroup,
+                            shapes = ButtonDefaults.shapes(),
+                        ) {
+                            Icon(painterResource(R.drawable.ic_group), contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.group_title))
+                        }
+                    }
+                }
+            }
             return@LazyColumn
         }
         item(key = "subtitle") {
@@ -243,9 +286,11 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
             val shuffleLabel = stringResource(R.string.action_shuffle)
             val saveLabel = stringResource(R.string.queue_save)
             val modesLabel = stringResource(R.string.mode_queue_button)
+            val groupLabel = stringResource(R.string.group_title)
             val shuffleSource = remember { MutableInteractionSource() }
             val modesSource = remember { MutableInteractionSource() }
             val saveSource = remember { MutableInteractionSource() }
+            val groupSource = remember { MutableInteractionSource() }
             ButtonGroup(
                 overflowIndicator = {},
                 modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
@@ -301,6 +346,23 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                     },
                     menuContent = {},
                 )
+                if (!inGroup) {
+                    customItem(
+                        buttonGroupContent = {
+                            FilledTonalButton(
+                                onClick = onOpenGroup,
+                                shapes = ButtonDefaults.shapes(),
+                                modifier = Modifier.animateWidth(groupSource),
+                                interactionSource = groupSource,
+                            ) {
+                                Icon(painterResource(R.drawable.ic_group), contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text(groupLabel)
+                            }
+                        },
+                        menuContent = {},
+                    )
+                }
             }
         }
         if (modes != null && modes.hasModeChip()) {
