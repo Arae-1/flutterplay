@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.lists
 
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.rememberOfflineGate
 import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.layout.Arrangement
@@ -126,6 +127,7 @@ private fun gridPadding(): PaddingValues {
 
 @Composable
 fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, onArtist: (String) -> Unit) {
+    val showArtistImages = LocalSettings.current.showArtistImages
     ListFrame(model, onBack) {
         ColumnList(
             model = model,
@@ -137,7 +139,7 @@ fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, on
                 title = artist.name,
                 subtitle = countText(R.plurals.count_albums, artist.albumCount),
                 onClick = { onArtist(artist.id) },
-                leading = { RowCover(artist.coverArtId) },
+                leading = { RowCover(if (showArtistImages) artist.coverArtId else "") },
             )
         }
     }

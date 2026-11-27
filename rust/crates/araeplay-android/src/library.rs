@@ -3,7 +3,7 @@
 //! The core answers from the library cache (SQLite). The rows hold only what the screens show.
 //! Each row has the letter of its section, so Kotlin does not repeat the sort rules of the core.
 
-use araeplay_core::{CoreError, PageRequest};
+use araeplay_core::{ArtistInfoView, CoreError, PageRequest};
 use araeplay_store::{
     LibraryEntity, LibraryQuery, Section, SortContext, SortSpec, default_sort, section_of,
     sort_field, sort_fields, sort_key, sort_text,
@@ -241,6 +241,28 @@ impl From<&Artist> for ArtistRow {
             cover_art_id: artist.cover_art_id.clone(),
             starred: artist.is_starred(),
             section: section_of(&sort_key(&artist.sort_name, &artist.name)),
+        }
+    }
+}
+
+/// Cached information about an artist and the similar artists that the library has.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ArtistInfoResult {
+    pub biography: String,
+    pub last_fm_url: String,
+    pub musicbrainz_id: String,
+    pub similar_artists: Vec<ArtistRow>,
+    pub fetched_at_ms: i64,
+}
+
+impl From<&ArtistInfoView> for ArtistInfoResult {
+    fn from(view: &ArtistInfoView) -> Self {
+        Self {
+            biography: view.stored.biography.clone(),
+            last_fm_url: view.stored.last_fm_url.clone(),
+            musicbrainz_id: view.stored.musicbrainz_id.clone(),
+            similar_artists: view.similar_artists.iter().map(ArtistRow::from).collect(),
+            fetched_at_ms: view.stored.fetched_at_ms,
         }
     }
 }

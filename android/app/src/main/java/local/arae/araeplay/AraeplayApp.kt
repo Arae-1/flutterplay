@@ -365,6 +365,7 @@ fun AraeplayApp() {
                             model = coreViewModel { ArtistDetailViewModel(it, key.id) },
                             onBack = back,
                             onAlbum = openAlbum,
+                            onArtist = openArtist,
                         )
                     }
                     entry<Destination.PlaylistDetail> { key ->

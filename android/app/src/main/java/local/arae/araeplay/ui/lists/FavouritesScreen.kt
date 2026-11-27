@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.lists
 
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -77,11 +78,12 @@ fun FavouritesScreen(
                 items(model.artists.count, key = { "artist-$it" }) { index ->
                     PageEffect(model.artists, index)
                     val artist = model.artists[index] ?: return@items ListRowPlaceholder(itemMotion())
+                    val showArtistImages = LocalSettings.current.showArtistImages
                     ListRow(
                         title = artist.name,
                         subtitle = countText(R.plurals.count_albums, artist.albumCount),
                         onClick = { onArtist(artist.id) },
-                        leading = { RowCover(artist.coverArtId) },
+                        leading = { RowCover(if (showArtistImages) artist.coverArtId else "") },
                         modifier = itemMotion(),
                     )
                 }

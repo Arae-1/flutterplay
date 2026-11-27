@@ -76,6 +76,8 @@ data class AppSettings(
     val crossfadeSeconds: Int = 0,
     val equalizer: EqualizerSettings = EqualizerSettings(),
     val equalizerUserPresets: List<EqualizerUserPreset> = emptyList(),
+    val showArtistInfo: Boolean = false,
+    val showArtistImages: Boolean = true,
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -183,6 +185,8 @@ internal object SettingsKeys {
     private val eqPreamp = floatPreferencesKey("eq_preamp_db")
     private val eqGains = stringPreferencesKey("eq_gains_db")
     private val eqUserPresets = stringPreferencesKey("eq_user_presets")
+    private val showArtistInfo = booleanPreferencesKey("show_artist_info")
+    private val showArtistImages = booleanPreferencesKey("show_artist_images")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -236,6 +240,8 @@ internal object SettingsKeys {
                 gainsDb = decodeGains(preferences[eqGains]),
             ),
             equalizerUserPresets = decodeUserPresets(preferences[eqUserPresets]),
+            showArtistInfo = preferences[showArtistInfo] ?: defaults.showArtistInfo,
+            showArtistImages = preferences[showArtistImages] ?: defaults.showArtistImages,
         )
     }
 
@@ -284,6 +290,8 @@ internal object SettingsKeys {
         preferences[eqPreamp] = settings.equalizer.preampDb
         preferences[eqGains] = encodeGains(settings.equalizer.gainsDb)
         preferences[eqUserPresets] = encodeUserPresets(settings.equalizerUserPresets)
+        preferences[showArtistInfo] = settings.showArtistInfo
+        preferences[showArtistImages] = settings.showArtistImages
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */

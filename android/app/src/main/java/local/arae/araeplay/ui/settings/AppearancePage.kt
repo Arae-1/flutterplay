@@ -108,6 +108,18 @@ fun AppearancePage(settings: AppSettings, model: SettingsModel, onBack: () -> Un
             checked = settings.pureBlack,
             onChange = { value -> model.change { it.copy(pureBlack = value) } },
         )
+        SectionLabel(stringResource(R.string.settings_artist_page))
+        SwitchRow(
+            label = stringResource(R.string.settings_show_artist_images),
+            checked = settings.showArtistImages,
+            onChange = { value -> model.change { it.copy(showArtistImages = value) } },
+        )
+        SwitchRow(
+            label = stringResource(R.string.settings_show_artist_info),
+            summary = stringResource(R.string.settings_show_artist_info_summary),
+            checked = settings.showArtistInfo,
+            onChange = { value -> model.change { it.copy(showArtistInfo = value) } },
+        )
     }
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.search
 
+import local.arae.araeplay.ui.common.LocalSettings
 import local.arae.araeplay.ui.common.PressShapes
 import local.arae.araeplay.ui.common.PressSurface
 import androidx.compose.foundation.horizontalScroll
@@ -241,6 +242,7 @@ private fun Results(
         ListMessage(stringResource(R.string.empty_search))
         return
     }
+    val showArtistImages = LocalSettings.current.showArtistImages
     LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         // The best artist has a card. With the filter "Artists" every artist has a row.
         if (filter == SearchFilter.All) {
@@ -248,7 +250,7 @@ private fun Results(
                 item(key = "best-artist") {
                     BestArtist(
                         name = artist.name,
-                        coverArtId = artist.coverArtId,
+                        coverArtId = if (showArtistImages) artist.coverArtId else "",
                         albumCount = artist.albumCount,
                         onClick = { onArtist(artist.id) },
                     )
@@ -261,7 +263,7 @@ private fun Results(
                     title = artist.name,
                     subtitle = countText(R.plurals.count_albums, artist.albumCount),
                     onClick = { onArtist(artist.id) },
-                    leading = { RowCover(artist.coverArtId, shape = CircleShape) },
+                    leading = { RowCover(if (showArtistImages) artist.coverArtId else "", shape = CircleShape) },
                 )
             }
         }

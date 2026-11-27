@@ -427,4 +427,14 @@
     <string name="settings_private_mode">Private mode</string>
     <string name="settings_private_mode_summary">Plays are not scrobbled while on</string>
     <string name="mode_private">Private mode</string>
+    <string name="settings_artist_page">Artists</string>
+    <string name="settings_show_artist_images">Show artist images</string>
+    <string name="settings_show_artist_info">Show artist info</string>
+    <string name="settings_show_artist_info_summary">Navidrome may fetch information from outside services</string>
+    <string name="artist_info_title">Artist info</string>
+    <string name="artist_info_show_more">Show more</string>
+    <string name="artist_info_show_less">Show less</string>
+    <string name="artist_info_last_fm">Last.fm</string>
+    <string name="artist_info_musicbrainz">MusicBrainz</string>
+    <string name="artist_info_similar_artists">Similar artists</string>
 </resources>

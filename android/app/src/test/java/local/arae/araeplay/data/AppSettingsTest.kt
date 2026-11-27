@@ -35,6 +35,8 @@ class AppSettingsTest {
         assertEquals(true, settings.scrobbleEnabled)
         assertEquals(false, settings.privateMode)
         assertEquals(PlayModeSettings(ShuffleStyle.Random, 1, autoContinue = false, pitchCorrection = true), settings.playModes)
+        assertEquals(false, settings.showArtistInfo)
+        assertEquals(true, settings.showArtistImages)
     }
 
     @Test
@@ -80,6 +82,8 @@ class AppSettingsTest {
             scrobbleEnabled = false,
             privateMode = true,
             playModes = PlayModeSettings(ShuffleStyle.Weighted, repeatCount = 5, autoContinue = true, pitchCorrection = false),
+            showArtistInfo = true,
+            showArtistImages = false,
         )
         val preferences = mutablePreferencesOf()
         SettingsKeys.write(preferences, changed)

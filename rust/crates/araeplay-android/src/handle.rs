@@ -15,9 +15,9 @@ use url::Url;
 use crate::equalizer::{EqSettingsView, EqualizerPresetView, EqualizerStateView};
 
 use crate::library::{
-    AlbumListKind, AlbumPage, AlbumRow, ArtistPage, ArtistRow, GenrePage, LibraryError, ListFilter,
-    ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, SongRow, SortOrder,
-    artist_query, page_request,
+    AlbumListKind, AlbumPage, AlbumRow, ArtistInfoResult, ArtistPage, ArtistRow, GenrePage,
+    LibraryError, ListFilter, ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart,
+    SongPage, SongRow, SortOrder, artist_query, page_request,
 };
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
@@ -785,6 +785,30 @@ impl CoreHandle {
         Ok(page.items.first().map(ArtistRow::from))
     }
 
+    /// Cached information about an artist (biography, links, similar artists).
+    pub async fn artist_info(&self, artist_id: String) -> Result<ArtistInfoResult, LibraryError> {
+        let view = self.core.artist_info(artist_id).await?;
+        Ok(ArtistInfoResult::from(&view))
+    }
+
+    /// Ask the server for information about an artist and store it in the cache.
+    /// Returns the cached view if offline or if the cached entry is still fresh.
+    pub async fn refresh_artist_info(
+        &self,
+        artist_id: String,
+        count: u32,
+    ) -> Result<ArtistInfoResult, LibraryError> {
+        let view = match self.core.refresh_artist_info(artist_id.clone()).await? {
+            Some(view) => view,
+            None => self.core.artist_info(artist_id).await?,
+        };
+        let mut result = ArtistInfoResult::from(&view);
+        if count > 0 && result.similar_artists.len() > count as usize {
+            result.similar_artists.truncate(count as usize);
+        }
+        Ok(result)
+    }
+
     /// One playlist of the library cache, or `None` when the cache has no playlist with the id.
     pub async fn playlist(&self, id: String) -> Result<Option<PlaylistRow>, LibraryError> {
         let user_name = self.user_name();
@@ -1317,5 +1341,53 @@ mod tests {
                 .last_session()
                 .is_some_and(|session| !session.syncing && session.last_sync.is_some())
         });
+    }
+
+    #[test]
+    fn artist_info_loads_from_cache_and_refreshes_from_server() {
+        let fixture =
+            crate::test_support::Fixture::start(araeplay_testserver::FakeServerOptions::default());
+        let artists = crate::test_support::block_on(fixture.handle.artists(
+            crate::test_support::plain_filter(false),
+            0,
+            10,
+        ))
+        .expect("artists");
+        let artist_id = artists
+            .rows
+            .first()
+            .expect("at least one artist")
+            .id
+            .clone();
+
+        // Cache is empty before refresh.
+        let cached = crate::test_support::block_on(fixture.handle.artist_info(artist_id.clone()))
+            .expect("artist_info");
+        assert_eq!(cached.fetched_at_ms, 0);
+        assert!(cached.biography.is_empty());
+
+        // Refresh fetches from the server and caches it.
+        let refreshed = crate::test_support::block_on(
+            fixture.handle.refresh_artist_info(artist_id.clone(), 20),
+        )
+        .expect("refresh_artist_info");
+        assert!(refreshed.fetched_at_ms > 0);
+        assert!(
+            !refreshed.biography.is_empty()
+                || !refreshed.last_fm_url.is_empty()
+                || !refreshed.musicbrainz_id.is_empty()
+                || !refreshed.similar_artists.is_empty()
+        );
+
+        // Subsequent artist_info returns the cached data.
+        let after = crate::test_support::block_on(fixture.handle.artist_info(artist_id.clone()))
+            .expect("artist_info after refresh");
+        assert_eq!(after, refreshed);
+
+        // A second refresh within the lifetime returns the cached entry cleanly.
+        let limited =
+            crate::test_support::block_on(fixture.handle.refresh_artist_info(artist_id, 1))
+                .expect("refresh_artist_info with limit");
+        assert!(limited.similar_artists.len() <= 1);
     }
 }
