@@ -110,6 +110,7 @@ fun GroupScreen(
         if (state?.inGroup == true) {
             wasInGroup = true
         } else if (wasInGroup && state != null && !state.inGroup) {
+            wasInGroup = false
             onBack()
         }
     }
@@ -383,6 +384,7 @@ fun GroupScreen(
             } else {
                 OutlinedButton(
                     onClick = {
+                        wasInGroup = false
                         core.groupLeave()
                         core.postMessage(resources.getString(R.string.group_you_left))
                         onBack()
@@ -406,6 +408,7 @@ fun GroupScreen(
                 Button(
                     onClick = {
                         confirmEndOpen = false
+                        wasInGroup = false
                         core.groupLeave()
                         onBack()
                     },

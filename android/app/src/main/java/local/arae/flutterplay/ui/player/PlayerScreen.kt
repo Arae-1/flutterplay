@@ -9,11 +9,14 @@ import local.arae.flutterplay.ui.common.MenuEntry
 import local.arae.flutterplay.ui.common.AppMenu
 import local.arae.flutterplay.ui.common.nowPlayingState
 import androidx.annotation.DrawableRes
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.togetherWith
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.unit.IntSize
+import local.arae.flutterplay.ui.common.LocalReducedMotion
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.ui.geometry.CornerRadius
@@ -173,9 +176,6 @@ private val ThumbGap = 16.dp
 
 /** How far the expanded panel shrinks while the back gesture runs, at full progress. */
 private const val PanelBackScaleDrop = 0.08f
-
-/** The scale at which the panel starts when the queue opens or closes. */
-private const val ExpandScale = 0.94f
 private val Speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private val SleepMinutes = listOf(15, 30, 45, 60, 90)
 
@@ -227,82 +227,110 @@ fun PlayerScreen(
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
-        AnimatedContent(
-            targetState = expanded,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = {
-                (fadeIn(motion.defaultEffectsSpec()) + scaleIn(motion.defaultSpatialSpec(), initialScale = ExpandScale)) togetherWith
-                    fadeOut(motion.fastEffectsSpec())
-            },
-            label = "queuePanel",
-        ) { isExpanded ->
-            Column(modifier = Modifier.fillMaxSize()) {
-                TopBar(
-                    current,
-                    lyricsOpen = lyricsOpen,
-                    onClose = onClose,
-                    onLyrics = {
-                        lyricsOpen = !lyricsOpen
-                        if (isExpanded) onExpandedChange(false)
-                    },
-                    onMore = { overflowOpen = true },
-                )
-                GroupReconnectBanner(visible = inGroup && groupState?.reconnecting == true)
-                if (isExpanded) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = SideMargin).padding(top = 8.dp, bottom = 16.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        CoverImage(current.song.coverArtId, 104.dp, Modifier.size(104.dp), RoundedCornerShape(16.dp))
-                        Spacer(Modifier.width(16.dp))
-                        Heading(
-                            row = current,
-                            modifier = Modifier.weight(1f),
-                            onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
-                            onAlbum = { onAlbum(current.song.albumId); onClose() },
-                            onArtist = { onArtist(current.song.artistId); onClose() },
-                        )
-                    }
-                } else if (lyricsOpen) {
-                    LyricsPanel(core = core, song = current.song, position = position, modifier = Modifier.weight(1f))
+        val reducedMotion = LocalReducedMotion.current
+        val spatialSpec = if (reducedMotion) snap<IntSize>() else motion.defaultSpatialSpec<IntSize>()
+        val effectsSpec = if (reducedMotion) snap<Float>() else motion.defaultEffectsSpec<Float>()
+        val fastEffectsSpec = if (reducedMotion) snap<Float>() else motion.fastEffectsSpec<Float>()
+        val panelTopPadding by animateDpAsState(
+            targetValue = if (expanded) 8.dp else 26.dp,
+            animationSpec = if (reducedMotion) snap() else motion.defaultSpatialSpec(),
+            label = "panelTopPadding",
+        )
+
+        Column(modifier = Modifier.fillMaxSize()) {
+            TopBar(
+                current,
+                lyricsOpen = lyricsOpen,
+                onClose = onClose,
+                onLyrics = {
+                    lyricsOpen = !lyricsOpen
+                    if (expanded) onExpandedChange(false)
+                },
+                onMore = { overflowOpen = true },
+            )
+            GroupReconnectBanner(visible = inGroup && groupState?.reconnecting == true)
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(spatialSpec, expandFrom = Alignment.Top) + fadeIn(effectsSpec),
+                exit = shrinkVertically(spatialSpec, shrinkTowards = Alignment.Top) + fadeOut(fastEffectsSpec),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = SideMargin).padding(top = 8.dp, bottom = 16.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    CoverImage(current.song.coverArtId, 104.dp, Modifier.size(104.dp), RoundedCornerShape(16.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Heading(
+                        row = current,
+                        modifier = Modifier.weight(1f),
+                        onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
+                        onAlbum = { onAlbum(current.song.albumId); onClose() },
+                        onArtist = { onArtist(current.song.artistId); onClose() },
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = !expanded,
+                modifier = if (!expanded) Modifier.weight(1f) else Modifier,
+                enter = expandVertically(spatialSpec) + fadeIn(effectsSpec),
+                exit = shrinkVertically(spatialSpec) + fadeOut(fastEffectsSpec),
+            ) {
+                if (lyricsOpen) {
+                    LyricsPanel(core = core, song = current.song, position = position, modifier = Modifier.fillMaxSize())
                 } else {
                     CoverZone(
                         row = current,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                         onSwipeDown = onClose,
                     )
                 }
+            }
+            Column(
+                modifier = Modifier
+                    .then(if (expanded) Modifier.weight(1f) else Modifier)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        val scale = 1f - PanelBackScaleDrop * panelBackProgress()
+                        scaleX = scale
+                        scaleY = scale
+                        transformOrigin = TransformOrigin(0.5f, 1f)
+                    }
+                    .clip(PanelShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(start = SideMargin, end = SideMargin, top = panelTopPadding, bottom = 14.dp)
+                    .navigationBarsPadding(),
+            ) {
                 Column(
-                    modifier = Modifier
-                        .then(if (isExpanded) Modifier.weight(1f) else Modifier)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val scale = 1f - PanelBackScaleDrop * panelBackProgress()
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = TransformOrigin(0.5f, 1f)
-                        }
-                        .clip(PanelShape)
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .padding(start = SideMargin, end = SideMargin, top = if (isExpanded) 8.dp else 26.dp, bottom = 14.dp)
-                        .navigationBarsPadding(),
+                    modifier = Modifier.verticalSwipe(
+                        onUp = { onExpandedChange(true) },
+                        onDown = { if (expanded) onExpandedChange(false) },
+                    ),
                 ) {
-                    Column(
-                        modifier = Modifier.verticalSwipe(
-                            onUp = { onExpandedChange(true) },
-                            onDown = { if (isExpanded) onExpandedChange(false) },
-                        ),
+                    AnimatedVisibility(
+                        visible = expanded,
+                        enter = expandVertically(spatialSpec, expandFrom = Alignment.Top) + fadeIn(effectsSpec),
+                        exit = shrinkVertically(spatialSpec, shrinkTowards = Alignment.Top) + fadeOut(fastEffectsSpec),
                     ) {
-                        if (isExpanded) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .padding(bottom = 12.dp)
                                     .size(width = 40.dp, height = 4.dp)
                                     .clip(CircleShape)
                                     .background(MaterialTheme.colorScheme.outline),
                             )
-                        } else {
+                        }
+                    }
+                    AnimatedVisibility(
+                        visible = !expanded,
+                        enter = expandVertically(spatialSpec, expandFrom = Alignment.Top) + fadeIn(effectsSpec),
+                        exit = shrinkVertically(spatialSpec, shrinkTowards = Alignment.Top) + fadeOut(fastEffectsSpec),
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Heading(
                                 row = current,
                                 modifier = Modifier.fillMaxWidth(),
@@ -316,45 +344,52 @@ fun PlayerScreen(
                                 VisualiserStrip(settings = visualiserSettings)
                             }
                         }
-                        // The touch area of the line is 48 dp high, 9 dp more than the line at each side. The gaps are smaller by the same size.
-                        Spacer(Modifier.height(5.dp))
-                        SeekBar(
-                            position = position,
-                            durationMs = state.durationMs,
-                            playing = state.playing,
-                            hold = core.seekHold,
-                            enabled = canControl,
-                            onSeek = { if (canControl) core.seek(it) else core.postMessage(hostControlsText) },
-                        )
-                        Spacer(Modifier.height(9.dp))
-                        Cluster(
-                            playing = state.playing,
-                            shuffle = state.shuffle,
-                            repeat = state.repeat,
-                            repeatCount = state.repeatCount,
-                            enabled = canControl,
-                            onShuffle = { if (canControl) core.library.setShuffle(!state.shuffle) else core.postMessage(hostControlsText) },
-                            onPrevious = { if (canControl) core.library.previous() else core.postMessage(hostControlsText) },
-                            onPlayPause = { if (canControl) core.library.togglePlayPause() else core.postMessage(hostControlsText) },
-                            onNext = { if (canControl) core.library.next() else core.postMessage(hostControlsText) },
-                            onRepeat = { if (canControl) core.library.setRepeat(state.repeat.next()) else core.postMessage(hostControlsText) },
-                        )
-                        Spacer(Modifier.height(18.dp))
-                        Chips(
-                            core = core,
-                            row = current,
-                            stream = stream,
-                            queueSize = queue.size,
-                            index = state.queueIndex?.toInt() ?: 0,
-                            player = state,
-                            sleep = sleep,
-                            inGroup = inGroup,
-                            groupName = groupState?.groupName.orEmpty(),
-                            onQueue = { onExpandedChange(!isExpanded) },
-                            onGroup = { onGroup(); onClose() },
-                        )
                     }
-                    if (isExpanded) {
+                    // The touch area of the line is 48 dp high, 9 dp more than the line at each side. The gaps are smaller by the same size.
+                    Spacer(Modifier.height(5.dp))
+                    SeekBar(
+                        position = position,
+                        durationMs = state.durationMs,
+                        playing = state.playing,
+                        hold = core.seekHold,
+                        enabled = canControl,
+                        onSeek = { if (canControl) core.seek(it) else core.postMessage(hostControlsText) },
+                    )
+                    Spacer(Modifier.height(9.dp))
+                    Cluster(
+                        playing = state.playing,
+                        shuffle = state.shuffle,
+                        repeat = state.repeat,
+                        repeatCount = state.repeatCount,
+                        enabled = canControl,
+                        onShuffle = { if (canControl) core.library.setShuffle(!state.shuffle) else core.postMessage(hostControlsText) },
+                        onPrevious = { if (canControl) core.library.previous() else core.postMessage(hostControlsText) },
+                        onPlayPause = { if (canControl) core.library.togglePlayPause() else core.postMessage(hostControlsText) },
+                        onNext = { if (canControl) core.library.next() else core.postMessage(hostControlsText) },
+                        onRepeat = { if (canControl) core.library.setRepeat(state.repeat.next()) else core.postMessage(hostControlsText) },
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Chips(
+                        core = core,
+                        row = current,
+                        stream = stream,
+                        queueSize = queue.size,
+                        index = state.queueIndex?.toInt() ?: 0,
+                        player = state,
+                        sleep = sleep,
+                        inGroup = inGroup,
+                        groupName = groupState?.groupName.orEmpty(),
+                        onQueue = { onExpandedChange(!expanded) },
+                        onGroup = { onGroup(); onClose() },
+                    )
+                }
+                AnimatedVisibility(
+                    visible = expanded,
+                    modifier = Modifier.weight(1f, fill = false),
+                    enter = expandVertically(spatialSpec, expandFrom = Alignment.Top) + fadeIn(effectsSpec),
+                    exit = shrinkVertically(spatialSpec, shrinkTowards = Alignment.Top) + fadeOut(fastEffectsSpec),
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
                         Spacer(Modifier.height(12.dp))
                         // The panel shows the play order. A tap plays the song at its row in the list of the core.
                         val shown = panelRows(queue, upNextIds, entryId, state.shuffle)

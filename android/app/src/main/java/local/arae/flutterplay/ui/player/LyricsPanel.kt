@@ -4,6 +4,7 @@ package local.arae.flutterplay.ui.player
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -11,6 +12,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -33,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,7 +44,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,7 +65,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import local.arae.flutterplay.R
 import local.arae.flutterplay.core.LyricWordView
@@ -149,7 +157,82 @@ private fun LyricsList(found: LyricsState.Found, position: State<Long>, onSeek: 
         val index = current ?: return@LaunchedEffect
         if (follow) listState.animateScrollToItem(index, -(listState.layoutInfo.viewportSize.height / FOLLOW_SHARE))
     }
-    Box(Modifier.fillMaxSize()) {
+
+    val reducedMotion = LocalReducedMotion.current
+    val glideOffset = remember { Animatable(0f) }
+    val glideHeight = remember { Animatable(0f) }
+    var lastActiveIndex by remember(found) { mutableStateOf<Int?>(null) }
+    var lastActiveTop by remember(found) { mutableFloatStateOf(0f) }
+    var lastActiveHeight by remember(found) { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(current, reducedMotion) {
+        val targetIndex = current
+        if (targetIndex == null) {
+            lastActiveIndex = null
+            return@LaunchedEffect
+        }
+        val newItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        if (newItem == null) {
+            glideOffset.snapTo(0f)
+            lastActiveIndex = targetIndex
+            return@LaunchedEffect
+        }
+        val newTop = newItem.offset.toFloat()
+        val newHeight = newItem.size.toFloat()
+        val prevIndex = lastActiveIndex
+        if (prevIndex != null && prevIndex != targetIndex && !reducedMotion && lastActiveHeight > 0f) {
+            val visualOldTop = lastActiveTop + glideOffset.value
+            val visualOldHeight = if (glideHeight.isRunning) glideHeight.value else lastActiveHeight
+            glideOffset.snapTo(visualOldTop - newTop)
+            glideHeight.snapTo(visualOldHeight)
+            lastActiveIndex = targetIndex
+            lastActiveTop = newTop
+            lastActiveHeight = newHeight
+            val spec = spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+            coroutineScope {
+                launch { glideOffset.animateTo(0f, spec) }
+                launch { glideHeight.animateTo(newHeight, spec) }
+            }
+        } else {
+            glideOffset.snapTo(0f)
+            glideHeight.snapTo(newHeight)
+            lastActiveIndex = targetIndex
+            lastActiveTop = newTop
+            lastActiveHeight = newHeight
+        }
+    }
+
+    Box(Modifier.fillMaxSize().clipToBounds()) {
+        val highlightColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = ACTIVE_HIGHLIGHT_ALPHA)
+        Canvas(Modifier.fillMaxSize()) {
+            val activeIndex = current ?: return@Canvas
+            val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
+            val topPx: Float
+            val heightPx: Float
+            if (lastActiveIndex != null && lastActiveIndex != activeIndex && lastActiveHeight > 0f) {
+                topPx = lastActiveTop + glideOffset.value
+                heightPx = if (glideHeight.isRunning) glideHeight.value else lastActiveHeight
+            } else if (item != null) {
+                lastActiveIndex = activeIndex
+                lastActiveTop = item.offset.toFloat()
+                lastActiveHeight = item.size.toFloat()
+                topPx = item.offset.toFloat() + glideOffset.value
+                heightPx = if (glideHeight.isRunning) glideHeight.value else item.size.toFloat()
+            } else {
+                return@Canvas
+            }
+            val horizontalPadPx = 8.dp.toPx()
+            val radiusPx = HighlightRadius.toPx()
+            drawRoundRect(
+                color = highlightColor,
+                topLeft = Offset(horizontalPadPx, topPx),
+                size = Size(size.width - horizontalPadPx * 2f, heightPx),
+                cornerRadius = CornerRadius(radiusPx, radiusPx),
+            )
+        }
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(vertical = 24.dp),
@@ -201,17 +284,11 @@ private fun SyncedLine(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val reducedMotion = LocalReducedMotion.current
-    val highlightColor by animateColorAsState(
-        targetValue = if (current) MaterialTheme.colorScheme.primaryContainer.copy(alpha = ACTIVE_HIGHLIGHT_ALPHA) else Color.Transparent,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = LINE_COLOR_MS),
-        label = "lyricHighlight",
-    )
     PressSurface(
         onClick = onClick,
         onClickLabel = stringResource(R.string.lyrics_seek),
         shapes = PressShapes(HighlightRadius, LinePressedRadius),
-        color = highlightColor,
+        color = Color.Transparent,
         contentAlignment = Alignment.CenterStart,
         modifier = modifier
             .fillMaxWidth()
@@ -272,6 +349,7 @@ private fun WordSyncedLineText(
 @Composable
 private fun LineText(text: String, current: Boolean, modifier: Modifier = Modifier) {
     val reducedMotion = LocalReducedMotion.current
+    val animSpec = if (reducedMotion) snap<Float>() else tween<Float>(durationMillis = LINE_COLOR_MS)
     val color by animateColorAsState(
         targetValue = if (current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         animationSpec = if (reducedMotion) snap() else tween(durationMillis = LINE_COLOR_MS),
@@ -279,12 +357,12 @@ private fun LineText(text: String, current: Boolean, modifier: Modifier = Modifi
     )
     val alpha by animateFloatAsState(
         targetValue = if (current) 1f else INACTIVE_LINE_ALPHA,
-        animationSpec = if (reducedMotion) snap() else tween(durationMillis = LINE_COLOR_MS),
+        animationSpec = animSpec,
         label = "lyricLineAlpha",
     )
     val scale by animateFloatAsState(
         targetValue = if (current) ACTIVE_LINE_SCALE else INACTIVE_LINE_SCALE,
-        animationSpec = if (reducedMotion) snap() else spring(stiffness = Spring.StiffnessMediumLow),
+        animationSpec = animSpec,
         label = "lyricLineScale",
     )
     Text(
@@ -319,9 +397,9 @@ private fun rememberSyncedPositionMs(
 }
 
 private const val LYRICS_TICK_MS = 50L
-private const val LINE_COLOR_MS = 320
+private const val LINE_COLOR_MS = 260
 private const val ACTIVE_HIGHLIGHT_ALPHA = 0.28f
 private const val INACTIVE_LINE_ALPHA = 0.42f
-private const val ACTIVE_LINE_SCALE = 1.03f
-private const val INACTIVE_LINE_SCALE = 0.94f
+private const val ACTIVE_LINE_SCALE = 1.0f
+private const val INACTIVE_LINE_SCALE = 0.96f
 private val HighlightRadius = 14.dp

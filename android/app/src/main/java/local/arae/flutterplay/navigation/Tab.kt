@@ -31,6 +31,6 @@ enum class Tab(
 
         /** The tab that a back stack shows: the last tab key of the stack. A list or a detail screen belongs to the tab below it. */
         fun ofStack(stack: List<NavKey>): Tab =
-            stack.asReversed().firstNotNullOf { (it as? Destination)?.let(::ofDestination) }
+            stack.asReversed().firstNotNullOfOrNull { (it as? Destination)?.let(::ofDestination) } ?: Home
     }
 }

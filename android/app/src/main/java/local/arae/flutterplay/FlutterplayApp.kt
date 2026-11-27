@@ -212,7 +212,7 @@ fun FlutterplayApp() {
             incomingShareText = text
         }
     }
-    val back: () -> Unit = { backStack.removeLastOrNull() }
+    val back: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
     val openAlbum: (String) -> Unit = { open(Destination.AlbumDetail(it)) }
     val openArtist: (String) -> Unit = { open(Destination.ArtistDetail(it)) }
 
