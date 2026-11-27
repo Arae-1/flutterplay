@@ -31,6 +31,7 @@ import local.arae.araeplay.core.NoticeView
 import local.arae.araeplay.core.OfflineKindView
 import local.arae.araeplay.core.OfflineView
 import local.arae.araeplay.core.PlayerView
+import local.arae.araeplay.core.PlaylistExportView
 import local.arae.araeplay.core.QueueChange
 import local.arae.araeplay.core.QueueRow
 import local.arae.araeplay.core.ScrobbleView
@@ -74,6 +75,14 @@ class CoreSession(
      * as a short message. A message that comes while nobody collects is lost, which is right: it is about something that just happened.
      */
     val notices: SharedFlow<NoticeView> = noticeEvents.asSharedFlow()
+
+    private val playlistExportEvents = MutableSharedFlow<PlaylistExportView>(
+        extraBufferCapacity = EVENT_BUFFER,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    /** Results of `CoreHandle.exportPlaylistCode`. */
+    val playlistExports: SharedFlow<PlaylistExportView> = playlistExportEvents.asSharedFlow()
 
     private val libraryRevisionState = MutableStateFlow(0L)
 
@@ -197,6 +206,7 @@ class CoreSession(
             is CoreUpdate.Downloads -> downloadsState.value = update.downloads
             is CoreUpdate.Equalizer -> equalizerState.value = update.state
             is CoreUpdate.Scrobble -> scrobbleState.value = update.scrobble
+            is CoreUpdate.PlaylistExport -> playlistExportEvents.tryEmit(update.export)
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
         if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged) updateEvents.tryEmit(update)

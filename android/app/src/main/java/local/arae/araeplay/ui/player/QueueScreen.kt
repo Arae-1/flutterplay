@@ -7,6 +7,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,14 +46,20 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.araeplay.R
 import local.arae.araeplay.core.QueueRow
+import local.arae.araeplay.core.ShareCodeException
+import local.arae.araeplay.core.encodeQueueCode
 import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.ui.common.AppMenu
 import local.arae.araeplay.ui.common.DragHandle
 import local.arae.araeplay.ui.common.ListMessage
+import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.PressSurface
 import local.arae.araeplay.ui.common.RowPressedRadius
 import local.arae.araeplay.ui.common.RowRadius
 import local.arae.araeplay.ui.common.RowCover
 import local.arae.araeplay.ui.common.ScreenMargin
+import local.arae.araeplay.ui.common.ShareCodeDialog
+import local.arae.araeplay.ui.common.ShareImportDialog
 import local.arae.araeplay.ui.common.bottomListPadding
 import local.arae.araeplay.ui.common.countText
 import local.arae.araeplay.ui.common.draggedRow
@@ -64,6 +71,7 @@ import local.arae.araeplay.ui.common.targetRow
 object QueueTags {
     const val List = "queue-list"
     const val Clear = "queue-clear"
+    const val Menu = "queue-menu"
 }
 
 private val UpNextRowHeight = 72.dp
@@ -81,6 +89,9 @@ fun QueueScreen(core: CoreSession) {
     val upNext = remember(queue, upNextIds, currentId, shuffle) { upNextRows(queue, upNextIds, currentId, shuffle) }
     var saving by remember { mutableStateOf(false) }
     var modesOpen by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var sharingCode by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
 
@@ -101,6 +112,29 @@ fun QueueScreen(core: CoreSession) {
                 )
                 TextButton(onClick = { core.library.queueClear() }, shapes = ButtonDefaults.shapes(), modifier = Modifier.testTag(QueueTags.Clear)) {
                     Text(stringResource(R.string.queue_clear))
+                }
+                Box {
+                    IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(QueueTags.Menu)) {
+                        Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))
+                    }
+                    AppMenu(
+                        expanded = menuOpen,
+                        onDismiss = { menuOpen = false },
+                        entries = buildList {
+                            if (queue.isNotEmpty()) {
+                                add(
+                                    MenuEntry(
+                                        stringResource(R.string.share_queue),
+                                        onClick = {
+                                            val encoded = runCatching { encodeQueueCode(queue.map { it.song.id }) }.getOrNull()
+                                            if (encoded != null) sharingCode = encoded
+                                        },
+                                    ),
+                                )
+                            }
+                            add(MenuEntry(stringResource(R.string.share_import_queue_or_file), onClick = { importing = true }))
+                        },
+                    )
                 }
             }
         }
@@ -230,6 +264,21 @@ fun QueueScreen(core: CoreSession) {
                 core.library.playlistCreateFromQueue(name)
                 saving = false
             },
+        )
+    }
+    sharingCode?.let { code ->
+        ShareCodeDialog(
+            title = stringResource(R.string.share_queue_title),
+            code = code,
+            defaultFileName = "araeplay-queue.txt",
+            onDismiss = { sharingCode = null },
+        )
+    }
+    if (importing) {
+        ShareImportDialog(
+            core = core,
+            title = stringResource(R.string.share_import_title),
+            onDismiss = { importing = false },
         )
     }
 }

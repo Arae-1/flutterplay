@@ -75,6 +75,7 @@ import local.arae.araeplay.navigation.Tab
 import local.arae.araeplay.ui.common.ListPage
 import local.arae.araeplay.ui.common.NoticeHost
 import local.arae.araeplay.ui.common.OfflineBar
+import local.arae.araeplay.ui.common.ShareImportDialog
 import local.arae.araeplay.ui.downloads.DownloadsScreen
 import local.arae.araeplay.navigation.SettingsPage
 import local.arae.araeplay.data.offlineBarShown
@@ -181,6 +182,15 @@ fun AraeplayApp() {
         if (downloadsRequested) {
             app.downloadsRequested.value = false
             backStack.selectTab(Destination.Downloads)
+        }
+    }
+    var incomingShareText by rememberSaveable { mutableStateOf<String?>(null) }
+    val sharedTextRequested by app.sharedTextRequested.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedTextRequested) {
+        val text = sharedTextRequested
+        if (text != null) {
+            app.sharedTextRequested.value = null
+            incomingShareText = text
         }
     }
     val back: () -> Unit = { backStack.removeLastOrNull() }
@@ -433,6 +443,14 @@ fun AraeplayApp() {
             onEqualizer = { open(Destination.Equalizer) },
         )
         picking?.let { songIds -> PlaylistPicker(core, songIds) { picking = null } }
+        incomingShareText?.let { text ->
+            ShareImportDialog(
+                core = core,
+                title = stringResource(R.string.share_import_title),
+                initialText = text,
+                onDismiss = { incomingShareText = null },
+            )
+        }
         NoticeHost(core, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp).padding(bottom = bottomInset))
     }
   }

@@ -21,18 +21,30 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         startServiceWhenPlaybackStarts()
         requestDownloadsScreen(intent)
+        handleIncomingShare(intent)
         setContent { AraeplayRoot() }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         requestDownloadsScreen(intent)
+        handleIncomingShare(intent)
     }
 
     /** The notification of the downloads opens the screen "Downloads". The shell shows it when it runs. */
     private fun requestDownloadsScreen(intent: Intent?) {
         if (intent?.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false) == true) {
             (application as AraeplayApplication).downloadsRequested.value = true
+        }
+    }
+
+    /** Incoming `ACTION_SEND` (`text/plain`) delivers a queue or playlist code to the app shell. */
+    private fun handleIncomingShare(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val text = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            if (!text.isNullOrEmpty()) {
+                (application as AraeplayApplication).sharedTextRequested.value = text
+            }
         }
     }
 

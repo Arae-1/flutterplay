@@ -9,6 +9,7 @@ use crate::equalizer::EqualizerStateView;
 use crate::notices::NoticeView;
 use crate::offline::{DownloadsView, OfflineView};
 use crate::playback::{PlayerView, QueueChange, SleepView, StreamView};
+use crate::sharing::PlaylistExportView;
 
 /// Where the session is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -120,6 +121,10 @@ pub enum CoreUpdate {
     /// The scrobble settings changed.
     Scrobble {
         scrobble: ScrobbleView,
+    },
+    /// A playlist code export finished or failed.
+    PlaylistExport {
+        export: PlaylistExportView,
     },
 }
 

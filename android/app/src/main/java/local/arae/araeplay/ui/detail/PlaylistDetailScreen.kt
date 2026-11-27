@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.detail
 
+import android.widget.Toast
 import androidx.compose.material3.IconButtonDefaults
 import local.arae.araeplay.ui.common.MenuEntry
 import local.arae.araeplay.ui.common.AppMenu
+import local.arae.araeplay.ui.common.LocalCore
+import local.arae.araeplay.ui.common.ShareCodeDialog
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -29,6 +34,7 @@ import local.arae.araeplay.ui.player.LocalPlaybackActions
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.ListFilter
 import local.arae.araeplay.core.PinKindView
+import local.arae.araeplay.core.PlaylistExportView
 import local.arae.araeplay.core.PlaylistRow
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.data.CoreSession
@@ -93,6 +99,8 @@ class PlaylistDetailViewModel(private val core: CoreSession, val id: String) : V
 
     fun delete() = core.library.playlistDelete(id)
 
+    fun exportCode() = core.library.exportPlaylistCode(id)
+
     fun removeAt(row: Int) = core.library.playlistRemoveAt(id, row.toUInt())
 
     /** Move the song at [from] to [to]. The list shows the new order at once. */
@@ -120,10 +128,27 @@ fun PlaylistDetailScreen(
 ) {
     val playlist = model.playlist
     val owned = playlist?.owned == true
+    val core = LocalCore.current
+    val context = LocalContext.current
     val actions = LocalPlaybackActions.current
     val songs = model.songs
     val state = rememberLazyListState()
     var dialog by remember { mutableStateOf<PlaylistDialog?>(null) }
+    var awaitingExport by remember { mutableStateOf(false) }
+    var exportedShare by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val exportFailedText = stringResource(R.string.share_export_failed)
+
+    LaunchedEffect(awaitingExport) {
+        if (!awaitingExport) return@LaunchedEffect
+        core.playlistExports.collect { export ->
+            awaitingExport = false
+            when (export) {
+                is PlaylistExportView.Copied -> exportedShare = export.name to export.code
+                is PlaylistExportView.Failed -> Toast.makeText(context, exportFailedText, Toast.LENGTH_SHORT).show()
+                is PlaylistExportView.Saved -> Unit
+            }
+        }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
     LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") { DetailHero(coverArtId = playlist?.coverArtId.orEmpty(), onBack = onBack) }
@@ -144,14 +169,17 @@ fun PlaylistDetailScreen(
                     PlayListButton(ListFilter(playlistId = model.id))
                     ShuffleListButton(ListFilter(playlistId = model.id))
                     PinToggle(PinKindView.PLAYLIST, model.id)
-                    if (owned) {
-                        PlaylistMenu(
-                            public = playlist.isPublic,
-                            onRename = { dialog = PlaylistDialog.Rename },
-                            onSetPublic = model::setPublic,
-                            onDelete = { dialog = PlaylistDialog.Delete },
-                        )
-                    }
+                    PlaylistMenu(
+                        owned = owned,
+                        public = playlist.isPublic,
+                        onShare = {
+                            awaitingExport = true
+                            model.exportCode()
+                        },
+                        onRename = { dialog = PlaylistDialog.Rename },
+                        onSetPublic = model::setPublic,
+                        onDelete = { dialog = PlaylistDialog.Delete },
+                    )
                 }
             }
         } else if (model.missing) {
@@ -203,6 +231,14 @@ fun PlaylistDetailScreen(
         )
         null -> Unit
     }
+    exportedShare?.let { (name, code) ->
+        ShareCodeDialog(
+            title = stringResource(R.string.share_playlist_title),
+            code = code,
+            defaultFileName = "${name.ifBlank { "araeplay-playlist" }}.txt",
+            onDismiss = { exportedShare = null },
+        )
+    }
 }
 
 /** A song of a playlist of the user: a drag handle to reorder, and "Remove from playlist" in the menu of the song. */
@@ -227,9 +263,16 @@ private fun OwnedSongRow(model: PlaylistDetailViewModel, song: SongRow, index: I
 /** The height of a song row: the cover and the padding of the row. */
 private val PlaylistRowHeight = RowCoverSize + 16.dp
 
-/** The menu of a playlist of the user. */
+/** The menu of a playlist. */
 @Composable
-private fun PlaylistMenu(public: Boolean, onRename: () -> Unit, onSetPublic: (Boolean) -> Unit, onDelete: () -> Unit) {
+private fun PlaylistMenu(
+    owned: Boolean,
+    public: Boolean,
+    onShare: () -> Unit,
+    onRename: () -> Unit,
+    onSetPublic: (Boolean) -> Unit,
+    onDelete: () -> Unit,
+) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlaylistTags.Menu)) {
@@ -238,14 +281,19 @@ private fun PlaylistMenu(public: Boolean, onRename: () -> Unit, onSetPublic: (Bo
         AppMenu(
             expanded = expanded,
             onDismiss = { expanded = false },
-            entries = listOf(
-                MenuEntry(stringResource(R.string.playlist_rename), onClick = onRename),
-                MenuEntry(
-                    stringResource(if (public) R.string.playlist_make_private else R.string.playlist_make_public),
-                    onClick = { onSetPublic(!public) },
-                ),
-                MenuEntry(stringResource(R.string.playlist_delete), onClick = onDelete),
-            ),
+            entries = buildList {
+                add(MenuEntry(stringResource(R.string.share_playlist), onClick = onShare))
+                if (owned) {
+                    add(MenuEntry(stringResource(R.string.playlist_rename), onClick = onRename))
+                    add(
+                        MenuEntry(
+                            stringResource(if (public) R.string.playlist_make_private else R.string.playlist_make_public),
+                            onClick = { onSetPublic(!public) },
+                        ),
+                    )
+                    add(MenuEntry(stringResource(R.string.playlist_delete), onClick = onDelete))
+                }
+            },
         )
     }
 }

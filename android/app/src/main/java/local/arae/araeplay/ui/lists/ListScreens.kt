@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.araeplay.ui.lists
 
+import local.arae.araeplay.ui.common.AppMenu
 import local.arae.araeplay.ui.common.LocalSettings
+import local.arae.araeplay.ui.common.MenuEntry
+import local.arae.araeplay.ui.common.ShareImportDialog
 import local.arae.araeplay.ui.common.rememberOfflineGate
 import local.arae.araeplay.ui.common.itemMotion
 import androidx.compose.foundation.layout.Arrangement
@@ -209,6 +212,8 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
 fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit, onPlaylist: (String) -> Unit) {
     val core = LocalCore.current
     var creating by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
     val offlineGate = rememberOfflineGate()
     ListFrame(
         model = model,
@@ -216,6 +221,18 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
         actions = {
             IconButton(onClick = { offlineGate { creating = true } }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlaylistsTags.New)) {
                 Icon(painterResource(R.drawable.ic_add), contentDescription = stringResource(R.string.picker_new))
+            }
+            Box {
+                IconButton(onClick = { menuOpen = true }, shapes = IconButtonDefaults.shapes(), modifier = Modifier.testTag(PlaylistsTags.Menu)) {
+                    Icon(painterResource(R.drawable.ic_more_vert), contentDescription = stringResource(R.string.action_more_options))
+                }
+                AppMenu(
+                    expanded = menuOpen,
+                    onDismiss = { menuOpen = false },
+                    entries = listOf(
+                        MenuEntry(stringResource(R.string.share_import_playlist), onClick = { importing = true }),
+                    ),
+                )
             }
         },
     ) {
@@ -251,11 +268,19 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
             },
         )
     }
+    if (importing) {
+        ShareImportDialog(
+            core = core,
+            title = stringResource(R.string.share_import_playlist),
+            onDismiss = { importing = false },
+        )
+    }
 }
 
 /** The tags of the controls of the Playlists screen. */
 object PlaylistsTags {
     const val New = "playlist-new"
+    const val Menu = "playlist-list-menu"
 }
 
 /** The albums of the library or of a genre, as a grid of covers. */

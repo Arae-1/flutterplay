@@ -177,6 +177,27 @@ impl Collector {
                 _ => None,
             })
     }
+
+    pub(crate) fn last_playlist_export(&self) -> Option<crate::sharing::PlaylistExportView> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find_map(|update| match update {
+                CoreUpdate::PlaylistExport { export } => Some(export.clone()),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn library_revisions(&self) -> usize {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .filter(|update| matches!(update, CoreUpdate::LibraryChanged { .. }))
+            .count()
+    }
 }
 
 /// A player that does nothing. It reports the capabilities of the player of Android through the bridge.

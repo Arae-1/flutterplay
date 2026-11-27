@@ -30,6 +30,7 @@ use crate::player::{AudioBridge, ForeignAudioPlayer};
 use crate::replaygain::{ReplayGainModeView, settings_of};
 use crate::secrets::{ForeignSecretStore, SecretBridge};
 use crate::session::{CoreUpdate, ScrobbleView, SessionView};
+use crate::sharing::{PlaylistExportView, ShareApplyMode, ShareLookupView, unique_non_empty_count};
 
 /// The folders of the app. The core creates the folders that it needs below them.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -163,6 +164,11 @@ impl CoreHandle {
                                 sent_scrobble = Some(view);
                                 listener.on_update(CoreUpdate::Scrobble { scrobble: view });
                             }
+                        }
+                        Update::PlaylistExport(export) => {
+                            listener.on_update(CoreUpdate::PlaylistExport {
+                                export: PlaylistExportView::from(&export),
+                            });
                         }
                         other => {
                             if let Some(notice) = notice_of_update(&other) {
@@ -572,6 +578,66 @@ impl CoreHandle {
             name,
             public: false,
         });
+    }
+
+    /// Export a playlist as a shareable code (`Update::PlaylistExport`).
+    pub fn export_playlist_code(&self, id: String) {
+        self.core.send(Command::PlaylistExport { id, file: None });
+    }
+
+    /// Resolve shared song IDs against the local cache and server.
+    pub async fn share_lookup(&self, ids: Vec<String>) -> Result<ShareLookupView, LibraryError> {
+        let total = unique_non_empty_count(&ids);
+        let lookup = self.core.share_lookup(ids).await?;
+        let found: Vec<SongRow> = lookup.found.iter().map(SongRow::from).collect();
+        let missing_count = u32::try_from(total.saturating_sub(found.len())).unwrap_or(u32::MAX);
+        let resolved_count = u32::try_from(lookup.resolved).unwrap_or(u32::MAX);
+        Ok(ShareLookupView {
+            found,
+            missing_count,
+            resolved_count,
+        })
+    }
+
+    /// Resolve shared song IDs and apply them to the queue or a new playlist.
+    /// Returns the number of resolved songs applied.
+    pub async fn apply_shared_songs(
+        &self,
+        ids: Vec<String>,
+        mode: ShareApplyMode,
+    ) -> Result<u32, LibraryError> {
+        let lookup = self.core.share_lookup(ids).await?;
+        if lookup.found.is_empty() {
+            return Ok(0);
+        }
+        let count = u32::try_from(lookup.found.len()).unwrap_or(u32::MAX);
+        match mode {
+            ShareApplyMode::ReplaceAndPlay => {
+                self.core.send(Command::PlaySongs {
+                    songs: lookup.found,
+                    start: 0,
+                });
+            }
+            ShareApplyMode::PlayNext => {
+                self.core.send(Command::QueuePlayNextSongs {
+                    songs: lookup.found,
+                });
+            }
+            ShareApplyMode::Append => {
+                self.core.send(Command::QueueAppendSongs {
+                    songs: lookup.found,
+                });
+            }
+            ShareApplyMode::CreatePlaylist { name } => {
+                let song_ids = lookup.found.into_iter().map(|song| song.id).collect();
+                self.core.send(Command::PlaylistCreate {
+                    name,
+                    public: false,
+                    song_ids,
+                });
+            }
+        }
+        Ok(count)
     }
 
     /// Make an album, a playlist, or a song available offline. The files download in the folder of the app.

@@ -91,6 +91,9 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     /** True when the user asked for the screen "Downloads" (the notification). The shell shows the screen and sets the value to false. */
     val downloadsRequested = MutableStateFlow(false)
 
+    /** Text shared into the app via `Intent.ACTION_SEND`. The shell opens the import dialog and clears this value. */
+    val sharedTextRequested = MutableStateFlow<String?>(null)
+
     /** True while an activity of the app is visible. The system allows a download job to start only then. */
     private val visibleState = MutableStateFlow(false)
 

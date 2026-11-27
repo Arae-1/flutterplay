@@ -19,6 +19,9 @@ mod player;
 mod replaygain;
 mod secrets;
 mod session;
+mod sharing;
+#[cfg(test)]
+mod sharing_tests;
 #[cfg(test)]
 mod test_support;
 mod theme;
