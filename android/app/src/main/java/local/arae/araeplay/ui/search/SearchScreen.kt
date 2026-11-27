@@ -3,6 +3,8 @@ package local.arae.araeplay.ui.search
 
 import local.arae.araeplay.ui.common.PressShapes
 import local.arae.araeplay.ui.common.PressSurface
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.foundation.layout.Arrangement
@@ -51,6 +53,9 @@ import local.arae.araeplay.R
 import local.arae.araeplay.ui.common.ListTag
 import local.arae.araeplay.core.SearchView
 import local.arae.araeplay.core.SongRow
+import local.arae.araeplay.core.SortOrder
+import local.arae.araeplay.core.SortScope
+import local.arae.araeplay.core.defaultSortOrder
 import local.arae.araeplay.data.CoreSession
 import local.arae.araeplay.ui.common.CoverImage
 import local.arae.araeplay.ui.common.ListLoading
@@ -62,6 +67,7 @@ import local.arae.araeplay.ui.common.SongListRow
 import local.arae.araeplay.ui.common.bottomListPadding
 import local.arae.araeplay.ui.common.countText
 import local.arae.araeplay.ui.lists.SEPARATOR
+import local.arae.araeplay.ui.lists.SortButton
 import local.arae.araeplay.ui.lists.albumSubtitle
 
 /** The kinds of result that the chips show. */
@@ -72,6 +78,8 @@ class SearchViewModel(private val core: CoreSession) : ViewModel() {
     var query: String by mutableStateOf("")
         private set
     var filter: SearchFilter by mutableStateOf(SearchFilter.All)
+        private set
+    var sort: SortOrder by mutableStateOf(defaultSortOrder(SortScope.SEARCH_SONGS))
         private set
 
     /** The result for [query]. `null` when the text is empty or the first answer is not here. */
@@ -93,10 +101,26 @@ class SearchViewModel(private val core: CoreSession) : ViewModel() {
             failed = false
             return
         }
+        runSearch(text = text, order = sort, delayMs = SEARCH_DELAY_MS)
+    }
+
+    fun changeFilter(value: SearchFilter) {
+        filter = value
+    }
+
+    fun changeSort(value: SortOrder) {
+        if (sort == value) return
+        sort = value
+        if (query.isBlank()) return
+        job?.cancel()
+        runSearch(text = query, order = value, delayMs = 0L)
+    }
+
+    private fun runSearch(text: String, order: SortOrder, delayMs: Long) {
         searching = true
         job = viewModelScope.launch {
-            delay(SEARCH_DELAY_MS)
-            runCatching { core.library.search(text) }
+            if (delayMs > 0L) delay(delayMs)
+            runCatching { core.library.search(text, order) }
                 .onSuccess {
                     result = it
                     failed = false
@@ -107,10 +131,6 @@ class SearchViewModel(private val core: CoreSession) : ViewModel() {
                 }
             searching = false
         }
-    }
-
-    fun changeFilter(value: SearchFilter) {
-        filter = value
     }
 
     private companion object {
@@ -130,16 +150,29 @@ fun SearchScreen(
     Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
         SearchField(text = model.query, onChange = model::changeQuery, onBack = onBack)
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(start = ScreenMargin, end = 8.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            for ((value, label) in FilterLabels) {
-                FilterChip(
-                    selected = model.filter == value,
-                    onClick = { model.changeFilter(value) },
-                    label = { Text(stringResource(label)) },
-                    shapes = FilterChipDefaults.shapes(),
-                    colors = FilterChipDefaults.filterChipColors(),
+            Row(
+                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for ((value, label) in FilterLabels) {
+                    FilterChip(
+                        selected = model.filter == value,
+                        onClick = { model.changeFilter(value) },
+                        label = { Text(stringResource(label)) },
+                        shapes = FilterChipDefaults.shapes(),
+                        colors = FilterChipDefaults.filterChipColors(),
+                    )
+                }
+            }
+            if (model.filter == SearchFilter.All || model.filter == SearchFilter.Songs) {
+                SortButton(
+                    scope = SortScope.SEARCH_SONGS,
+                    sort = model.sort,
+                    onChoose = model::changeSort,
+                    modifier = Modifier.testTag("search-sort"),
                 )
             }
         }

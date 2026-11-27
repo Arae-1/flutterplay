@@ -247,17 +247,20 @@ private fun PlainHttpCard(confirmed: Boolean, enabled: Boolean, onConfirmedChang
 @StringRes
 private fun SignInError.messageResource(): Int = when (this) {
     SignInError.LocalNetworkDenied -> R.string.error_local_network
-    is SignInError.Core -> when (kind) {
-        ProblemKind.INVALID_ADDRESS -> R.string.error_invalid_address
-        ProblemKind.PASSWORD_MISSING -> R.string.error_password_missing
-        ProblemKind.WRONG_CREDENTIALS -> R.string.error_wrong_credentials
-        ProblemKind.UNREACHABLE -> R.string.error_unreachable
-        ProblemKind.CERTIFICATE_NOT_TRUSTED -> R.string.error_certificate
-        ProblemKind.NOT_TLS -> R.string.error_not_tls
-        ProblemKind.NEEDS_TLS -> R.string.error_needs_tls
-        ProblemKind.TLS_FAILED -> R.string.error_tls_failed
-        ProblemKind.UNUSABLE_ANSWER -> R.string.error_unusable_answer
-        ProblemKind.PASSWORD_NOT_AVAILABLE -> R.string.error_password_not_available
-        ProblemKind.INTERNAL -> R.string.error_internal
-    }
+    is SignInError.Core -> kind.messageResource()
+}
+
+@StringRes
+internal fun ProblemKind.messageResource(): Int = when (this) {
+    ProblemKind.INVALID_ADDRESS -> R.string.error_invalid_address
+    ProblemKind.PASSWORD_MISSING -> R.string.error_password_missing
+    ProblemKind.WRONG_CREDENTIALS -> R.string.error_wrong_credentials
+    ProblemKind.UNREACHABLE -> R.string.error_unreachable
+    ProblemKind.CERTIFICATE_NOT_TRUSTED -> R.string.error_certificate
+    ProblemKind.NOT_TLS -> R.string.error_not_tls
+    ProblemKind.NEEDS_TLS -> R.string.error_needs_tls
+    ProblemKind.TLS_FAILED -> R.string.error_tls_failed
+    ProblemKind.UNUSABLE_ANSWER -> R.string.error_unusable_answer
+    ProblemKind.PASSWORD_NOT_AVAILABLE -> R.string.error_password_not_available
+    ProblemKind.INTERNAL -> R.string.error_internal
 }

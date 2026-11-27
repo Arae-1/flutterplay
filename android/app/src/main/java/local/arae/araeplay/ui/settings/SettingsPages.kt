@@ -44,6 +44,11 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.requiredHeight
 import kotlin.math.roundToInt
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import local.arae.araeplay.ui.signin.messageResource
 import local.arae.araeplay.data.EqualizerSettings
 import local.arae.araeplay.ui.common.PressSurface
 import local.arae.araeplay.ui.common.PressShapes
@@ -491,15 +496,41 @@ fun DataPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
 
 private const val BYTES_PER_MIB = 1024L * 1024L
 
-/** Server: the address, the user, the confirmation of plain HTTP with a button to remove it, and the button "Sign out". */
+/** Server: the address, the user, the last sync, the confirmation of plain HTTP, "Sync now", "Sign in again", and "Sign out". */
 @Composable
 fun ServerPage(session: SessionView?, model: SettingsModel, onBack: () -> Unit) {
     var confirmSignOut by remember { mutableStateOf(false) }
+    val offline by LocalCore.current.offline.collectAsStateWithLifecycle()
+    val syncing = session?.syncing == true
+    val canSync = !syncing && offline.kind == OfflineKindView.ONLINE
     SettingsPage(title = stringResource(R.string.settings_server), onBack = onBack) {
         SectionLabel(stringResource(R.string.sign_in_address))
         ValueText(session?.serverUrl.orEmpty())
         SectionLabel(stringResource(R.string.sign_in_user))
         ValueText(session?.userName.orEmpty())
+        SectionLabel(stringResource(R.string.settings_last_sync))
+        val lastSyncText = when {
+            syncing -> stringResource(R.string.settings_syncing)
+            session?.lastSync != null -> formatLastSync(session.lastSync!!)
+            else -> stringResource(R.string.settings_last_sync_never)
+        }
+        ValueText(lastSyncText, modifier = Modifier.testTag("last-sync"))
+        Spacer(Modifier.height(12.dp))
+        OutlinedButton(
+            onClick = model::syncNow,
+            enabled = canSync,
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.padding(horizontal = ScreenMargin).testTag("sync-now"),
+        ) { Text(stringResource(R.string.settings_sync_now)) }
+        session?.problem?.let { problem ->
+            SectionLabel(stringResource(R.string.settings_session_problem))
+            Text(
+                text = stringResource(problem.kind.messageResource()),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.padding(horizontal = ScreenMargin).testTag("session-problem"),
+            )
+        }
         if (session?.usesPlainHttp == true) {
             SectionLabel(stringResource(R.string.settings_plain_http))
             ValueText(stringResource(R.string.settings_plain_http_confirmed))
@@ -510,11 +541,21 @@ fun ServerPage(session: SessionView?, model: SettingsModel, onBack: () -> Unit) 
             ) { Text(stringResource(R.string.settings_plain_http_remove)) }
         }
         Spacer(Modifier.height(24.dp))
-        Button(
-            onClick = { confirmSignOut = true },
-            shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.padding(horizontal = ScreenMargin).testTag("sign-out"),
-        ) { Text(stringResource(R.string.settings_sign_out)) }
+        Row(
+            modifier = Modifier.padding(horizontal = ScreenMargin),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(
+                onClick = model::signInAgain,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.testTag("sign-in-again"),
+            ) { Text(stringResource(R.string.settings_sign_in_again)) }
+            Button(
+                onClick = { confirmSignOut = true },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.testTag("sign-out"),
+            ) { Text(stringResource(R.string.settings_sign_out)) }
+        }
     }
     if (confirmSignOut) {
         ConfirmDialog(
@@ -528,13 +569,22 @@ fun ServerPage(session: SessionView?, model: SettingsModel, onBack: () -> Unit) 
     }
 }
 
+internal fun formatLastSync(isoUtc: String): String = try {
+    val instant = Instant.parse(isoUtc)
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM)
+        .withZone(ZoneId.systemDefault())
+        .format(instant)
+} catch (_: Exception) {
+    isoUtc
+}
+
 @Composable
-private fun ValueText(text: String) {
+private fun ValueText(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurface,
-        modifier = Modifier.padding(horizontal = ScreenMargin),
+        modifier = modifier.padding(horizontal = ScreenMargin),
     )
 }
 

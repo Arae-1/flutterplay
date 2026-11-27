@@ -43,6 +43,12 @@ impl From<SortSpec> for SortOrder {
     }
 }
 
+impl From<SortOrder> for SortSpec {
+    fn from(order: SortOrder) -> Self {
+        Self::new(order.field, order.descending)
+    }
+}
+
 /// The lists that have a sort order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum SortScope {
@@ -52,6 +58,7 @@ pub enum SortScope {
     Songs,
     AlbumSongs,
     PlaylistSongs,
+    SearchSongs,
     Playlists,
 }
 
@@ -64,6 +71,7 @@ impl From<SortScope> for SortContext {
             SortScope::Songs => Self::Songs,
             SortScope::AlbumSongs => Self::AlbumSongs,
             SortScope::PlaylistSongs => Self::PlaylistSongs,
+            SortScope::SearchSongs => Self::SearchSongs,
             SortScope::Playlists => Self::Playlists,
         }
     }
@@ -713,5 +721,19 @@ mod tests {
     fn a_negative_range_is_a_range_from_zero() {
         let request = page_request(-5, -1);
         assert_eq!((request.offset, request.limit), (0, 0));
+    }
+
+    #[test]
+    fn search_songs_sort_choices_start_with_relevance() {
+        let choices = sort_choices(SortScope::SearchSongs);
+        assert_eq!(choices.first().map(String::as_str), Some("relevance"));
+        assert!(choices.contains(&"title".to_owned()));
+        assert_eq!(
+            default_sort_order(SortScope::SearchSongs),
+            SortOrder {
+                field: "relevance".to_owned(),
+                descending: false,
+            }
+        );
     }
 }

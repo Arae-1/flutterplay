@@ -77,6 +77,18 @@ impl Collector {
     }
 
     /// The last update of the offline mode.
+    pub(crate) fn last_session(&self) -> Option<crate::session::SessionView> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find_map(|update| match update {
+                CoreUpdate::Session { session } => Some(session.clone()),
+                _ => None,
+            })
+    }
+
     pub(crate) fn last_offline(&self) -> Option<OfflineView> {
         self.0
             .lock()

@@ -16,8 +16,8 @@ use crate::equalizer::{EqSettingsView, EqualizerPresetView, EqualizerStateView};
 
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistPage, ArtistRow, GenrePage, LibraryError, ListFilter,
-    ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, SongRow, artist_query,
-    page_request,
+    ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, SongRow, SortOrder,
+    artist_query, page_request,
 };
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
@@ -197,6 +197,11 @@ impl CoreHandle {
     /// Go back to the sign-in screen. The profile and the cache stay.
     pub fn sign_in_again(&self) {
         self.core.send(Command::SignInAgain);
+    }
+
+    /// Ask the server for the library changes since the last sync, or sync the whole library when `force` is true.
+    pub fn refresh_library(&self, force: bool) {
+        self.core.send(Command::Refresh { force });
     }
 
     /// Delete the profile, the saved password, and the cache.
@@ -794,8 +799,15 @@ impl CoreHandle {
     }
 
     /// Ask the server to search. An empty text gives an empty result.
-    pub async fn search(&self, text: String) -> Result<SearchView, LibraryError> {
-        Ok(self.core.search(text, SortSpec::default()).await?.into())
+    pub async fn search(
+        &self,
+        text: String,
+        sort: Option<SortOrder>,
+    ) -> Result<SearchView, LibraryError> {
+        let spec = sort.map(SortSpec::from).unwrap_or_default();
+        let mut results = self.core.search(text, spec.clone()).await?;
+        araeplay_store::sort_songs(&mut results.songs, &spec);
+        Ok(results.into())
     }
 }
 
@@ -1203,6 +1215,89 @@ mod tests {
         handle.playlist_delete(road.id.clone());
         until_async(&runtime, "the deleted playlist", || async {
             !playlists(true).await.iter().any(|row| row.id == road.id)
+        });
+    }
+
+    #[test]
+    fn search_sorts_songs_and_refresh_library_updates_last_sync() {
+        use araeplay_testserver::FakeServer;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
+        let server = runtime
+            .block_on(FakeServer::start_default())
+            .expect("the fake server (set ARAEPLAY_FAKESERVER)");
+        let directory = tempfile::tempdir().expect("a folder");
+        let folder = |name: &str| directory.path().join(name).display().to_string();
+        let collector = Arc::new(Collector::default());
+        let handle = CoreHandle::start(
+            AppPaths {
+                data_dir: folder("data"),
+                cache_dir: folder("cache"),
+                config_dir: folder("config"),
+                download_dir: folder("downloads"),
+            },
+            Arc::new(NoSecrets),
+            Arc::new(SilentPlayer),
+            Arc::new(SilentPlayer),
+            collector.clone(),
+        );
+        handle.sign_in(
+            server.base_url().to_owned(),
+            server.user().to_owned(),
+            server.password().to_owned(),
+            true,
+        );
+        wait_for("the session and initial sync", || {
+            collector.last_session().is_some_and(|session| {
+                session.phase == crate::session::PhaseView::Ready
+                    && !session.syncing
+                    && session.last_sync.is_some()
+            })
+        });
+        let initial_sync = collector
+            .last_session()
+            .and_then(|s| s.last_sync)
+            .expect("last_sync");
+        assert!(!initial_sync.is_empty());
+
+        // Search with ascending and descending title sort.
+        let asc = runtime
+            .block_on(handle.search(
+                "Song".to_owned(),
+                Some(SortOrder {
+                    field: "title".to_owned(),
+                    descending: false,
+                }),
+            ))
+            .expect("ascending search");
+        assert!(asc.songs.len() >= 2);
+        assert!(
+            asc.songs
+                .windows(2)
+                .all(|pair| pair[0].title.to_lowercase() <= pair[1].title.to_lowercase())
+        );
+
+        let desc = runtime
+            .block_on(handle.search(
+                "Song".to_owned(),
+                Some(SortOrder {
+                    field: "title".to_owned(),
+                    descending: true,
+                }),
+            ))
+            .expect("descending search");
+        assert_eq!(desc.songs.len(), asc.songs.len());
+        assert_ne!(desc.songs[0].id, asc.songs[0].id);
+
+        // Force a library refresh and verify it completes with last_sync set.
+        handle.refresh_library(true);
+        wait_for("refresh_library syncs", || {
+            collector
+                .last_session()
+                .is_some_and(|session| !session.syncing && session.last_sync.is_some())
         });
     }
 }

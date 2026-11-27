@@ -61,6 +61,12 @@ class SettingsModel(private val app: AraeplayApplication) : ViewModel() {
     /** Remove the confirmation of the plain HTTP address. The core ends the session, and the sign-in screen asks again. */
     fun revokePlainHttp() = app.core.library.revokePlainHttp()
 
+    /** Sync the whole library from the server. */
+    fun syncNow() = app.core.library.refreshLibrary(force = true)
+
+    /** Return to the sign-in screen while keeping the profile and cache. */
+    fun signInAgain() = app.core.signInAgain()
+
     /** Delete the saved server, the password, the cache of the core, and the audio cache. The sign-in screen shows next. */
     fun signOut() = app.signOut()
 }

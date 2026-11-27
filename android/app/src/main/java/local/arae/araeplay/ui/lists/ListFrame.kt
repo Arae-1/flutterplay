@@ -92,9 +92,14 @@ private fun FilterField(text: String, onChange: (String) -> Unit) {
 
 /** The button with the menu of the sort fields. A tap on the field that is on changes the direction. */
 @Composable
-private fun SortButton(scope: SortScope, sort: SortOrder, onChoose: (SortOrder) -> Unit) {
+internal fun SortButton(
+    scope: SortScope,
+    sort: SortOrder,
+    onChoose: (SortOrder) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
+    Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_sort), contentDescription = stringResource(R.string.action_sort))
         }
@@ -147,5 +152,6 @@ private fun sortLabel(field: String): Int = when (field) {
     "duration" -> R.string.sort_duration
     "changed" -> R.string.sort_changed
     "order" -> R.string.sort_order
+    "relevance" -> R.string.sort_relevance
     else -> R.string.sort_name
 }

@@ -66,6 +66,9 @@ pub struct SessionView {
     /// The writes (favourites, ratings, playlist changes, plays) that wait for the server.
     #[uniffi(default = 0)]
     pub pending_writes: i32,
+    /// The time of the last sync that ended without an error, as UTC text (`2026-11-20T10:00:00Z`), or `None` when never synced.
+    #[uniffi(default = None)]
+    pub last_sync: Option<String>,
     pub problem: Option<Problem>,
 }
 
@@ -171,6 +174,7 @@ impl From<&SessionState> for SessionView {
             uses_plain_http: state.uses_plain_http,
             syncing: state.syncing,
             pending_writes: state.pending_writes,
+            last_sync: state.last_sync.clone(),
             problem: state.error.as_ref().map(Problem::from),
         }
     }
@@ -218,6 +222,7 @@ mod tests {
             uses_plain_http: true,
             syncing: true,
             pending_writes: 3,
+            last_sync: Some("2026-11-20T10:00:00Z".to_owned()),
             error: Some(CoreError::new(
                 ErrorCode::Api(ErrorKind::Auth),
                 "Wrong username or password",
@@ -230,6 +235,8 @@ mod tests {
         assert!(view.uses_plain_http);
         assert!(view.syncing);
         assert_eq!(view.pending_writes, 3);
+        assert_eq!(view.last_sync.as_deref(), Some("2026-11-20T10:00:00Z"));
+        assert_eq!(SessionView::from(&SessionState::default()).last_sync, None);
         let problem = view.problem.expect("a problem");
         assert_eq!(problem.kind, ProblemKind::WrongCredentials);
         assert_eq!(problem.detail, "Wrong username or password");
