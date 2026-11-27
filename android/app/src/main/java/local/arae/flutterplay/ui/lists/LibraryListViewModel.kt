@@ -14,6 +14,7 @@ import local.arae.flutterplay.core.ListKind
 import local.arae.flutterplay.core.SortOrder
 import local.arae.flutterplay.core.SortScope
 import local.arae.flutterplay.core.defaultSortOrder
+import local.arae.flutterplay.core.effectiveSort
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.ui.common.ListPage
 import local.arae.flutterplay.ui.common.PagedList
@@ -29,11 +30,19 @@ class LibraryListViewModel<T>(
     private val core: CoreSession,
     kind: ListKind,
     val sortScope: SortScope?,
-    private val baseFilter: ListFilter = ListFilter(),
+    initialBaseFilter: ListFilter = ListFilter(),
+    initialSort: SortOrder? = null,
+    private val onSortSaved: (SortScope, SortOrder) -> Unit = { _, _ -> },
     private val fetch: suspend (filter: ListFilter, offset: Int, limit: Int) -> ListPage<T>,
 ) : ViewModel() {
-    /** The order that the user chose. `null` is the default order of the core. */
-    var sort: SortOrder? by mutableStateOf(sortScope?.let(::defaultSortOrder))
+    private var baseFilter: ListFilter = initialBaseFilter
+
+    /** The order that the user chose. `null` when the list has no sort order. */
+    var sort: SortOrder? by mutableStateOf(
+        sortScope?.let { scope ->
+            initialSort?.let { effectiveSort(scope, it) } ?: defaultSortOrder(scope)
+        },
+    )
         private set
 
     /** The text that the rows shall contain. Empty means no filter. */
@@ -61,6 +70,13 @@ class LibraryListViewModel<T>(
     fun chooseSort(order: SortOrder) {
         if (order == sort) return
         sort = order
+        sortScope?.let { onSortSaved(it, order) }
+        list.reset()
+    }
+
+    fun updateBaseFilter(filter: ListFilter) {
+        if (filter == baseFilter) return
+        baseFilter = filter
         list.reset()
     }
 

@@ -218,6 +218,22 @@ fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit
             onChange = { checked -> model.change { it.copy(privateMode = checked) } },
             modifier = Modifier.testTag(ScrobbleSettingsTags.PrivateMode),
         )
+        SectionLabel(stringResource(R.string.settings_queue))
+        SwitchRow(
+            label = stringResource(R.string.settings_restore_queue),
+            summary = stringResource(R.string.settings_restore_queue_summary),
+            checked = settings.restoreQueue,
+            onChange = { checked -> model.change { it.copy(restoreQueue = checked) } },
+            modifier = Modifier.testTag(QueueSettingsTags.RestoreQueue),
+        )
+        ChoiceRow(
+            label = stringResource(R.string.settings_queue_write_interval),
+            choices = AppSettings.QUEUE_WRITE_INTERVAL_CHOICES,
+            selected = settings.queueWriteIntervalSeconds,
+            text = { seconds -> stringResource(R.string.settings_queue_interval_seconds, seconds) },
+            onSelect = { seconds -> model.change { it.copy(queueWriteIntervalSeconds = seconds) } },
+            tag = QueueSettingsTags.WriteInterval,
+        )
     }
 }
 
@@ -298,6 +314,11 @@ object LyricsSettingsTags {
 object ScrobbleSettingsTags {
     const val ScrobblePlays = "scrobble-plays"
     const val PrivateMode = "scrobble-private-mode"
+}
+
+object QueueSettingsTags {
+    const val RestoreQueue = "queue-restore"
+    const val WriteInterval = "queue-write-interval"
 }
 
 /** The two rows of one set: the maximum bit rate and the format. [update] changes the set in the settings. */

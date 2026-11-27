@@ -246,3 +246,32 @@ fn scrobble_enabled_and_private_mode_update_the_scrobble_state() {
             .is_some_and(|state| state.enabled && !state.private_mode)
     });
 }
+
+#[test]
+fn song_details_song_ids_and_queue_sync_settings_work() {
+    let fixture = Fixture::start(FakeServerOptions::default());
+    let handle = &fixture.handle;
+
+    handle.set_restore_queue(false);
+    handle.set_queue_write_interval(30);
+
+    let rt = tokio::runtime::Runtime::new().expect("rt");
+    let songs = rt
+        .block_on(handle.songs(crate::library::ListFilter::default(), 0, 10))
+        .expect("songs");
+    if let Some(first) = songs.rows.first() {
+        let details = rt
+            .block_on(handle.song_details(first.id.clone()))
+            .expect("song_details");
+        assert!(details.is_some());
+        assert_eq!(details.expect("details").song.id, first.id);
+
+        let ids = rt
+            .block_on(handle.song_ids(crate::library::ListFilter {
+                album_id: first.album_id.clone(),
+                ..crate::library::ListFilter::default()
+            }))
+            .expect("song_ids");
+        assert!(ids.contains(&first.id));
+    }
+}

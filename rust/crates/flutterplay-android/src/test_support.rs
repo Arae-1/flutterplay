@@ -266,6 +266,7 @@ pub(crate) fn plain_filter(own_playlists_only: bool) -> ListFilter {
         playlist_id: String::new(),
         starred_only: false,
         own_playlists_only,
+        shared_playlists_only: false,
         text: String::new(),
         playable_only: false,
     }

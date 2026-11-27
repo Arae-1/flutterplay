@@ -47,20 +47,40 @@ class PlaybackActions(
     val pickPlaylist: (songIds: List<String>) -> Unit,
 ) {
     /** Replace the queue with a list (an album, an artist, all songs) and play the song at [row]. */
-    fun playList(filter: ListFilter, row: Int = 0) {
-        beforePlayback { scope.launch { runCatching { core.library.playList(core.visible(filter), row) } } }
+    fun playList(filter: ListFilter, row: Int = 0, sourceLabel: String? = null) {
+        beforePlayback {
+            core.setPlayingFrom(sourceLabel)
+            scope.launch { runCatching { core.library.playList(core.visible(filter), row) } }
+        }
     }
 
     /** Turn the shuffle mode on, replace the queue with a list, and play a random song of the list. */
-    fun shuffleList(filter: ListFilter) {
-        beforePlayback { scope.launch { runCatching { core.library.shuffleList(core.visible(filter)) } } }
+    fun shuffleList(filter: ListFilter, sourceLabel: String? = null) {
+        beforePlayback {
+            core.setPlayingFrom(sourceLabel)
+            scope.launch { runCatching { core.library.shuffleList(core.visible(filter)) } }
+        }
     }
 
-    fun playSongs(songIds: List<String>, start: Int) = beforePlayback { core.library.playSongs(songIds, start.toUInt()) }
+    fun playSongs(songIds: List<String>, start: Int, sourceLabel: String? = null) = beforePlayback {
+        core.setPlayingFrom(sourceLabel)
+        core.library.playSongs(songIds, start.toUInt())
+    }
 
     /** Replace the queue with the song and the songs that the server gives as similar songs. The core sends a message when it cannot. */
-    fun playSimilar(songId: String) {
-        beforePlayback { core.playSimilar(songId) }
+    fun playSimilar(songId: String, sourceLabel: String? = null) {
+        beforePlayback {
+            core.setPlayingFrom(sourceLabel)
+            core.playSimilar(songId)
+        }
+    }
+
+    /** Fetch all song IDs for a list and open the playlist picker. */
+    fun pickListPlaylist(filter: ListFilter) {
+        scope.launch {
+            val ids = runCatching { core.library.songIds(core.visible(filter)) }.getOrDefault(emptyList())
+            if (ids.isNotEmpty()) pickPlaylist(ids)
+        }
     }
 
     fun playNext(songIds: List<String>) = core.library.queuePlayNext(songIds)

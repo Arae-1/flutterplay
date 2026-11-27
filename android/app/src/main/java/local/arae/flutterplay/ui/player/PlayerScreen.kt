@@ -54,6 +54,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -61,8 +64,10 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -99,6 +104,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -843,6 +849,7 @@ private fun Chips(
             )
         }
         if (settings.chips.sleep) Box {
+            var customSleepOpen by remember { mutableStateOf(false) }
             PlayerChip(icon = R.drawable.ic_bedtime, text = sleepText(sleep), onClick = { sleepOpen = true })
             AppMenu(
                 expanded = sleepOpen,
@@ -857,16 +864,66 @@ private fun Chips(
                             ),
                         )
                     }
+                    add(MenuEntry(stringResource(R.string.player_sleep_custom), onClick = { customSleepOpen = true }))
                     add(MenuEntry(stringResource(R.string.player_sleep_end_song), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_SONG, 0) }))
                     add(MenuEntry(stringResource(R.string.player_sleep_end_album), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_ALBUM, 0) }))
                     add(MenuEntry(stringResource(R.string.player_sleep_end_queue), onClick = { core.library.startSleepTimer(SleepModeView.END_OF_QUEUE, 0) }))
                 },
             )
+            if (customSleepOpen) {
+                CustomSleepTimerDialog(
+                    onDismiss = { customSleepOpen = false },
+                    onStart = { minutes ->
+                        core.library.startSleepTimer(SleepModeView.TIME, minutes)
+                        customSleepOpen = false
+                    },
+                )
+            }
         }
         PlayModeChips(core, player)
         Spacer(Modifier.width(24.dp))
     }
 }
+
+@Composable
+private fun CustomSleepTimerDialog(
+    onDismiss: () -> Unit,
+    onStart: (Int) -> Unit,
+) {
+    var text by remember { mutableStateOf("") }
+    val minutes = text.trim().toIntOrNull()?.takeIf { it in 1..MAX_CUSTOM_SLEEP_MINUTES }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.player_sleep_custom_title)) },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { input ->
+                    if (input.length <= 4 && input.all { it.isDigit() }) text = input
+                },
+                label = { Text(stringResource(R.string.player_sleep_custom_minutes)) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { minutes?.let(onStart) },
+                enabled = minutes != null,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(R.string.action_start))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+private const val MAX_CUSTOM_SLEEP_MINUTES = 1440
 
 @Composable
 private fun sleepText(sleep: SleepView?): String = when (sleep?.mode) {

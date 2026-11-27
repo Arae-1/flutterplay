@@ -344,6 +344,22 @@ fun SongListRow(
         },
         trailing = {
             rememberSongMark(song.id)?.let { OfflineStateIcon(it, modifier = Modifier.padding(start = 8.dp)) }
+            if (song.rating > 0) {
+                Text(
+                    text = "★ ${song.rating}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (song.playCount > 0) {
+                Text(
+                    text = "${song.playCount}×",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
             Text(
                 text = formatDuration(song.durationMs),
                 style = MaterialTheme.typography.bodyMedium,
@@ -362,6 +378,8 @@ private val HandleRowStart = 8.dp
 @Composable
 fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modifier, extraEntries: List<MenuEntry> = emptyList()) {
     var expanded by remember { mutableStateOf(false) }
+    var detailsOpen by remember { mutableStateOf(false) }
+    val core = LocalCore.current
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(
@@ -372,7 +390,6 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
         }
         if (expanded) {
             val actions = LocalPlaybackActions.current
-            val core = LocalCore.current
             val pinned = rememberSongPinned(song.id)
             val offline by core.offline.collectAsState()
             AppMenu(
@@ -395,9 +412,13 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
                         dimmed = pinDimmed(offline.kind, pinned),
                         icon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
                     ),
+                    MenuEntry(stringResource(R.string.song_details), onClick = { detailsOpen = true }),
                 ) + extraEntries,
             )
         }
+    }
+    if (detailsOpen) {
+        SongDetailsDialog(core = core, songId = song.id, onDismiss = { detailsOpen = false })
     }
 }
 

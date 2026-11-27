@@ -17,8 +17,8 @@ use crate::equalizer::{EqSettingsView, EqualizerPresetView, EqualizerStateView};
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistInfoResult, ArtistPage, ArtistRow, BookmarkView,
     GenrePage, LibraryError, ListFilter, ListKind, ListeningStatsView, PlayHistoryEntryView,
-    PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, SongRow, SortOrder,
-    artist_query, page_request,
+    PlaylistPage, PlaylistRow, SearchView, SectionStart, SongDetailsView, SongPage, SongRow,
+    SortOrder, artist_query, page_request,
 };
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
@@ -274,6 +274,16 @@ impl CoreHandle {
     /// Turn private mode on or off. While private mode is on, plays are not scrobbled. The core does not keep the choice: the app sets it at each start.
     pub fn set_private_mode(&self, enabled: bool) {
         self.core.send(Command::SetPrivateMode(enabled));
+    }
+
+    /// Enable or disable restoring the server-side queue at startup.
+    pub fn set_restore_queue(&self, restore: bool) {
+        self.core.send(Command::SetRestoreQueue(restore));
+    }
+
+    /// Set the interval in seconds for saving the queue to the server (5, 10, 15, 30, or 60).
+    pub fn set_queue_write_interval(&self, seconds: i32) {
+        self.core.send(Command::SetQueueWriteInterval(seconds));
     }
 
     /// The lyrics of a song. The core asks the files of the downloads first, then the server, then lrclib.net when the app allows it.
@@ -888,6 +898,18 @@ impl CoreHandle {
             .await?
             .as_ref()
             .map(|playlist| PlaylistRow::new(playlist, &user_name)))
+    }
+
+    /// All song IDs of a list (up to `MAX_LIST_SONGS`).
+    pub async fn song_ids(&self, filter: ListFilter) -> Result<Vec<String>, LibraryError> {
+        let (ids, _) = self.list_song_ids(filter, 0).await?;
+        Ok(ids)
+    }
+
+    /// Full metadata details for a song from the cache or server.
+    pub async fn song_details(&self, song_id: String) -> Result<Option<SongDetailsView>, LibraryError> {
+        let details = self.core.song_details(vec![song_id]).await?;
+        Ok(details.found.first().map(SongDetailsView::from))
     }
 
     /// The album list of a kind as the cache holds it. It is empty before the first refresh.

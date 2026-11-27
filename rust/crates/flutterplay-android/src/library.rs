@@ -103,7 +103,7 @@ pub fn effective_sort(scope: SortScope, saved: SortOrder) -> SortOrder {
 }
 
 /// What a list shows. An empty text means that the filter is off. An empty sort field selects the default order.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, uniffi::Record)]
 pub struct ListFilter {
     #[uniffi(default = None)]
     pub sort: Option<SortOrder>,
@@ -124,6 +124,9 @@ pub struct ListFilter {
     /// Only the playlists of the signed-in user (a playlist without an owner counts as owned).
     #[uniffi(default = false)]
     pub own_playlists_only: bool,
+    /// Only the playlists of other users.
+    #[uniffi(default = false)]
+    pub shared_playlists_only: bool,
     /// Only the items that contain this text in their names.
     #[uniffi(default = "")]
     pub text: String,
@@ -133,10 +136,10 @@ pub struct ListFilter {
 }
 
 impl ListFilter {
-    /// The query of the store for the filter. `user_name` is the signed-in user: the filter of the own playlists needs it.
+    /// The query of the store for the filter. `user_name` is the signed-in user: the filter of own or shared playlists needs it.
     pub fn into_query(self, user_name: &str) -> LibraryQuery {
         let mut query = LibraryQuery::from(self.clone());
-        if self.own_playlists_only {
+        if self.own_playlists_only || self.shared_playlists_only {
             query.playlist_owner = user_name.to_owned();
         }
         query
@@ -155,6 +158,7 @@ impl From<ListFilter> for LibraryQuery {
             genre: filter.genre,
             playlist_id: filter.playlist_id,
             starred_only: filter.starred_only,
+            shared_playlists_only: filter.shared_playlists_only,
             text: filter.text.trim().to_owned(),
             playable_only: filter.playable_only,
             ..Self::default()
@@ -291,6 +295,8 @@ pub struct SongRow {
     /// The id for the cover of the song: its own cover, else the cover of its album.
     pub cover_art_id: String,
     pub starred: bool,
+    pub rating: i32,
+    pub play_count: i32,
     pub section: String,
 }
 
@@ -308,7 +314,49 @@ impl From<&Song> for SongRow {
             duration_ms: song.duration_ms,
             cover_art_id: song.cover_art_key().to_owned(),
             starred: song.is_starred(),
+            rating: song.rating,
+            play_count: i32::try_from(song.play_count).unwrap_or(i32::MAX),
             section: section_of(&sort_text(&song.title)),
+        }
+    }
+}
+
+/// Full details of a song for the "Song details" dialog.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct SongDetailsView {
+    pub song: SongRow,
+    pub year: i32,
+    pub genre: String,
+    pub suffix: String,
+    pub bit_rate: i32,
+    pub size_bytes: i64,
+    pub path: String,
+    pub rg_track_gain: Option<f64>,
+    pub rg_album_gain: Option<f64>,
+    pub rg_track_peak: Option<f64>,
+    pub rg_album_peak: Option<f64>,
+    pub updated_at: String,
+}
+
+fn finite_option(value: f64) -> Option<f64> {
+    value.is_finite().then_some(value)
+}
+
+impl From<&Song> for SongDetailsView {
+    fn from(song: &Song) -> Self {
+        Self {
+            song: SongRow::from(song),
+            year: song.year,
+            genre: song.genre.clone(),
+            suffix: song.suffix.clone(),
+            bit_rate: song.bit_rate,
+            size_bytes: song.size,
+            path: song.path.clone(),
+            rg_track_gain: finite_option(song.replay_gain_track_gain),
+            rg_album_gain: finite_option(song.replay_gain_album_gain),
+            rg_track_peak: finite_option(song.replay_gain_track_peak),
+            rg_album_peak: finite_option(song.replay_gain_album_peak),
+            updated_at: song.updated_at.clone(),
         }
     }
 }
@@ -714,6 +762,7 @@ mod tests {
             playlist_id: "pl1".to_owned(),
             starred_only: true,
             own_playlists_only: false,
+            shared_playlists_only: false,
             text: "  glass ".to_owned(),
             playable_only: true,
         });
@@ -737,6 +786,7 @@ mod tests {
             playlist_id: String::new(),
             starred_only: false,
             own_playlists_only: false,
+            shared_playlists_only: false,
             text: String::new(),
             playable_only: false,
         });
@@ -746,7 +796,7 @@ mod tests {
 
     #[test]
     fn the_filter_of_own_playlists_sets_the_owner_of_the_query() {
-        let filter = |own_playlists_only| ListFilter {
+        let filter = |own_playlists_only, shared_playlists_only| ListFilter {
             sort: None,
             album_id: String::new(),
             artist_id: String::new(),
@@ -754,13 +804,17 @@ mod tests {
             playlist_id: String::new(),
             starred_only: false,
             own_playlists_only,
+            shared_playlists_only,
             text: String::new(),
             playable_only: false,
         };
-        let query = filter(true).into_query("ann");
+        let query = filter(true, false).into_query("ann");
         assert_eq!(query.playlist_owner, "ann");
         assert!(!query.shared_playlists_only);
-        assert!(filter(false).into_query("ann").playlist_owner.is_empty());
+        let shared = filter(false, true).into_query("ann");
+        assert_eq!(shared.playlist_owner, "ann");
+        assert!(shared.shared_playlists_only);
+        assert!(filter(false, false).into_query("ann").playlist_owner.is_empty());
     }
 
     #[test]
@@ -802,12 +856,29 @@ mod tests {
             title: "Éclair".to_owned(),
             album_id: "al1".to_owned(),
             starred_at: "2026-01-01T00:00:00Z".to_owned(),
+            rating: 4,
+            play_count: 12,
+            suffix: "flac".to_owned(),
+            bit_rate: 950,
+            size: 24_000_000,
+            path: "/music/eclair.flac".to_owned(),
+            replay_gain_track_gain: -3.25,
             ..Song::default()
         };
         let row = SongRow::from(&song);
         assert_eq!(row.cover_art_id, "al1");
         assert_eq!(row.section, "E");
         assert!(row.starred);
+        assert_eq!(row.rating, 4);
+        assert_eq!(row.play_count, 12);
+
+        let details = SongDetailsView::from(&song);
+        assert_eq!(details.suffix, "flac");
+        assert_eq!(details.bit_rate, 950);
+        assert_eq!(details.size_bytes, 24_000_000);
+        assert_eq!(details.path, "/music/eclair.flac");
+        assert_eq!(details.rg_track_gain, Some(-3.25));
+        assert_eq!(details.rg_album_gain, None);
     }
 
     #[test]

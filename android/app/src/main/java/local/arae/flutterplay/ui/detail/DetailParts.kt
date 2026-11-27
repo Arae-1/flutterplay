@@ -192,20 +192,20 @@ fun ActionToggle(checked: Boolean, onChange: (Boolean) -> Unit, icon: Int, @Stri
 
 /** The shuffle button for the songs of a list. It turns the shuffle mode on and plays a random song of the list. */
 @Composable
-fun ShuffleListButton(filter: ListFilter) {
+fun ShuffleListButton(filter: ListFilter, sourceLabel: String? = null) {
     val actions = LocalPlaybackActions.current
     val on = LocalPlaybackFacts.current.shuffle
-    ActionToggle(checked = on, onChange = { actions.shuffleList(filter) }, icon = R.drawable.ic_shuffle, description = R.string.action_shuffle)
+    ActionToggle(checked = on, onChange = { actions.shuffleList(filter, sourceLabel = sourceLabel) }, icon = R.drawable.ic_shuffle, description = R.string.action_shuffle)
 }
 
 /** The split button "Play" for the songs of a list: [filter] names the list. */
 @Composable
-fun PlayListButton(filter: ListFilter, modifier: Modifier = Modifier) {
+fun PlayListButton(filter: ListFilter, modifier: Modifier = Modifier, sourceLabel: String? = null) {
     val actions = LocalPlaybackActions.current
     val core = LocalCore.current
     val scope = rememberCoroutineScope()
     PlaySplitButton(
-        onPlay = { actions.playList(filter) },
+        onPlay = { actions.playList(filter, sourceLabel = sourceLabel) },
         onPlayNext = { scope.launch { runCatching { core.library.queueListNext(filter) } } },
         onAddToQueue = { scope.launch { runCatching { core.library.queueListEnd(filter) } } },
         modifier = modifier,

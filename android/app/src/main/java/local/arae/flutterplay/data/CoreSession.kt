@@ -99,6 +99,7 @@ class CoreSession(
     private val playableOnlyState = MutableStateFlow(false)
     private val equalizerState = MutableStateFlow<EqualizerStateView?>(null)
     private val scrobbleState = MutableStateFlow(ScrobbleView(enabled = true, privateMode = false))
+    private val playingFromState = MutableStateFlow<String?>(null)
 
     /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
     val player: StateFlow<PlayerView?> = playerState.asStateFlow()
@@ -134,6 +135,14 @@ class CoreSession(
 
     /** The state of scrobbling. */
     val scrobble: StateFlow<ScrobbleView> = scrobbleState.asStateFlow()
+
+    /** The label of the playback source (e.g. album, playlist, artist) for the Queue screen. */
+    val playingFrom: StateFlow<String?> = playingFromState.asStateFlow()
+
+    /** Record the label of the playback source, or null to clear it. */
+    fun setPlayingFrom(label: String?) {
+        playingFromState.value = label?.takeIf { it.isNotBlank() }
+    }
 
     // The flows come first: the core can call onUpdate while `start` runs.
     private val handle = CoreHandle.start(paths, secrets, audio, secondaryAudio, this)
@@ -197,7 +206,11 @@ class CoreSession(
             is CoreUpdate.Session -> sessionState.value = update.session
             is CoreUpdate.LibraryChanged -> libraryRevisionState.value = update.revision
             is CoreUpdate.Player -> playerState.value = update.player
-            is CoreUpdate.Queue -> queueRows.value = update.change.applyTo(queueRows.value)
+            is CoreUpdate.Queue -> {
+                val updated = update.change.applyTo(queueRows.value)
+                queueRows.value = updated
+                if (updated.isEmpty()) playingFromState.value = null
+            }
             is CoreUpdate.UpNext -> upNextIds.value = update.entryIds
             is CoreUpdate.SleepTimer -> sleepState.value = update.sleep
             is CoreUpdate.Stream -> streamState.value = update.stream

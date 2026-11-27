@@ -57,6 +57,7 @@ import local.arae.flutterplay.R
 import local.arae.flutterplay.core.MarkKind
 import local.arae.flutterplay.core.PinKindView
 import local.arae.flutterplay.ui.common.LocalSettings
+import local.arae.flutterplay.ui.common.SongDetailsDialog
 import local.arae.flutterplay.ui.common.rememberPinControl
 import local.arae.flutterplay.ui.common.DIMMED_ALPHA
 import local.arae.flutterplay.core.QueueRow
@@ -83,6 +84,7 @@ fun OverflowSheet(
     onBookmark: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
+    var detailsOpen by remember { mutableStateOf(false) }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -186,7 +188,15 @@ fun OverflowSheet(
                 label = stringResource(R.string.settings_equalizer),
                 onClick = { onDismiss(); onEqualizer() },
             )
+            SheetRow(
+                icon = R.drawable.ic_info,
+                label = stringResource(R.string.song_details),
+                onClick = { detailsOpen = true },
+            )
         }
+    }
+    if (detailsOpen) {
+        SongDetailsDialog(core = core, songId = row.song.id, onDismiss = { detailsOpen = false })
     }
 }
 

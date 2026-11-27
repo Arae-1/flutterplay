@@ -189,6 +189,12 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
         scope.launch {
             settingsFlow.map { it.privateMode }.distinctUntilChanged().collect { core.library.setPrivateMode(it) }
         }
+        scope.launch {
+            settingsFlow.map { it.restoreQueue }.distinctUntilChanged().collect { core.library.setRestoreQueue(it) }
+        }
+        scope.launch {
+            settingsFlow.map { it.queueWriteIntervalSeconds }.distinctUntilChanged().collect { core.library.setQueueWriteInterval(it) }
+        }
         // The play modes (ANDROID_ARCHITECTURE.md, section 6.5). Each field has its own collector, so a change of one mode sends one command.
         val modes = settingsFlow.map { it.playModes }
         scope.launch { modes.map { it.shuffleStyle }.distinctUntilChanged().collect { core.library.setShuffleStyle(it.toCore()) } }

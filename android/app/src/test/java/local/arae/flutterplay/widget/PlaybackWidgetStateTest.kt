@@ -123,6 +123,8 @@ class PlaybackWidgetStateTest {
         durationMs = 180_000L,
         coverArtId = coverArtId,
         starred = false,
+        rating = 0,
+        playCount = 0,
         section = "S",
     )
 }

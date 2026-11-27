@@ -151,8 +151,8 @@ private class FakeLibrarySource(private val playableOnly: Boolean = false) : Lib
     private val album2 = AlbumRow("al-2", "Album Two", "ar-1", "Artist One", 2025, 1, 180_000, "cov-al-2", true, "A")
     private val artist1 = ArtistRow("ar-1", "Artist One", 2, "cov-ar-1", false, "A")
     private val playlist1 = PlaylistRow("pl-1", "Road Trip", "arae", true, false, 1, 180_000, "cov-pl-1", "R")
-    private val song1 = SongRow("s-1", "Song One", "al-1", "Album One", "ar-1", "Artist One", 1, 1, 180_000, "cov-al-1", true, "S")
-    private val song2 = SongRow("s-2", "Song Two", "al-1", "Album One", "ar-1", "Artist One", 2, 1, 180_000, "cov-al-1", false, "S")
+    private val song1 = SongRow("s-1", "Song One", "al-1", "Album One", "ar-1", "Artist One", 1, 1, 180_000, "cov-al-1", true, 0, 0, "S")
+    private val song2 = SongRow("s-2", "Song Two", "al-1", "Album One", "ar-1", "Artist One", 2, 1, 180_000, "cov-al-1", false, 0, 0, "S")
 
     override fun visible(filter: ListFilter): ListFilter = filter.copy(playableOnly = playableOnly).also { lastFilter = it }
 

@@ -18,6 +18,7 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.PlayerMessage
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -72,6 +73,7 @@ class ExoAudioPlayer(
 
     /** The ReplayGain of each file that the player holds, by token (the current file and the next file). The core gives the value with the file. */
     private val gains = mutableMapOf<Long, Double>()
+    private var pendingNextGainMessage: PlayerMessage? = null
 
     /** The gain that ExoPlayer applies now, in dB (ANDROID_ARCHITECTURE.md, section 6.4). The tests read it. */
     val appliedGainDb: Double get() = gainProcessor.gainDb
@@ -100,6 +102,7 @@ class ExoAudioPlayer(
         sink?.streamInfo(codec = "", bitRate = 0, sampleRate = 0, channels = 0)
         sink?.state(EngineStateView.Loading)
         gains.clear()
+        cancelNextGainMessage()
         gains[request.token.toLong()] = request.replaygainDb ?: 0.0
         request.next?.let { gains[it.token.toLong()] = it.replaygainDb ?: 0.0 }
         gainProcessor.gainDb = request.replaygainDb ?: 0.0
@@ -108,6 +111,7 @@ class ExoAudioPlayer(
             request.next?.let { item(it.token, it.url, it.cacheKey) },
         )
         player.setMediaItems(items, 0, request.startPositionMs.toLong())
+        request.next?.let { scheduleNextGainMessage(player, 1, it.replaygainDb ?: 0.0) }
         player.playWhenReady = !request.startPaused
         player.prepare()
     }
@@ -152,14 +156,21 @@ class ExoAudioPlayer(
     override fun setNext(next: NextTrackSpec?) = post {
         val player = exo ?: return@post
         if (currentToken == 0L) return@post
+        cancelNextGainMessage()
         gains.keys.retainAll { it == currentToken }
         next?.let { gains[it.token.toLong()] = it.replaygainDb ?: 0.0 }
         val index = player.currentMediaItemIndex + 1
         when {
             next == null && player.mediaItemCount > index -> player.removeMediaItems(index, player.mediaItemCount)
             next == null -> Unit
-            player.mediaItemCount > index -> player.replaceMediaItem(index, item(next.token, next.url, next.cacheKey))
-            else -> player.addMediaItem(item(next.token, next.url, next.cacheKey))
+            player.mediaItemCount > index -> {
+                player.replaceMediaItem(index, item(next.token, next.url, next.cacheKey))
+                scheduleNextGainMessage(player, index, next.replaygainDb ?: 0.0)
+            }
+            else -> {
+                player.addMediaItem(item(next.token, next.url, next.cacheKey))
+                scheduleNextGainMessage(player, index, next.replaygainDb ?: 0.0)
+            }
         }
     }
 
@@ -180,10 +191,26 @@ class ExoAudioPlayer(
         exo?.playbackParameters = PlaybackParameters(speed, if (pitchCorrection) 1f else speed)
     }
 
+    private fun scheduleNextGainMessage(player: ExoPlayer, mediaItemIndex: Int, gainDb: Double) {
+        pendingNextGainMessage = player.createMessage { _, payload ->
+            (payload as? Double)?.let { gainProcessor.gainDb = it }
+        }
+            .setPosition(mediaItemIndex, 0L)
+            .setPayload(gainDb)
+            .setDeleteAfterDelivery(true)
+            .send()
+    }
+
+    private fun cancelNextGainMessage() {
+        pendingNextGainMessage?.cancel()
+        pendingNextGainMessage = null
+    }
+
     private fun stopPlayer() {
         currentToken = 0L
         seekable = false
         awaitingReady = false
+        cancelNextGainMessage()
         gains.clear()
         exo?.let {
             it.stop()
@@ -278,6 +305,7 @@ class ExoAudioPlayer(
             if (reason != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
             val token = mediaItem?.mediaId?.toLongOrNull() ?: return
             val player = exo ?: return
+            cancelNextGainMessage()
             currentToken = token
             gains.keys.retainAll { it == token }
             gainProcessor.gainDb = gains[token] ?: 0.0

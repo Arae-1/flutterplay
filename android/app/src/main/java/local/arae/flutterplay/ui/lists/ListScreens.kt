@@ -27,11 +27,14 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -152,10 +155,11 @@ fun SongsScreen(
     onArtist: (String) -> Unit,
 ) {
     val actions = LocalPlaybackActions.current
+    val title = stringResource(R.string.title_songs)
     ListFrame(model, onBack) {
         ColumnList(
             model = model,
-            title = stringResource(R.string.title_songs),
+            title = title,
             count = { countText(R.plurals.count_songs, it) },
             emptyText = emptyText(R.string.empty_songs, R.string.empty_songs_offline),
         ) { song, index ->
@@ -163,7 +167,7 @@ fun SongsScreen(
                 song = song,
                 subtitle = song.artistName,
                 // The queue gets the songs of the list in its order, and the song that the user tapped plays.
-                onClick = { actions.playList(model.currentFilter(), index) },
+                onClick = { actions.playList(model.currentFilter(), index, sourceLabel = title) },
                 onGoToArtist = { onArtist(song.artistId) },
             )
         }
@@ -211,6 +215,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
     var creating by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var sharedTab by rememberSaveable { mutableStateOf(false) }
     val offlineGate = rememberOfflineGate()
     ListFrame(
         model = model,
@@ -233,25 +238,45 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
             }
         },
     ) {
-        ColumnList(
-            model = model,
-            title = stringResource(R.string.tab_playlists),
-            count = { countText(R.plurals.count_playlists, it) },
-            emptyText = emptyText(R.string.empty_playlists, R.string.empty_playlists_offline),
-        ) { playlist, _ ->
-            ListRow(
-                title = playlist.name,
-                // The name of the owner shows only for a playlist of another user.
-                subtitle = listOfNotNull(
-                    countText(R.plurals.count_songs, playlist.songCount),
-                    playlist.owner.takeIf { !playlist.owned },
-                ).joinToString(SEPARATOR),
-                onClick = { onPlaylist(playlist.id) },
-                leading = { RowCover(playlist.coverArtId) },
-                trailing = rememberPinMark(PinKindView.PLAYLIST, playlist.id)?.let { mark ->
-                    { OfflineStateIcon(mark, modifier = Modifier.padding(end = 16.dp)) }
-                },
-            )
+        Column(modifier = Modifier.fillMaxSize()) {
+            PrimaryTabRow(selectedTabIndex = if (sharedTab) 1 else 0) {
+                Tab(
+                    selected = !sharedTab,
+                    onClick = {
+                        sharedTab = false
+                        model.updateBaseFilter(local.arae.flutterplay.core.ListFilter(ownPlaylistsOnly = true))
+                    },
+                    text = { Text(stringResource(R.string.playlists_own)) },
+                )
+                Tab(
+                    selected = sharedTab,
+                    onClick = {
+                        sharedTab = true
+                        model.updateBaseFilter(local.arae.flutterplay.core.ListFilter(sharedPlaylistsOnly = true))
+                    },
+                    text = { Text(stringResource(R.string.playlists_shared)) },
+                )
+            }
+            ColumnList(
+                model = model,
+                title = stringResource(R.string.tab_playlists),
+                count = { countText(R.plurals.count_playlists, it) },
+                emptyText = emptyText(R.string.empty_playlists, R.string.empty_playlists_offline),
+            ) { playlist, _ ->
+                ListRow(
+                    title = playlist.name,
+                    // The name of the owner shows only for a playlist of another user.
+                    subtitle = listOfNotNull(
+                        countText(R.plurals.count_songs, playlist.songCount),
+                        playlist.owner.takeIf { !playlist.owned },
+                    ).joinToString(SEPARATOR),
+                    onClick = { onPlaylist(playlist.id) },
+                    leading = { RowCover(playlist.coverArtId) },
+                    trailing = rememberPinMark(PinKindView.PLAYLIST, playlist.id)?.let { mark ->
+                        { OfflineStateIcon(mark, modifier = Modifier.padding(end = 16.dp)) }
+                    },
+                )
+            }
         }
     }
     if (creating) {

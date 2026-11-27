@@ -141,6 +141,16 @@ fun AlbumDetailScreen(
                 HeroMenu(
                     listOf(
                         MenuEntry(
+                            text = stringResource(R.string.song_add_to_playlist),
+                            enabled = songs.rows.isNotEmpty(),
+                            onClick = { actions.pickListPlaylist(ListFilter(albumId = model.id)) },
+                        ),
+                        MenuEntry(
+                            text = stringResource(R.string.mode_play_similar),
+                            enabled = songs.rows.isNotEmpty(),
+                            onClick = { songs.rows.firstOrNull()?.let { actions.playSimilar(it.id, sourceLabel = album?.name) } },
+                        ),
+                        MenuEntry(
                             text = stringResource(R.string.song_go_to_artist),
                             enabled = !album?.artistId.isNullOrEmpty(),
                             onClick = { album?.let { onArtist(it.artistId) } },
@@ -163,8 +173,8 @@ fun AlbumDetailScreen(
             }
             item(key = "actions") {
                 ActionRow {
-                    PlayListButton(ListFilter(albumId = model.id))
-                    ShuffleListButton(ListFilter(albumId = model.id))
+                    PlayListButton(ListFilter(albumId = model.id), sourceLabel = album.name)
+                    ShuffleListButton(ListFilter(albumId = model.id), sourceLabel = album.name)
                     ActionToggle(
                         checked = album.starred,
                         onChange = { actions.setFavourite(MarkKind.ALBUM, album.id, it) },
@@ -196,7 +206,7 @@ fun AlbumDetailScreen(
                     modifier = Modifier.padding(start = ScreenMargin, top = 16.dp, bottom = 4.dp),
                 )
                 is AlbumEntry.Song -> {
-                    TrackRow(song = entry.row, onClick = { actions.playList(ListFilter(albumId = model.id), entry.index) }, onGoToArtist = { onArtist(entry.row.artistId) })
+                    TrackRow(song = entry.row, onClick = { actions.playList(ListFilter(albumId = model.id), entry.index, sourceLabel = album?.name) }, onGoToArtist = { onArtist(entry.row.artistId) })
                 }
             }
         }
@@ -252,6 +262,22 @@ private fun TrackRow(song: SongRow, onClick: () -> Unit, onGoToArtist: () -> Uni
                 modifier = Modifier.weight(1f),
             )
             rememberSongMark(song.id)?.let { OfflineStateIcon(it, modifier = Modifier.padding(start = 8.dp)) }
+            if (song.rating > 0) {
+                Text(
+                    text = "★ ${song.rating}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (current) colors.onPrimaryContainer else colors.primary,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
+            }
+            if (song.playCount > 0) {
+                Text(
+                    text = "${song.playCount}×",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 6.dp),
+                )
+            }
             Text(
                 text = formatDuration(song.durationMs),
                 style = MaterialTheme.typography.bodyMedium,

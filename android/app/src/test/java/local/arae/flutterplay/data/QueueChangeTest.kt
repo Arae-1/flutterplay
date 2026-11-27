@@ -12,7 +12,7 @@ class QueueChangeTest {
         entryId = id,
         song = SongRow(
             id = "s$id", title = title, albumId = "", albumName = "", artistId = "", artistName = "", trackNumber = 0,
-            discNumber = 0, durationMs = 0L, coverArtId = "", starred = false, section = "S",
+            discNumber = 0, durationMs = 0L, coverArtId = "", starred = false, rating = 0, playCount = 0, section = "S",
         ),
         rating = 0, suffix = "", bitRate = 0, year = 0,
     )

@@ -166,12 +166,13 @@ fun PlaylistDetailScreen(
             }
             item(key = "actions") {
                 ActionRow {
-                    PlayListButton(ListFilter(playlistId = model.id))
-                    ShuffleListButton(ListFilter(playlistId = model.id))
+                    PlayListButton(ListFilter(playlistId = model.id), sourceLabel = playlist.name)
+                    ShuffleListButton(ListFilter(playlistId = model.id), sourceLabel = playlist.name)
                     PinToggle(PinKindView.PLAYLIST, model.id)
                     PlaylistMenu(
                         owned = owned,
                         public = playlist.isPublic,
+                        onAddToPlaylist = { actions.pickListPlaylist(ListFilter(playlistId = model.id)) },
                         onShare = {
                             awaitingExport = true
                             model.exportCode()
@@ -193,12 +194,12 @@ fun PlaylistDetailScreen(
             if (song == null) {
                 ListRowPlaceholder()
             } else if (owned) {
-                OwnedSongRow(model, song, index, onArtist)
+                OwnedSongRow(model, song, index, playlist?.name, onArtist)
             } else {
                 SongListRow(
                     song = song,
                     subtitle = song.artistName,
-                    onClick = { actions.playList(ListFilter(playlistId = model.id), index) },
+                    onClick = { actions.playList(ListFilter(playlistId = model.id), index, sourceLabel = playlist?.name) },
                     onGoToArtist = { onArtist(song.artistId) },
                 )
             }
@@ -243,7 +244,7 @@ fun PlaylistDetailScreen(
 
 /** A song of a playlist of the user: a drag handle to reorder, and "Remove from playlist" in the menu of the song. */
 @Composable
-private fun OwnedSongRow(model: PlaylistDetailViewModel, song: SongRow, index: Int, onArtist: (String) -> Unit) {
+private fun OwnedSongRow(model: PlaylistDetailViewModel, song: SongRow, index: Int, playlistName: String?, onArtist: (String) -> Unit) {
     val actions = LocalPlaybackActions.current
     val songs = model.songs
     // The list has one row for each index, so a moved row does not travel to its new place: it jumps (no settle).
@@ -252,7 +253,7 @@ private fun OwnedSongRow(model: PlaylistDetailViewModel, song: SongRow, index: I
     SongListRow(
         song = song,
         subtitle = song.artistName,
-        onClick = { actions.playList(ListFilter(playlistId = model.id), index) },
+        onClick = { actions.playList(ListFilter(playlistId = model.id), index, sourceLabel = playlistName) },
         onGoToArtist = { onArtist(song.artistId) },
         modifier = Modifier.draggedRow(drag).moveActions(index, songs.count, moved),
         handle = { DragHandle(drag, key = index) },
@@ -268,6 +269,7 @@ private val PlaylistRowHeight = RowCoverSize + 16.dp
 private fun PlaylistMenu(
     owned: Boolean,
     public: Boolean,
+    onAddToPlaylist: () -> Unit,
     onShare: () -> Unit,
     onRename: () -> Unit,
     onSetPublic: (Boolean) -> Unit,
@@ -282,6 +284,7 @@ private fun PlaylistMenu(
             expanded = expanded,
             onDismiss = { expanded = false },
             entries = buildList {
+                add(MenuEntry(stringResource(R.string.song_add_to_playlist), onClick = onAddToPlaylist))
                 add(MenuEntry(stringResource(R.string.share_playlist), onClick = onShare))
                 if (owned) {
                     add(MenuEntry(stringResource(R.string.playlist_rename), onClick = onRename))

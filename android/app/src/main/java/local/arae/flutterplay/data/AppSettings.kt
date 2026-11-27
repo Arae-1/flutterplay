@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import local.arae.flutterplay.core.SortOrder
+import local.arae.flutterplay.core.SortScope
 import local.arae.flutterplay.navigation.Tab
 import local.arae.flutterplay.ui.home.HomeSection
 import local.arae.flutterplay.ui.home.Tile
@@ -78,6 +80,10 @@ data class AppSettings(
     val equalizerUserPresets: List<EqualizerUserPreset> = emptyList(),
     val showArtistInfo: Boolean = false,
     val showArtistImages: Boolean = true,
+    val queueClockTimes: Boolean = false,
+    val restoreQueue: Boolean = true,
+    val queueWriteIntervalSeconds: Int = DEFAULT_QUEUE_WRITE_INTERVAL_SECONDS,
+    val sortOrders: Map<SortScope, SortOrder> = emptyMap(),
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -126,6 +132,10 @@ data class AppSettings(
 
         /** The limits of the downloaded files in GiB that the user can choose. 0 is no limit. */
         val DOWNLOAD_LIMIT_CHOICES_GIB = listOf(0, 2, 5, 10, 20, 50)
+
+        /** The intervals in seconds for saving the queue to the server (core: QUEUE_WRITE_INTERVALS). */
+        val QUEUE_WRITE_INTERVAL_CHOICES = listOf(5, 10, 15, 30, 60)
+        const val DEFAULT_QUEUE_WRITE_INTERVAL_SECONDS = 15
 
         private val DEFAULT_BAR = listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Queue)
 
@@ -187,6 +197,10 @@ internal object SettingsKeys {
     private val eqUserPresets = stringPreferencesKey("eq_user_presets")
     private val showArtistInfo = booleanPreferencesKey("show_artist_info")
     private val showArtistImages = booleanPreferencesKey("show_artist_images")
+    private val queueClockTimes = booleanPreferencesKey("queue_clock_times")
+    private val restoreQueue = booleanPreferencesKey("restore_queue")
+    private val queueWriteIntervalSeconds = intPreferencesKey("queue_write_interval_seconds")
+    private val sortOrders = stringPreferencesKey("sort_orders")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -242,6 +256,12 @@ internal object SettingsKeys {
             equalizerUserPresets = decodeUserPresets(preferences[eqUserPresets]),
             showArtistInfo = preferences[showArtistInfo] ?: defaults.showArtistInfo,
             showArtistImages = preferences[showArtistImages] ?: defaults.showArtistImages,
+            queueClockTimes = preferences[queueClockTimes] ?: defaults.queueClockTimes,
+            restoreQueue = preferences[restoreQueue] ?: defaults.restoreQueue,
+            queueWriteIntervalSeconds = preferences[queueWriteIntervalSeconds]
+                ?.takeIf { it in AppSettings.QUEUE_WRITE_INTERVAL_CHOICES }
+                ?: defaults.queueWriteIntervalSeconds,
+            sortOrders = decodeSortOrders(preferences[sortOrders]),
         )
     }
 
@@ -292,6 +312,10 @@ internal object SettingsKeys {
         preferences[eqUserPresets] = encodeUserPresets(settings.equalizerUserPresets)
         preferences[showArtistInfo] = settings.showArtistInfo
         preferences[showArtistImages] = settings.showArtistImages
+        preferences[queueClockTimes] = settings.queueClockTimes
+        preferences[restoreQueue] = settings.restoreQueue
+        preferences[queueWriteIntervalSeconds] = settings.queueWriteIntervalSeconds
+        preferences[sortOrders] = encodeSortOrders(settings.sortOrders)
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */
@@ -326,4 +350,25 @@ internal fun <T : Enum<T>> decodeChoices(text: String?, defaults: List<Choice<T>
         Choice(default.item, part.substringAfter(':', "") != "0")
     }.distinctBy { it.item }
     return read + defaults.filter { default -> read.none { it.item == default.item } }
+}
+
+/** Encodes saved sort orders as `SCOPE:field:asc|desc` entries separated by `;`. */
+internal fun encodeSortOrders(orders: Map<SortScope, SortOrder>): String =
+    orders.entries.joinToString(";") { (scope, order) ->
+        "${scope.name}:${order.field}:${if (order.descending) "desc" else "asc"}"
+    }
+
+/** Decodes saved sort orders, ignoring malformed or unknown entries. */
+internal fun decodeSortOrders(text: String?): Map<SortScope, SortOrder> {
+    if (text.isNullOrBlank()) return emptyMap()
+    val result = mutableMapOf<SortScope, SortOrder>()
+    for (entry in text.split(';')) {
+        val parts = entry.split(':')
+        if (parts.size != 3) continue
+        val scope = SortScope.entries.firstOrNull { it.name == parts[0] } ?: continue
+        val field = parts[1].trim()
+        if (field.isEmpty()) continue
+        result[scope] = SortOrder(field = field, descending = parts[2] == "desc")
+    }
+    return result
 }

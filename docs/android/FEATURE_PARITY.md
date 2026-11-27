@@ -37,8 +37,8 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Sign in again after a failure | `qml/ServerSettingsPage`, `Command::SignInAgain` | Partial | `CoreHandle.sign_in_again` exists. No Kotlin code calls it. The user signs out and signs in. |
 | Several servers or profiles | `flutterplay-store/profile_store.rs` (table of profiles) | N/A | The desktop UI has one server too. No work is planned. |
 | Library sync and "Sync now" | `qml/LibrarySettingsPage`, `qml/SyncStatusBar`, `Command::Refresh` | Partial | The core syncs after sign-in and shows `syncing`. The Home screen has pull to refresh, but only for the album rows. No "Sync now" for the whole library and no "last sync" time. `Command::Refresh` is not in UniFFI. |
-| Server-side queue restore at start | `qml/GeneralSettingsPage`, `Command::SetRestoreQueue`, `core/queue_sync.rs` | Partial | The core restores the queue (default on). No setting to turn it off. |
-| Save interval of the queue to the server | `qml/PlaybackSettingsPage`, `Command::SetQueueWriteInterval` | Partial | The core saves with its default interval. No setting. |
+| Server-side queue restore at start | `qml/GeneralSettingsPage`, `Command::SetRestoreQueue`, `core/queue_sync.rs` | Done | `AppSettings.restoreQueue`, `CoreHandle.set_restore_queue`, Settings, Playback. |
+| Save interval of the queue to the server | `qml/PlaybackSettingsPage`, `Command::SetQueueWriteInterval` | Done | `AppSettings.queueWriteIntervalSeconds`, `CoreHandle.set_queue_write_interval`, Settings, Playback. |
 
 ## 2. Navigation and pages
 
@@ -50,7 +50,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Artists list | `qml/ArtistsPage`, `qml/ArtistList` | Done | |
 | Songs list | `qml/SongsPage`, `qml/SongList` | Done | |
 | Genres list and albums of a genre | `qml/GenresPage`, `qml/GenreList` | Done | `Destination.GenreAlbums`. Songs of a genre have no screen, but `ListFilter.genre` supports them. |
-| Playlists list | `qml/PlaylistsPage` | Done | Own playlists only. See the playlist section for shared playlists. |
+| Playlists list | `qml/PlaylistsPage` | Done | `PlaylistsScreen` has tabs for own playlists and shared playlists. |
 | Favourites page (artists, albums, songs) | `qml/FavoritesPage` | Done | `ui/lists/FavouritesScreen.kt`. |
 | Album detail page | `qml/AlbumsPage` (album mode) | Done | `ui/detail/AlbumDetailScreen.kt`. Shows discs and the favourite state of the album. |
 | Artist detail page | `qml/AlbumsPage` (artist mode), `qml/ArtistHeader` | Partial | `ui/detail/ArtistDetailScreen.kt` shows the albums. It has no artist image, no biography, no similar artists. |
@@ -73,7 +73,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 |---|---|---|---|
 | Search for artists, albums, songs | `qml/SearchPage`, `qml/SearchBox`, `core::Core::search` | Done | `ui/search/SearchScreen.kt`, `CoreHandle.search`. 30 results of each kind. |
 | Sort of the search results | `qml/SortBar` in `qml/SearchPage` | Missing | `CoreHandle.search` uses the default sort (`SortSpec::default()`). The core takes a sort. |
-| Sort of each list (name, artist, year, date added, plays, rating, length) | `qml/SortBar`, `qml/SortControl`, `qml/SortState`, `logic/sort_spec` | Done | `ui/lists/ListFrame.kt`, `sort_choices`, `default_sort_order`. `AppSettings` does not store the sort, so the sort resets at each start of the app. The desktop stores it. |
+| Sort of each list (name, artist, year, date added, plays, rating, length) | `qml/SortBar`, `qml/SortControl`, `qml/SortState`, `logic/sort_spec` | Done | `ui/lists/ListFrame.kt`, `sort_choices`, `default_sort_order`, `effective_sort`. `AppSettings.sortOrders` keeps the sort of each list across restarts. |
 | Filter a list by text | `qml/SongList` and others (search box in a page) | Done | `ListFilter.text`, `action_filter`. |
 | Filter by starred only | `ListFilter.starred_only` | Done | Used by the Favourites screen. |
 | Filter by genre, by artist, by album, by playlist | `LibraryQuery` | Done | In `ListFilter`. |
@@ -99,9 +99,9 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Pitch correction on and off | `Command::SetPitchCorrection` | Done | `CoreHandle.set_pitch_correction`. The switch is in Settings, Playback (the desktop has it in the speed popup). `ExoAudioPlayer` sets the pitch of `PlaybackParameters` (1 with the correction on, the speed with it off). |
 | Gapless playback | `flutterplay-mpv`, `core::Core` (next track) | Done | `NextTrackSpec` and `ForeignAudioPlayer.set_next`, `ExoAudioPlayer.kt`. Not tested on a real device for this inventory. |
 | Crossfade | `qml/AudioSettingsPage`, `Command::SetCrossfadeSeconds`, `Platform.secondary_player` | Missing (excluded from version 1) | `secondary_player` is `None` on Android. Not in UniFFI. |
-| ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `flutterplay-playback/replaygain.rs` | Done | Settings, Playback: mode (Off, Track, Album, Album in order else track), preamp, songs without data, and prevent clipping, as on the desktop. The core chooses the gain of each song and gives it to the player (`LoadSpec`, `NextTrackSpec`, `set_gain`). `GainAudioProcessor` applies it in the audio sink, also a gain above 0 dB. Default mode: Off. The first fraction of a second of a song after a gapless change can play with the gain of the song before (ANDROID_ARCHITECTURE.md, section 6.4). |
+| ReplayGain | `qml/AudioSettingsPage`, `Command::SetReplayGain`, `flutterplay-playback/replaygain.rs` | Done | Settings, Playback: mode (Off, Track, Album, Album in order else track), preamp, songs without data, and prevent clipping, as on the desktop. The core chooses the gain of each song and gives it to the player (`LoadSpec`, `NextTrackSpec`, `set_gain`). `GainAudioProcessor` applies it in the audio sink, also a gain above 0 dB. Default mode: Off. `ExoAudioPlayer` schedules a `PlayerMessage` at the start of the next item for gapless transitions. |
 | Equalizer and presets | `qml/EqualizerModule`, `Command::SetEqualizer*`, `flutterplay-playback/equalizer.rs` | Missing (excluded from version 1) | In the core. Not in UniFFI. The Android player is Media3 ExoPlayer, so the core filter chain does not run on it. |
-| Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Done (no custom time) | `CoreHandle.start_sleep_timer`, menu in the player with "Sleep off", 15 to 90 minutes, "End of song", "End of album", and "End of queue". The chip shows each mode with its own text. There is no custom time (the desktop has a dialog). |
+| Sleep timer (minutes, end of song, album, queue) | `qml/SleepTimerMenu`, `qml/SleepTimerDialog`, `Command::StartSleepTimer`, `StartSleepTimerAtEnd` | Done | `CoreHandle.start_sleep_timer`, menu in the player with "Sleep off", 15 to 90 minutes, "Custom…", "End of song", "End of album", and "End of queue". |
 | Streaming quality limit (max bit rate) | `qml/AudioSettingsPage`, `Command::SetStreamQuality` | Done | One value for Wi-Fi and one for mobile data (`data/StreamQuality.kt`, `network/NetworkMeter.kt`). |
 | Transcode format | `Command::SetStreamQuality` | Done | Server default, MP3, Opus. |
 | Stream information (codec, bit rate, transcoded) | `qml/NowPlayingModule`, `Update::StreamInfo` | Done | Format chip in the player (`StreamView`). |
@@ -110,8 +110,8 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Seek hold (press and hold for a fast seek) | not on the desktop | Done | `data/SeekHold.kt`. |
 | Visualiser | `qml/VisualiserStrip`, `qml/VisualiserSettingsPage`, `Command::SetAnalysisEnabled` | Missing | Not in the scope of version 1. Not in UniFFI. |
 | Mini player window | `qml/MiniPlayerWindow` | N/A | The mini player pill replaces it (`ui/player/NowPlayingPill.kt`). |
-| Playback error and skip notices | `Update::Notice`, `Command::DismissPlayerError` | Partial | `PlayerView.error` shows the error. `Update::Notice` ("songs skipped", "no song can play") is not forwarded. |
-| Play similar songs | `qml/PlaySimilarMenuItem`, `Command::PlaySimilar`, `core/similar.rs` | Partial | `CoreHandle.play_similar(song_id)` (async: it reads the seed song from the cache). "Play similar" is in the overflow sheet and in the menu of a song row. The messages "No similar songs", "Similar songs did not load.", and the offline message show. Not for an album (the desktop has it for an album too). |
+| Playback error and skip notices | `Update::Notice`, `Command::DismissPlayerError` | Done | `PlayerView.error` shows the error. `CoreHandle.start` forwards `Update::Notice` (`SongsSkipped`, `NoSongCanPlay`) as `CoreUpdate.Notice`, and `NoticeHost` shows them. |
+| Play similar songs | `qml/PlaySimilarMenuItem`, `Command::PlaySimilar`, `core/similar.rs` | Done | `CoreHandle.play_similar(song_id)`. "Play similar" is in the overflow sheet, the song menu, and the album menu. |
 | Resume bookmark | `qml/BookmarksPage`, `Command::PlayBookmark` | Missing (excluded from version 1) | See the Bookmarks row. |
 
 ## 5. Queue
@@ -127,7 +127,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Clear the queue | `Command::QueueClear` | Done | |
 | Save the queue as a playlist | `qml/QueueModule` | Done | `playlist_create_from_queue`. |
 | Share the queue as a code or as a file; load a code | `qml/QueueModule`, `qml/QueueImportDialog`, `flutterplay-queue/queuecode.rs`, `logic/queue_sharing.rs` | Missing | In the core (`Core::share_lookup`). Not in UniFFI. A phone share sheet is a fit. |
-| Clock times in the queue ("show clock times") | `qml/QueueModule`, `queue_clock_times` | Missing | The queue screen shows the time left only. |
+| Clock times in the queue ("show clock times") | `qml/QueueModule`, `queue_clock_times` | Done | `AppSettings.queueClockTimes` and the menu item "Show clock times" in `QueueScreen`. |
 | Total length of the queue | `qml/QueueModule` | Done | "songs left" text in the queue header. |
 | Up next order under shuffle | `Update::QueueOrder`, `PlayOrder` | Done | `CoreUpdate.UpNext`. |
 | Queue sync with the server (save and restore) | `core/queue_sync.rs`, `desktop/write_queue.rs` | Done | The core does it. See the "Server-side queue restore" row for the missing settings. |
@@ -140,12 +140,12 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Favourite a song | `qml/FavoriteButton`, `qml/HeartIcon`, `Command::Star`, `Unstar` | Done | `CoreHandle.set_favourite(MarkKind.SONG, ...)`. |
 | Favourite an album | `qml/AlbumMenu` | Done | Album detail screen. |
 | Favourite an artist | `qml/ArtistHeader` | Partial | `MarkKind` supports an artist. The artist detail screen has no favourite control. The Favourites screen lists starred artists. |
-| Rating of a song (1 to 5 stars) | `qml/StarRating`, `Command::SetRating` | Done | In the player overflow sheet (`CoreHandle.set_rating`). Song rows in lists do not show a rating. |
+| Rating of a song (1 to 5 stars) | `qml/StarRating`, `Command::SetRating` | Done | In the player overflow sheet (`CoreHandle.set_rating`). Song rows show the rating when above zero. |
 | Rating of an album or an artist | not on the desktop | N/A | Same as the desktop. |
-| Play count display | sort "Plays"; `qml/StatsPage` | Partial | The sort works. No row shows a play count. |
+| Play count display | sort "Plays"; `qml/StatsPage` | Done | Song rows show the play count when above zero. |
 | Go to the album or the artist of a song | `qml/SongMenu`, `qml/NameLink` | Done | "Go to album" and "Go to artist" in the song menu and in the overflow sheet. |
 | Links on names (artist, album) | `qml/NameLink`, `qml/NameLine` | Done | `onGoToArtist` in track rows. |
-| Song details (tags, file, bit rate) | `Core::song_details` | Missing | In the core. Not in UniFFI. The format chip shows the stream only. |
+| Song details (tags, file, bit rate) | `Core::song_details` | Done | `CoreHandle.song_details` and `SongDetailsDialog` from the song menu and the overflow sheet. |
 | Share a song or an album (link) | not on the desktop | N/A | Navidrome shares are not used by the desktop either. No work is planned. |
 | Pin for offline (song, album, playlist) | `qml/OfflineMenuItem`, `Command::Pin`, `Unpin` | Done | The song menu, the overflow sheet of the player, and the toggle of an album and of a playlist (offline O5). |
 
@@ -155,13 +155,13 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 |---|---|---|---|
 | Show a playlist and play it | `qml/PlaylistsPage`, `qml/PlaylistList` | Done | `ui/detail/PlaylistDetailScreen.kt`. |
 | Create a playlist (with songs) | `qml/NewPlaylistDialog`, `Command::PlaylistCreate` | Done | `playlist_create`: the picker (with songs) and the button "New playlist" of the Playlists list (empty). New playlists are private. The user makes one public in the playlist menu. |
-| Add songs to a playlist | `qml/AddToPlaylistMenu`, `Command::PlaylistAddSongs` | Partial | `playlist_add_songs` from the song menu and the player sheet. The picker lists the own playlists only and a message confirms the add. A whole album or playlist cannot be added yet. |
+| Add songs to a playlist | `qml/AddToPlaylistMenu`, `Command::PlaylistAddSongs` | Done | `playlist_add_songs` and `song_ids` from the song menu, the player sheet, the album menu, and the playlist menu. |
 | Rename a playlist | `Command::PlaylistRename` | Done | Playlist menu, `playlist_rename`. |
 | Delete a playlist | `Command::PlaylistDelete` | Done | Playlist menu with a confirmation dialog, `playlist_delete`. |
 | Remove a song from a playlist | `Command::PlaylistRemoveAt` | Done | "Remove from playlist" in the song menu, `playlist_remove_at`. |
 | Reorder songs of a playlist | `Command::PlaylistMove` | Done | Drag handle, and "Move up" and "Move down" for screen readers, `playlist_move`. |
 | Make a playlist public or private | `Command::PlaylistSetPublic` | Done | Playlist menu, `playlist_set_public`. The detail screen shows "Public". |
-| Playlists of other users (shared playlists) | `qml/PlaylistsPage` ("Shared playlists"), `LibraryQuery.playlist_owner`, `shared_playlists_only` | Partial | `PlaylistRow.owned` (the core rule) makes a playlist of another user read only: no menu, no handles, no remove. The list shows the owner. `ListFilter.own_playlists_only` gives the own playlists (the picker). The list has no separate tab for shared playlists. |
+| Playlists of other users (shared playlists) | `qml/PlaylistsPage` ("Shared playlists"), `LibraryQuery.playlist_owner`, `shared_playlists_only` | Done | `PlaylistRow.owned` makes a shared playlist read only. `ListFilter.own_playlists_only` and `shared_playlists_only` filter the tabs in `PlaylistsScreen`. |
 | Export a playlist (file) and copy a playlist code | `Command::PlaylistExport`, `qml/PlaylistsPage` | Missing | In the core. Not in UniFFI. |
 | Load a playlist code or file | `qml/PlaylistsPage` ("Load code or file...") | Missing | In the core. Not in UniFFI. |
 | Save the queue as a playlist | `qml/QueueModule` | Done | See the queue section. |
@@ -310,8 +310,8 @@ Other facts for later work:
 The user set this order for the work after milestone 9:
 
 1. (Done) Home screen widget.
-2. Playlists and lists work (add whole album or playlist, shared playlists tab, song details, ratings and play counts on rows, saved sort order, fast scroller on remaining lists).
-3. Queue work ("Playing from" source line, clock start times toggle, custom sleep timer dialog, "Play similar" for albums, queue restore and write interval settings, skip notices, gapless ReplayGain sync).
+2. (Done) Playlists and lists work (add whole album or playlist, shared playlists tab, song details, ratings and play counts on rows, saved sort order, fast scroller on remaining lists).
+3. (Done) Queue work ("Playing from" source line, clock start times toggle, custom sleep timer dialog, "Play similar" for albums, queue restore and write interval settings, skip notices, gapless ReplayGain sync).
 4. Group listening ("Listen together").
 5. Word-level lyrics.
 6. Visualiser.

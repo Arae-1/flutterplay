@@ -176,4 +176,24 @@ class AppSettingsTest {
         assertEquals(4, settings.barTabs.size)
         assertSame(settings, settings.withTab(Tab.Settings, true))
     }
+
+    @Test
+    fun sortOrdersAndQueueSyncSettingsRoundTrip() {
+        val preferences = mutablePreferencesOf()
+        val input = AppSettings(
+            queueClockTimes = true,
+            restoreQueue = false,
+            queueWriteIntervalSeconds = 30,
+            sortOrders = mapOf(
+                local.arae.flutterplay.core.SortScope.ALBUMS to local.arae.flutterplay.core.SortOrder("year", true),
+                local.arae.flutterplay.core.SortScope.SONGS to local.arae.flutterplay.core.SortOrder("plays", false),
+            ),
+        )
+        SettingsKeys.write(preferences, input)
+        val read = SettingsKeys.read(preferences)
+        assertEquals(true, read.queueClockTimes)
+        assertEquals(false, read.restoreQueue)
+        assertEquals(30, read.queueWriteIntervalSeconds)
+        assertEquals(input.sortOrders, read.sortOrders)
+    }
 }

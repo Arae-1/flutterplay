@@ -38,12 +38,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
+import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.R
 import local.arae.flutterplay.core.QueueRow
 import local.arae.flutterplay.core.ShareCodeException
@@ -52,6 +59,7 @@ import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.ui.common.AppMenu
 import local.arae.flutterplay.ui.common.DragHandle
 import local.arae.flutterplay.ui.common.ListMessage
+import local.arae.flutterplay.ui.common.LocalSettings
 import local.arae.flutterplay.ui.common.MenuEntry
 import local.arae.flutterplay.ui.common.PressSurface
 import local.arae.flutterplay.ui.common.RowPressedRadius
@@ -82,11 +90,27 @@ fun QueueScreen(core: CoreSession) {
     val queue by core.queue.collectAsStateWithLifecycle()
     val player by rememberStablePlayer(core)
     val upNextIds by core.upNext.collectAsStateWithLifecycle()
+    val playingFrom by core.playingFrom.collectAsStateWithLifecycle()
+    val showClockTimes = LocalSettings.current.queueClockTimes
+    val app = LocalContext.current.applicationContext as FlutterplayApplication
     val modes = player
     val currentId = player?.currentEntryId ?: 0uL
     val current = queue.firstOrNull { it.entryId == currentId }
     val shuffle = player?.shuffle == true
     val upNext = remember(queue, upNextIds, currentId, shuffle) { upNextRows(queue, upNextIds, currentId, shuffle) }
+    val positionMs = if (showClockTimes) rememberPositionMs(core).value else 0L
+    val startTimes = remember(showClockTimes, upNext, current, positionMs) {
+        if (!showClockTimes) {
+            emptyList()
+        } else {
+            val remainingMs = if (current != null) (current.song.durationMs - positionMs).coerceAtLeast(0L) else 0L
+            computeQueueStartTimes(
+                nowMs = System.currentTimeMillis(),
+                remainingMs = remainingMs,
+                durationsMs = upNext.map { it.song.durationMs },
+            )
+        }
+    }
     var saving by remember { mutableStateOf(false) }
     var modesOpen by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -121,6 +145,14 @@ fun QueueScreen(core: CoreSession) {
                         expanded = menuOpen,
                         onDismiss = { menuOpen = false },
                         entries = buildList {
+                            add(
+                                MenuEntry(
+                                    text = stringResource(R.string.queue_show_clock_times),
+                                    selected = showClockTimes,
+                                    icon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
+                                    onClick = { app.settings.update { it.copy(queueClockTimes = !showClockTimes) } },
+                                ),
+                            )
                             if (queue.isNotEmpty()) {
                                 add(
                                     MenuEntry(
@@ -143,12 +175,22 @@ fun QueueScreen(core: CoreSession) {
             return@LazyColumn
         }
         item(key = "subtitle") {
-            Text(
-                text = stringResource(R.string.queue_songs_left, countText(R.plurals.count_songs, upNext.size)),
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp),
-            )
+            Column(modifier = Modifier.padding(horizontal = ScreenMargin, vertical = 8.dp)) {
+                playingFrom?.let { source ->
+                    Text(
+                        text = stringResource(R.string.queue_playing_from, source),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = stringResource(R.string.queue_songs_left, countText(R.plurals.count_songs, upNext.size)),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurfaceVariant,
+                )
+            }
         }
         item(key = "actions") {
             val shuffleLabel = stringResource(R.string.action_shuffle)
@@ -240,6 +282,7 @@ fun QueueScreen(core: CoreSession) {
                     row = row,
                     index = index,
                     count = upNext.size,
+                    clockTime = startTimes.getOrNull(index)?.let { formatClockTime(it) },
                     onPlay = {
                         val at = queue.indexOfFirst { it.entryId == row.entryId }
                         if (at >= 0) core.library.playIndex(at.toUInt())
@@ -339,6 +382,7 @@ private fun UpNextRow(
     row: QueueRow,
     index: Int,
     count: Int,
+    clockTime: String?,
     onPlay: () -> Unit,
     onRemove: () -> Unit,
     onDropped: (Int) -> Unit,
@@ -373,7 +417,7 @@ private fun UpNextRow(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = row.song.artistName,
+                    text = listOfNotNull(clockTime, row.song.artistName.ifEmpty { null }).joinToString(" · "),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                     maxLines = 1,
@@ -396,3 +440,22 @@ private fun UpNextRow(
         }
     }
 }
+
+/** Compute estimated epoch millisecond start times for each upcoming queue item. */
+internal fun computeQueueStartTimes(nowMs: Long, remainingMs: Long, durationsMs: List<Long>): List<Long> {
+    var cursor = nowMs + remainingMs.coerceAtLeast(0L)
+    return durationsMs.map { duration ->
+        val start = cursor
+        cursor += duration.coerceAtLeast(0L)
+        start
+    }
+}
+
+private fun formatClockTime(
+    epochMs: Long,
+    zone: ZoneId = ZoneId.systemDefault(),
+    locale: Locale = Locale.getDefault(),
+): String = Instant.ofEpochMilli(epochMs)
+    .atZone(zone)
+    .toLocalTime()
+    .format(DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale))

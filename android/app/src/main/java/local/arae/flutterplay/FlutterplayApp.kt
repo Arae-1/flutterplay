@@ -296,7 +296,16 @@ fun FlutterplayApp() {
                     entry<Destination.Playlists>(metadata = TabMetadata) {
                         PlaylistsScreen(
                             model = coreViewModel { core ->
-                                LibraryListViewModel(core, ListKind.PLAYLISTS, SortScope.PLAYLISTS) { filter, offset, limit ->
+                                LibraryListViewModel(
+                                    core = core,
+                                    kind = ListKind.PLAYLISTS,
+                                    sortScope = SortScope.PLAYLISTS,
+                                    initialBaseFilter = ListFilter(ownPlaylistsOnly = true),
+                                    initialSort = settings.sortOrders[SortScope.PLAYLISTS],
+                                    onSortSaved = { scope, order ->
+                                        app.settings.update { it.copy(sortOrders = it.sortOrders + (scope to order)) }
+                                    },
+                                ) { filter, offset, limit ->
                                     core.library.playlists(filter, offset, limit).let { ListPage(it.rows, it.total) }
                                 }
                             },
@@ -305,17 +314,18 @@ fun FlutterplayApp() {
                         )
                     }
                     entry<Destination.Favourites>(metadata = TabMetadata) {
+                        val favTitle = stringResource(R.string.tab_favourites)
                         FavouritesScreen(
                             model = coreViewModel { FavouritesViewModel(it) },
                             onBack = back,
                             onArtist = openArtist,
                             onAlbum = openAlbum,
-                            onSong = { song -> actions.playSongs(listOf(song.id), 0) },
+                            onSong = { song -> actions.playSongs(listOf(song.id), 0, sourceLabel = favTitle) },
                         )
                     }
                     entry<Destination.Albums> {
                         AlbumsScreen(
-                            model = coreViewModel { albumListModel(it, ListFilter()) },
+                            model = coreViewModel { albumListModel(it, ListFilter(), settings, app) },
                             title = stringResource(R.string.title_albums),
                             onBack = back,
                             onAlbum = openAlbum,
@@ -323,7 +333,7 @@ fun FlutterplayApp() {
                     }
                     entry<Destination.GenreAlbums> { key ->
                         AlbumsScreen(
-                            model = coreViewModel { albumListModel(it, ListFilter(genre = key.genre)) },
+                            model = coreViewModel { albumListModel(it, ListFilter(genre = key.genre), settings, app) },
                             title = key.genre,
                             onBack = back,
                             onAlbum = openAlbum,
@@ -332,7 +342,15 @@ fun FlutterplayApp() {
                     entry<Destination.Artists> {
                         ArtistsScreen(
                             model = coreViewModel { core ->
-                                LibraryListViewModel(core, ListKind.ARTISTS, SortScope.ARTISTS) { filter, offset, limit ->
+                                LibraryListViewModel(
+                                    core = core,
+                                    kind = ListKind.ARTISTS,
+                                    sortScope = SortScope.ARTISTS,
+                                    initialSort = settings.sortOrders[SortScope.ARTISTS],
+                                    onSortSaved = { scope, order ->
+                                        app.settings.update { it.copy(sortOrders = it.sortOrders + (scope to order)) }
+                                    },
+                                ) { filter, offset, limit ->
                                     core.library.artists(filter, offset, limit).let { ListPage(it.rows, it.total) }
                                 }
                             },
@@ -343,7 +361,15 @@ fun FlutterplayApp() {
                     entry<Destination.Songs> {
                         SongsScreen(
                             model = coreViewModel { core ->
-                                LibraryListViewModel(core, ListKind.SONGS, SortScope.SONGS) { filter, offset, limit ->
+                                LibraryListViewModel(
+                                    core = core,
+                                    kind = ListKind.SONGS,
+                                    sortScope = SortScope.SONGS,
+                                    initialSort = settings.sortOrders[SortScope.SONGS],
+                                    onSortSaved = { scope, order ->
+                                        app.settings.update { it.copy(sortOrders = it.sortOrders + (scope to order)) }
+                                    },
+                                ) { filter, offset, limit ->
                                     core.library.songs(filter, offset, limit).let { ListPage(it.rows, it.total) }
                                 }
                             },
@@ -484,8 +510,22 @@ fun FlutterplayApp() {
 }
 
 /** The albums of the library (all, or the filter), as a list that has the sort menu. */
-private fun albumListModel(core: CoreSession, base: ListFilter) =
-    LibraryListViewModel(core, ListKind.ALBUMS, SortScope.ALBUMS, base) { filter, offset, limit ->
+private fun albumListModel(
+    core: CoreSession,
+    base: ListFilter,
+    settings: local.arae.flutterplay.data.AppSettings,
+    app: FlutterplayApplication,
+) =
+    LibraryListViewModel(
+        core = core,
+        kind = ListKind.ALBUMS,
+        sortScope = SortScope.ALBUMS,
+        initialBaseFilter = base,
+        initialSort = settings.sortOrders[SortScope.ALBUMS],
+        onSortSaved = { scope, order ->
+            app.settings.update { it.copy(sortOrders = it.sortOrders + (scope to order)) }
+        },
+    ) { filter, offset, limit ->
         core.library.albums(filter, offset, limit).let { ListPage(it.rows, it.total) }
     }
 

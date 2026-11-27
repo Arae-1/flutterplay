@@ -11,7 +11,7 @@ class QueueOrderTest {
         entryId = id,
         song = SongRow(
             id = "s$id", title = "Song $id", albumId = "", albumName = "", artistId = "", artistName = "", trackNumber = 0,
-            discNumber = 0, durationMs = 0L, coverArtId = "", starred = false, section = "S",
+            discNumber = 0, durationMs = 0L, coverArtId = "", starred = false, rating = 0, playCount = 0, section = "S",
         ),
         rating = 0, suffix = "", bitRate = 0, year = 0,
     )
@@ -51,5 +51,15 @@ class QueueOrderTest {
     @Test
     fun thePanelKeepsTheListWhenNoSongIsCurrent() {
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L), ids(panelRows(queue, emptyList(), currentId = 0uL, shuffle = true)))
+    }
+
+    @Test
+    fun computeQueueStartTimesAccumulatesRemainingAndDurations() {
+        val starts = computeQueueStartTimes(
+            nowMs = 1_000_000L,
+            remainingMs = 30_000L,
+            durationsMs = listOf(120_000L, 60_000L, 180_000L),
+        )
+        assertEquals(listOf(1_030_000L, 1_150_000L, 1_210_000L), starts)
     }
 }

@@ -3,10 +3,12 @@ package local.arae.flutterplay.ui.lists
 
 import local.arae.flutterplay.ui.common.LocalSettings
 import local.arae.flutterplay.ui.common.itemMotion
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +22,9 @@ import local.arae.flutterplay.R
 import local.arae.flutterplay.ui.common.ListTag
 import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.data.CoreSession
+import local.arae.flutterplay.ui.common.DIMMED_ALPHA
+import local.arae.flutterplay.ui.common.FastScrollMinRows
+import local.arae.flutterplay.ui.common.FastScrollbar
 import local.arae.flutterplay.ui.common.ListPage
 import local.arae.flutterplay.ui.common.ListRow
 import local.arae.flutterplay.ui.common.ListRowPlaceholder
@@ -71,7 +76,10 @@ fun FavouritesScreen(
         TopRow(onBack = onBack)
         val lists = listOf(model.artists, model.albums, model.songs)
         val empty = lists.all { it.count == 0 }
-        LazyColumn(contentPadding = bottomListPadding(), modifier = Modifier.weight(1f).testTag(ListTag)) {
+        val totalRows = model.artists.count + model.albums.count + model.songs.count
+        val listState = rememberLazyListState()
+        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+        LazyColumn(state = listState, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
             item(key = "title") { ScreenTitle(title = stringResource(R.string.tab_favourites)) }
             if (model.artists.count > 0) {
                 item(key = "artists-header") { SectionTitle(stringResource(R.string.title_artists)) }
@@ -121,6 +129,8 @@ fun FavouritesScreen(
                     PagedListStatus(model.songs, rememberSyncing(), stringResource(R.string.empty_favourites))
                 }
             }
+        }
+        if (totalRows > FastScrollMinRows) FastScrollbar(state = listState)
         }
     }
 }
