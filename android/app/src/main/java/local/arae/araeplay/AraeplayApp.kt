@@ -104,9 +104,13 @@ import local.arae.araeplay.ui.lists.BookmarksViewModel
 import local.arae.araeplay.ui.lists.FavouritesScreen
 import local.arae.araeplay.ui.lists.FavouritesViewModel
 import local.arae.araeplay.ui.lists.GenresScreen
+import local.arae.araeplay.ui.lists.HistoryScreen
+import local.arae.araeplay.ui.lists.HistoryViewModel
 import local.arae.araeplay.ui.lists.LibraryListViewModel
 import local.arae.araeplay.ui.lists.PlaylistsScreen
 import local.arae.araeplay.ui.lists.SongsScreen
+import local.arae.araeplay.ui.lists.StatsScreen
+import local.arae.araeplay.ui.lists.StatsViewModel
 import local.arae.araeplay.ui.player.NowPlayingPill
 import local.arae.araeplay.ui.settings.EqualizerPage
 import local.arae.araeplay.ui.settings.SettingsDetailScreen
@@ -362,6 +366,21 @@ fun AraeplayApp() {
                         BookmarksScreen(
                             model = coreViewModel { BookmarksViewModel(it) },
                             onBack = back,
+                        )
+                    }
+                    entry<Destination.History> {
+                        HistoryScreen(
+                            model = coreViewModel { HistoryViewModel(it) },
+                            onBack = back,
+                            onArtist = openArtist,
+                        )
+                    }
+                    entry<Destination.Stats> {
+                        StatsScreen(
+                            model = coreViewModel { StatsViewModel(it) },
+                            onBack = back,
+                            onArtist = openArtist,
+                            onAlbum = openAlbum,
                         )
                     }
                     entry<Destination.AlbumList> { key ->

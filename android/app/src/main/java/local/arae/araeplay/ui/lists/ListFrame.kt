@@ -153,5 +153,6 @@ private fun sortLabel(field: String): Int = when (field) {
     "changed" -> R.string.sort_changed
     "order" -> R.string.sort_order
     "relevance" -> R.string.sort_relevance
+    "time" -> R.string.sort_time
     else -> R.string.sort_name
 }

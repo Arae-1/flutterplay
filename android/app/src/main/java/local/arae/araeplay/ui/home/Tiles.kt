@@ -30,11 +30,13 @@ enum class Tile(@DrawableRes val icon: Int, @StringRes val label: Int, val desti
     RecentlyPlayed(R.drawable.ic_history, R.string.section_recently_played, Destination.AlbumList(AlbumListId.RECENT)),
     Random(R.drawable.ic_shuffle, R.string.tile_random, Destination.AlbumList(AlbumListId.RANDOM)),
     Bookmarks(R.drawable.ic_bookmark, R.string.title_bookmarks, Destination.Bookmarks),
+    History(R.drawable.ic_history, R.string.title_history, Destination.History),
+    Statistics(R.drawable.ic_bar_chart, R.string.title_stats, Destination.Stats),
     ;
 
     companion object {
         /** The tiles of Library. They do not depend on the choice of the user (section 7.3). */
-        val library = listOf(Albums, Artists, Songs, Genres, Playlists, Favourites, RecentlyPlayed, Random, Bookmarks)
+        val library = listOf(Albums, Artists, Songs, Genres, Playlists, Favourites, RecentlyPlayed, Random, Bookmarks, History, Statistics)
     }
 }
 

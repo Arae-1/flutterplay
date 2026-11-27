@@ -5,8 +5,10 @@
 
 use araeplay_core::{ArtistInfoView, CoreError, PageRequest};
 use araeplay_store::{
-    LibraryEntity, LibraryQuery, Section, SortContext, SortSpec, default_sort, section_of,
-    sort_field, sort_fields, sort_key, sort_text,
+    DailyPlayCount, LibraryEntity, LibraryQuery, ListeningStatsReport, ListeningSummary,
+    PlayHistoryEntry, Section, SortContext, SortSpec, TopAlbumStat, TopArtistStat, TopSongStat,
+    default_sort, effective_sort as store_effective_sort, section_of, sort_field, sort_fields,
+    sort_key, sort_text,
 };
 use araeplay_types::{Album, Artist, Bookmark, Genre, Page, Playlist, SearchResults, Song};
 
@@ -60,6 +62,7 @@ pub enum SortScope {
     PlaylistSongs,
     SearchSongs,
     Playlists,
+    History,
 }
 
 impl From<SortScope> for SortContext {
@@ -73,6 +76,7 @@ impl From<SortScope> for SortContext {
             SortScope::PlaylistSongs => Self::PlaylistSongs,
             SortScope::SearchSongs => Self::SearchSongs,
             SortScope::Playlists => Self::Playlists,
+            SortScope::History => Self::History,
         }
     }
 }
@@ -90,6 +94,12 @@ pub fn sort_choices(scope: SortScope) -> Vec<String> {
 #[uniffi::export]
 pub fn default_sort_order(scope: SortScope) -> SortOrder {
     default_sort(scope.into()).into()
+}
+
+/// Return `saved` when `scope` allows its field, else the default order of `scope`.
+#[uniffi::export]
+pub fn effective_sort(scope: SortScope, saved: SortOrder) -> SortOrder {
+    store_effective_sort(scope.into(), &saved.into()).into()
 }
 
 /// What a list shows. An empty text means that the filter is off. An empty sort field selects the default order.
@@ -311,6 +321,156 @@ pub struct BookmarkView {
     pub comment: String,
     pub created_at: String,
     pub updated_at: String,
+}
+
+/// One play in the history.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct PlayHistoryEntryView {
+    pub played_at_ms: i64,
+    pub song: SongRow,
+}
+
+impl From<&PlayHistoryEntry> for PlayHistoryEntryView {
+    fn from(entry: &PlayHistoryEntry) -> Self {
+        Self {
+            played_at_ms: entry.played_at_ms,
+            song: SongRow::from(&entry.song),
+        }
+    }
+}
+
+/// Summary values for a listening period.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ListeningSummaryView {
+    pub total_plays: i32,
+    pub total_duration_ms: i64,
+    pub unique_songs: i32,
+    pub unique_albums: i32,
+    pub unique_artists: i32,
+}
+
+impl From<&ListeningSummary> for ListeningSummaryView {
+    fn from(summary: &ListeningSummary) -> Self {
+        Self {
+            total_plays: summary.total_plays,
+            total_duration_ms: summary.total_duration_ms,
+            unique_songs: summary.unique_songs,
+            unique_albums: summary.unique_albums,
+            unique_artists: summary.unique_artists,
+        }
+    }
+}
+
+/// Play count and duration for one artist.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TopArtistStatView {
+    pub artist_id: String,
+    pub artist_name: String,
+    pub play_count: i32,
+    pub total_duration_ms: i64,
+}
+
+impl From<&TopArtistStat> for TopArtistStatView {
+    fn from(stat: &TopArtistStat) -> Self {
+        Self {
+            artist_id: stat.artist_id.clone(),
+            artist_name: stat.artist_name.clone(),
+            play_count: stat.play_count,
+            total_duration_ms: stat.total_duration_ms,
+        }
+    }
+}
+
+/// Play count and duration for one album.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TopAlbumStatView {
+    pub album_id: String,
+    pub album_name: String,
+    pub artist_id: String,
+    pub artist_name: String,
+    pub cover_art_id: String,
+    pub play_count: i32,
+    pub total_duration_ms: i64,
+}
+
+impl From<&TopAlbumStat> for TopAlbumStatView {
+    fn from(stat: &TopAlbumStat) -> Self {
+        Self {
+            album_id: stat.album_id.clone(),
+            album_name: stat.album_name.clone(),
+            artist_id: stat.artist_id.clone(),
+            artist_name: stat.artist_name.clone(),
+            cover_art_id: stat.cover_art_key().to_owned(),
+            play_count: stat.play_count,
+            total_duration_ms: stat.total_duration_ms,
+        }
+    }
+}
+
+/// Play count and song row for one song.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct TopSongStatView {
+    pub play_count: i32,
+    pub song: SongRow,
+}
+
+impl From<&TopSongStat> for TopSongStatView {
+    fn from(stat: &TopSongStat) -> Self {
+        Self {
+            play_count: stat.play_count,
+            song: SongRow::from(&stat.song),
+        }
+    }
+}
+
+/// Play count for one local calendar day (`YYYY-MM-DD`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct DailyPlayCountView {
+    pub date: String,
+    pub play_count: i32,
+}
+
+impl From<&DailyPlayCount> for DailyPlayCountView {
+    fn from(day: &DailyPlayCount) -> Self {
+        Self {
+            date: day.date.clone(),
+            play_count: day.play_count,
+        }
+    }
+}
+
+/// Complete listening statistics for a period.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ListeningStatsView {
+    pub summary: ListeningSummaryView,
+    pub top_artists: Vec<TopArtistStatView>,
+    pub top_albums: Vec<TopAlbumStatView>,
+    pub top_songs: Vec<TopSongStatView>,
+    pub daily_plays: Vec<DailyPlayCountView>,
+}
+
+impl From<&ListeningStatsReport> for ListeningStatsView {
+    fn from(report: &ListeningStatsReport) -> Self {
+        Self {
+            summary: ListeningSummaryView::from(&report.summary),
+            top_artists: report
+                .top_artists
+                .iter()
+                .map(TopArtistStatView::from)
+                .collect(),
+            top_albums: report
+                .top_albums
+                .iter()
+                .map(TopAlbumStatView::from)
+                .collect(),
+            top_songs: report.top_songs.iter().map(TopSongStatView::from).collect(),
+            daily_plays: report
+                .daily_plays
+                .iter()
+                .map(DailyPlayCountView::from)
+                .collect(),
+        }
+    }
 }
 
 impl From<&Bookmark> for BookmarkView {

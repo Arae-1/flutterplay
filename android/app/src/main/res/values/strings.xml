@@ -483,4 +483,31 @@
     <string name="notice_bookmark_deleted">Bookmark deleted</string>
     <string name="notice_bookmark_unreachable">Cannot save the bookmark. The server cannot be reached.</string>
     <string name="notice_bookmark_refused">The server did not accept the bookmark change.</string>
+    <string name="title_history">History</string>
+    <string name="title_stats">Statistics</string>
+    <string name="sort_time">Played at</string>
+    <string name="empty_history">No play history</string>
+    <string name="history_today">Today</string>
+    <string name="history_yesterday">Yesterday</string>
+    <string name="history_clear">Clear history…</string>
+    <string name="history_clear_title">Clear play history</string>
+    <string name="history_clear_message">Remove all plays from the history?</string>
+    <string name="stats_period_all_time">All time</string>
+    <string name="stats_period_7_days">Last 7 days</string>
+    <string name="stats_period_30_days">Last 30 days</string>
+    <string name="stats_period_90_days">Last 90 days</string>
+    <string name="stats_period_this_year">This year</string>
+    <string name="stats_total_plays">Total plays</string>
+    <string name="stats_listening_time">Listening time</string>
+    <string name="stats_unique_songs">Songs</string>
+    <string name="stats_unique_artists">Artists</string>
+    <string name="stats_unique_albums">Albums</string>
+    <string name="stats_top_artists">Top artists</string>
+    <string name="stats_top_albums">Top albums</string>
+    <string name="stats_top_songs">Top songs</string>
+    <string name="empty_stats">No plays in this period</string>
+    <plurals name="count_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
 </resources>

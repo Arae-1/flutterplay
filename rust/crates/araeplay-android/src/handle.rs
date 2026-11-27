@@ -9,15 +9,16 @@ use araeplay_core::{
 };
 use araeplay_platform::Paths;
 use araeplay_queue::RepeatMode;
-use araeplay_store::SortSpec;
+use araeplay_store::{SortContext, SortSpec, effective_sort};
 use url::Url;
 
 use crate::equalizer::{EqSettingsView, EqualizerPresetView, EqualizerStateView};
 
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistInfoResult, ArtistPage, ArtistRow, BookmarkView,
-    GenrePage, LibraryError, ListFilter, ListKind, PlaylistPage, PlaylistRow, SearchView,
-    SectionStart, SongPage, SongRow, SortOrder, artist_query, page_request,
+    GenrePage, LibraryError, ListFilter, ListKind, ListeningStatsView, PlayHistoryEntryView,
+    PlaylistPage, PlaylistRow, SearchView, SectionStart, SongPage, SongRow, SortOrder,
+    artist_query, page_request,
 };
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
@@ -966,6 +967,32 @@ impl CoreHandle {
             position_ms,
         });
         Ok(())
+    }
+
+    /// Return all plays of the history in the order of `sort`.
+    pub async fn play_history(
+        &self,
+        sort: SortOrder,
+    ) -> Result<Vec<PlayHistoryEntryView>, LibraryError> {
+        let spec = effective_sort(SortContext::History, &sort.into());
+        let entries = self.core.play_history(spec).await?;
+        Ok(entries.iter().map(PlayHistoryEntryView::from).collect())
+    }
+
+    /// Remove all plays from the play history.
+    pub fn clear_plays(&self) {
+        self.core.send(Command::ClearPlays);
+    }
+
+    /// Return listening statistics for plays between `since_ms` and `until_ms` (0 or less disables a bound).
+    pub async fn listening_stats(
+        &self,
+        since_ms: i64,
+        until_ms: i64,
+        limit: i32,
+    ) -> Result<ListeningStatsView, LibraryError> {
+        let report = self.core.listening_stats(since_ms, until_ms, limit).await?;
+        Ok(ListeningStatsView::from(&report))
     }
 }
 

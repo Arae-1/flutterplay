@@ -8,6 +8,8 @@ mod audio_tests;
 mod bookmarks_tests;
 mod equalizer;
 mod handle;
+#[cfg(test)]
+mod history_tests;
 mod library;
 mod lyrics;
 #[cfg(test)]
