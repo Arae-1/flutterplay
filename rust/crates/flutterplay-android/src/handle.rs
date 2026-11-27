@@ -22,8 +22,8 @@ use crate::group::{
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistInfoResult, ArtistPage, ArtistRow, BookmarkView,
     GenrePage, LibraryError, ListFilter, ListKind, ListeningStatsView, PlayHistoryEntryView,
-    PlaylistPage, PlaylistRow, SearchView, SectionStart, SongDetailsView, SongPage, SongRow,
-    SortOrder, artist_query, page_request,
+    PlaylistPage, PlaylistRow, RadioStationView, SearchView, SectionStart, SongDetailsView,
+    SongPage, SongRow, SortOrder, artist_query, page_request,
 };
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
@@ -188,6 +188,9 @@ impl CoreHandle {
                         }
                         Update::BookmarksChanged => {
                             listener.on_update(CoreUpdate::BookmarksChanged);
+                        }
+                        Update::RadioStationsChanged => {
+                            listener.on_update(CoreUpdate::RadioStationsChanged);
                         }
                         Update::Group(state) => {
                             let view = GroupStateView::from(&state);
@@ -1053,6 +1056,58 @@ impl CoreHandle {
     /// Delete the bookmark for `song_id`.
     pub fn delete_bookmark(&self, song_id: String) {
         self.core.send(Command::DeleteBookmark { song_id });
+    }
+
+    /// Read the internet radio stations from the server. Fails in offline mode.
+    pub async fn radio_stations(&self) -> Result<Vec<RadioStationView>, LibraryError> {
+        let list = self.core.radio_stations().await?;
+        Ok(list.iter().map(RadioStationView::from).collect())
+    }
+
+    /// Play an internet radio station.
+    pub fn play_radio(
+        &self,
+        station_id: String,
+        name: String,
+        stream_url: String,
+        cover_art_id: String,
+    ) {
+        self.core.send(Command::PlayRadio {
+            station_id,
+            name,
+            stream_url,
+            cover_art_id,
+        });
+    }
+
+    /// Create an internet radio station on the server.
+    pub fn create_radio_station(&self, name: String, stream_url: String, home_page_url: String) {
+        self.core.send(Command::CreateRadioStation {
+            name,
+            stream_url,
+            home_page_url,
+        });
+    }
+
+    /// Update an internet radio station on the server.
+    pub fn update_radio_station(
+        &self,
+        id: String,
+        name: String,
+        stream_url: String,
+        home_page_url: String,
+    ) {
+        self.core.send(Command::UpdateRadioStation {
+            id,
+            name,
+            stream_url,
+            home_page_url,
+        });
+    }
+
+    /// Delete an internet radio station on the server.
+    pub fn delete_radio_station(&self, id: String) {
+        self.core.send(Command::DeleteRadioStation { id });
     }
 
     /// Play and resume a bookmarked song at `position_ms`.

@@ -4,6 +4,7 @@ package local.arae.flutterplay.playback
 import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
@@ -84,7 +85,7 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
         val builder = base.buildUpon().setAvailableCommands(commands)
         if (primaryInactive && p != null) {
             val metadata = facts.song?.let(::metadataOf) ?: MediaMetadata.EMPTY
-            val durationUs = p.durationMs.coerceAtLeast(0L) * MICROSECONDS_PER_MILLISECOND
+            val durationUs = if (p.durationMs > 0L) p.durationMs * MICROSECONDS_PER_MILLISECOND else C.TIME_UNSET
             val item = MediaItemData.Builder(p.currentEntryId.toString())
                 .setDurationUs(durationUs)
                 .setMediaMetadata(metadata)

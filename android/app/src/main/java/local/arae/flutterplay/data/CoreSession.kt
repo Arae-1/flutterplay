@@ -287,6 +287,7 @@ class CoreSession(
             is CoreUpdate.Scrobble -> scrobbleState.value = update.scrobble
             is CoreUpdate.PlaylistExport -> playlistExportEvents.tryEmit(update.export)
             is CoreUpdate.BookmarksChanged -> Unit
+            is CoreUpdate.RadioStationsChanged -> Unit
             is CoreUpdate.Group -> groupState.value = update.group
             is CoreUpdate.GroupEvent -> groupEventsFlow.tryEmit(update.event)
             is CoreUpdate.GroupsFound -> foundGroupsState.value = update.groups
@@ -295,7 +296,11 @@ class CoreSession(
             is CoreUpdate.StorageMoveFinished -> storageMoveFinishedEvents.tryEmit(update.result)
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
-        if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged || update is CoreUpdate.BookmarksChanged) {
+        if (update is CoreUpdate.Session ||
+            update is CoreUpdate.LibraryChanged ||
+            update is CoreUpdate.BookmarksChanged ||
+            update is CoreUpdate.RadioStationsChanged
+        ) {
             updateEvents.tryEmit(update)
         }
     }

@@ -131,6 +131,8 @@ pub enum CoreUpdate {
     },
     /// The bookmarks changed on the server.
     BookmarksChanged,
+    /// The internet radio stations changed on the server.
+    RadioStationsChanged,
     /// The state of the group changed.
     Group {
         group: GroupStateView,

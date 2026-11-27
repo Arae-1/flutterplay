@@ -504,28 +504,36 @@ private fun Heading(
             )
             Heart(row.song.starred, onFavourite)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = row.song.artistName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).linkTarget(onArtist),
-            )
-            Text(
-                text = " · ",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                text = row.song.albumName,
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.primary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false).linkTarget(onAlbum),
-            )
+        if (row.song.artistName.isNotEmpty() || row.song.albumName.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (row.song.artistName.isNotEmpty()) {
+                    Text(
+                        text = row.song.artistName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).linkTarget(onArtist),
+                    )
+                }
+                if (row.song.artistName.isNotEmpty() && row.song.albumName.isNotEmpty()) {
+                    Text(
+                        text = " · ",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                if (row.song.albumName.isNotEmpty()) {
+                    Text(
+                        text = row.song.albumName,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).linkTarget(onAlbum),
+                    )
+                }
+            }
         }
     }
 }
@@ -675,7 +683,11 @@ private fun Elapsed(
     modifier: Modifier = Modifier,
 ) {
     val millis = dragShare()?.let { (it * durationMs).toLong() } ?: position()
-    val text = if (remaining) "−" + formatDuration((durationMs - millis).coerceAtLeast(0)) else formatDuration(millis)
+    val text = when {
+        remaining && durationMs <= 0L -> ""
+        remaining -> "−" + formatDuration((durationMs - millis).coerceAtLeast(0))
+        else -> formatDuration(millis)
+    }
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,

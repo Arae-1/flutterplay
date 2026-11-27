@@ -281,17 +281,16 @@ Commands (`types.rs` `Command`):
 - Settings: `SetScrobbleEnabled`, `SetPrivateMode`, `SetRestoreQueue`, `SetQueueWriteInterval`, `SetCrossfadeSeconds`, `SetEqualizer*`, `ApplyEqualizerPreset`, `SetEqualizerUserPresets`.
 - Sleep timer: `ToggleSleepTimer`.
 - Bookmarks: `CreateBookmark`, `BookmarkCurrent`, `DeleteBookmark`, `PlayBookmark`.
-- Radio: `PlayRadio`, `CreateRadioStation`, `UpdateRadioStation`, `DeleteRadioStation`.
 - Playlists: `PlaylistExport`. (The other playlist commands have a UniFFI call. `PlaylistCreate` always sends `public` false.)
 - Group: all `Group*` commands.
 
 Queries (`Core` methods in `queries.rs`):
 
-- `play_history`, `listening_stats`, `artist_info`, `refresh_artist_info`, `song_details`, `share_lookup`, `bookmarks`, `radio_stations`.
+- `play_history`, `listening_stats`, `artist_info`, `refresh_artist_info`, `song_details`, `share_lookup`, `bookmarks`.
 - `cover_art_file`, `cover_cache_path` (Android uses `cover_url` and its own image loader).
 
 Updates (`Update` in `types.rs`) that `CoreHandle.start` drops (the `_` arm of `notice_of_update`): `Levels`, `Scrobble`, `ReplayGain` (the update that confirms the options; the app sets them itself), `Equalizer`,
-`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `RadioStationsChanged`, `RadioStationFailed`, `PlaylistExport`, `GoOnlineFailed`,
+`SleepTimerFinished`, `BookmarksChanged`, `BookmarkFailed`, `PlaylistExport`, `GoOnlineFailed`,
 `PlayOrder`, `Group`, `GroupEvent`, `GroupsFound`, and the other `PlaylistDone` events.
 `PlaylistFailed`, `MarkFailed`, `SimilarSongsFailed`, and `Notice` reach the UI as `CoreUpdate::Notice` and show as a message (`notices.rs`). `PlaylistDone(SongsAdded)` shows "Added ...". The `Notice` codes of missing features give no message.
 
@@ -314,5 +313,5 @@ The user set this order for the work after milestone 9:
 5. (Done) Word-level lyrics.
 6. (Done) Visualiser.
 7. (Done) Offline and settings work (selectable storage folder, immediate offline switch on network loss, probe interval setting, per-page reset, immediate cache size limit).
-8. Internet radio.
+8. (Done) Internet radio. `CoreHandle` exposes `radio_stations`, `play_radio`, `create_radio_station`, `update_radio_station`, and `delete_radio_station`, with `RadioStationView`, `CoreUpdate.RadioStationsChanged`, and `NoticeView` radio notices. `ui/radio/RadioScreen.kt` lists, plays, creates, edits, and deletes stations, opens station homepages, and respects offline mode.
 9. Android-specific work (Quick Settings tile, settings backup and restore, core log export, scroll position across process death, `PagedList` page eviction, real-device and real-server checks).

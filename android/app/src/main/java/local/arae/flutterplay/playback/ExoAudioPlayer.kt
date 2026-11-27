@@ -264,7 +264,7 @@ class ExoAudioPlayer(
 
     private fun sendDuration() {
         val duration = exo?.duration ?: C.TIME_UNSET
-        sink?.duration(if (duration == C.TIME_UNSET) null else duration)
+        sink?.duration(if (duration == C.TIME_UNSET || duration <= 0L) null else duration)
     }
 
     private inner class Listener : Player.Listener {

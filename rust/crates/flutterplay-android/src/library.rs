@@ -10,7 +10,9 @@ use flutterplay_store::{
     default_sort, effective_sort as store_effective_sort, section_of, sort_field, sort_fields,
     sort_key, sort_text,
 };
-use flutterplay_types::{Album, Artist, Bookmark, Genre, Page, Playlist, SearchResults, Song};
+use flutterplay_types::{
+    Album, Artist, Bookmark, Genre, InternetRadioStation, Page, Playlist, SearchResults, Song,
+};
 
 use crate::session::{Problem, ProblemKind};
 
@@ -529,6 +531,28 @@ impl From<&Bookmark> for BookmarkView {
             comment: bookmark.comment.clone(),
             created_at: bookmark.created_at.clone(),
             updated_at: bookmark.changed_at.clone(),
+        }
+    }
+}
+
+/// An internet radio station on the server.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct RadioStationView {
+    pub id: String,
+    pub name: String,
+    pub stream_url: String,
+    pub home_page_url: String,
+    pub cover_art_id: String,
+}
+
+impl From<&InternetRadioStation> for RadioStationView {
+    fn from(station: &InternetRadioStation) -> Self {
+        Self {
+            id: station.id.clone(),
+            name: station.name.clone(),
+            stream_url: station.stream_url.clone(),
+            home_page_url: station.home_page_url.clone(),
+            cover_art_id: station.cover_art_id.clone(),
         }
     }
 }

@@ -219,6 +219,14 @@ impl Collector {
             .iter()
             .any(|update| matches!(update, CoreUpdate::BookmarksChanged))
     }
+
+    pub(crate) fn has_radio_stations_changed(&self) -> bool {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|update| matches!(update, CoreUpdate::RadioStationsChanged))
+    }
 }
 
 /// A player that does nothing. It reports the capabilities of the player of Android through the bridge.

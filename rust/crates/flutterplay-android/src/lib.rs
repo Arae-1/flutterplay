@@ -22,6 +22,8 @@ mod offline;
 #[cfg(test)]
 mod offline_tests;
 mod playback;
+#[cfg(test)]
+mod radio_tests;
 mod player;
 mod replaygain;
 mod secrets;

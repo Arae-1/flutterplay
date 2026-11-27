@@ -71,6 +71,20 @@ pub enum NoticeView {
     BookmarkDeleted,
     /// Creating or deleting a bookmark failed.
     BookmarkFailed { reason: FailureReason },
+    /// A radio station was created on the server.
+    RadioStationCreated,
+    /// A radio station was updated on the server.
+    RadioStationUpdated,
+    /// A radio station was deleted on the server.
+    RadioStationDeleted,
+    /// Creating, updating, or deleting a radio station failed.
+    RadioStationFailed { reason: FailureReason },
+    /// The radio stream address is not valid.
+    RadioAddressInvalid,
+    /// The radio station name or stream address is missing or not valid.
+    RadioInputInvalid,
+    /// The radio station homepage address is not valid.
+    RadioHomePageInvalid,
     /// Action is not available while in a group.
     NotAvailableInGroup,
     /// Only the host controls this group.
@@ -79,8 +93,8 @@ pub enum NoticeView {
 
 /// The message for an update of the core, or `None` when the update is no message.
 ///
-/// The updates of the features that the app does not have stay out: radio stations, groups,
-/// and the choice of the folder of the offline files. The app has no command that can cause them.
+/// The updates of the features that the app does not have stay out:
+/// the choice of the folder of the offline files. The app has no command that can cause them.
 /// A feature that adds such a command shall add its message here.
 pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
     match update {
@@ -105,6 +119,9 @@ pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
         Update::GoOnlineFailed(_) => Some(NoticeView::GoOnlineFailed),
         Update::SimilarSongsFailed(_) => Some(NoticeView::SimilarFailed),
         Update::BookmarkFailed(error) => Some(NoticeView::BookmarkFailed {
+            reason: error.into(),
+        }),
+        Update::RadioStationFailed(error) => Some(NoticeView::RadioStationFailed {
             reason: error.into(),
         }),
         _ => None,
@@ -139,13 +156,13 @@ fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
         NoticeCode::BookmarkSaved => Some(NoticeView::BookmarkSaved),
         NoticeCode::BookmarkDeleted => Some(NoticeView::BookmarkDeleted),
         // The app sets the folder at each start, so the choice of a folder never comes (a test checks it).
-        NoticeCode::RadioAddressInvalid
-        | NoticeCode::FolderChoiceNeeded
-        | NoticeCode::RadioInputInvalid
-        | NoticeCode::RadioHomePageInvalid
-        | NoticeCode::RadioStationCreated
-        | NoticeCode::RadioStationUpdated
-        | NoticeCode::RadioStationDeleted => None,
+        NoticeCode::FolderChoiceNeeded => None,
+        NoticeCode::RadioAddressInvalid => Some(NoticeView::RadioAddressInvalid),
+        NoticeCode::RadioInputInvalid => Some(NoticeView::RadioInputInvalid),
+        NoticeCode::RadioHomePageInvalid => Some(NoticeView::RadioHomePageInvalid),
+        NoticeCode::RadioStationCreated => Some(NoticeView::RadioStationCreated),
+        NoticeCode::RadioStationUpdated => Some(NoticeView::RadioStationUpdated),
+        NoticeCode::RadioStationDeleted => Some(NoticeView::RadioStationDeleted),
         NoticeCode::NotAvailableInGroup => Some(NoticeView::NotAvailableInGroup),
         NoticeCode::HostControlsGroup => Some(NoticeView::HostControlsGroup),
     }
@@ -245,10 +262,6 @@ mod tests {
         assert_eq!(
             notice_of_update(&notice(NoticeCode::OfflineNotPossible, "")),
             Some(NoticeView::OfflineNotPossible)
-        );
-        assert_eq!(
-            notice_of_update(&notice(NoticeCode::RadioStationCreated, "")),
-            None
         );
         assert_eq!(
             notice_of_update(&notice(NoticeCode::FolderChoiceNeeded, "")),
@@ -355,6 +368,54 @@ mod tests {
                 ErrorKind::Server
             )))),
             Some(NoticeView::BookmarkFailed {
+                reason: FailureReason::Refused,
+            })
+        );
+    }
+
+    #[test]
+    fn radio_notices_reach_the_ui() {
+        let notice = |code| {
+            Update::Notice(Notice {
+                code,
+                detail: String::new(),
+            })
+        };
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RadioStationCreated)),
+            Some(NoticeView::RadioStationCreated)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RadioStationUpdated)),
+            Some(NoticeView::RadioStationUpdated)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RadioStationDeleted)),
+            Some(NoticeView::RadioStationDeleted)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RadioAddressInvalid)),
+            Some(NoticeView::RadioAddressInvalid)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RadioInputInvalid)),
+            Some(NoticeView::RadioInputInvalid)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::RadioHomePageInvalid)),
+            Some(NoticeView::RadioHomePageInvalid)
+        );
+        assert_eq!(
+            notice_of_update(&Update::RadioStationFailed(failure(ErrorCode::Offline))),
+            Some(NoticeView::RadioStationFailed {
+                reason: FailureReason::Unreachable,
+            })
+        );
+        assert_eq!(
+            notice_of_update(&Update::RadioStationFailed(failure(ErrorCode::Api(
+                ErrorKind::Server
+            )))),
+            Some(NoticeView::RadioStationFailed {
                 reason: FailureReason::Refused,
             })
         );

@@ -111,6 +111,8 @@ import local.arae.flutterplay.ui.lists.AlbumsScreen
 import local.arae.flutterplay.ui.lists.ArtistsScreen
 import local.arae.flutterplay.ui.lists.BookmarksScreen
 import local.arae.flutterplay.ui.lists.BookmarksViewModel
+import local.arae.flutterplay.ui.radio.RadioScreen
+import local.arae.flutterplay.ui.radio.RadioViewModel
 import local.arae.flutterplay.ui.lists.FavouritesScreen
 import local.arae.flutterplay.ui.lists.FavouritesViewModel
 import local.arae.flutterplay.ui.lists.GenresScreen
@@ -455,6 +457,12 @@ fun FlutterplayApp() {
                             onBack = back,
                             onArtist = openArtist,
                             onAlbum = openAlbum,
+                        )
+                    }
+                    entry<Destination.Radio> {
+                        RadioScreen(
+                            model = coreViewModel { RadioViewModel(it) },
+                            onBack = back,
                         )
                     }
                     entry<Destination.AlbumList> { key ->

@@ -60,6 +60,14 @@ fun NoticeView.text(resources: Resources, itemName: String = ""): String = when 
     NoticeView.BookmarkDeleted -> resources.getString(R.string.notice_bookmark_deleted)
     is NoticeView.BookmarkFailed ->
         resources.getString(if (reason.unreachable) R.string.notice_bookmark_unreachable else R.string.notice_bookmark_refused)
+    NoticeView.RadioStationCreated -> resources.getString(R.string.notice_radio_created)
+    NoticeView.RadioStationUpdated -> resources.getString(R.string.notice_radio_updated)
+    NoticeView.RadioStationDeleted -> resources.getString(R.string.notice_radio_deleted)
+    is NoticeView.RadioStationFailed ->
+        resources.getString(if (reason.unreachable) R.string.notice_radio_unreachable else R.string.notice_radio_refused)
+    NoticeView.RadioAddressInvalid -> resources.getString(R.string.notice_radio_address_invalid)
+    NoticeView.RadioInputInvalid -> resources.getString(R.string.notice_radio_input_invalid)
+    NoticeView.RadioHomePageInvalid -> resources.getString(R.string.notice_radio_homepage_invalid)
     NoticeView.NotAvailableInGroup -> resources.getString(R.string.notice_not_available_in_group)
     NoticeView.HostControlsGroup -> resources.getString(R.string.group_refused_not_allowed)
 }
