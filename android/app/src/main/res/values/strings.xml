@@ -510,4 +510,8 @@
         <item quantity="one">%d play</item>
         <item quantity="other">%d plays</item>
     </plurals>
+    <string name="widget_description">Playback controls and current song</string>
+    <string name="widget_nothing_playing">Nothing playing</string>
+    <string name="widget_unknown_title">Unknown title</string>
+    <string name="widget_unknown_artist">Unknown artist</string>
 </resources>

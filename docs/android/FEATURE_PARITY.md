@@ -244,7 +244,7 @@ Offline downloads are complete (offline O9). Still missing or not tested in this
 | Notification permission | not needed | Done | `ui/player/NotificationPermission.kt`. |
 | Media keys | `integration/actionids.cpp`, KGlobalAccel | Done | Through the media session. |
 | Android Auto and media browse tree | not on the desktop | Missing | `PlaybackService` serves the session only. A browse tree (library root) is not built. |
-| Home screen widget | not on the desktop | Missing | Not planned in version 1. |
+| Home screen widget | not on the desktop | Done | `widget/PlaybackWidgetProvider.kt`. Shows cover art, title, artist, and playback buttons. |
 | Quick settings tile, lock screen controls | not on the desktop | Partial | The lock screen shows the media notification. No tile. |
 | Share target (open a link or a queue code) | not on the desktop | Missing | See "Share the queue". |
 | Mobile data and Wi-Fi quality switch | not on the desktop | Done | |
@@ -309,7 +309,7 @@ Other facts for later work:
 
 The user set this order for the work after milestone 9:
 
-1. Home screen widget.
+1. (Done) Home screen widget.
 2. Playlists and lists work (add whole album or playlist, shared playlists tab, song details, ratings and play counts on rows, saved sort order, fast scroller on remaining lists).
 3. Queue work ("Playing from" source line, clock start times toggle, custom sleep timer dialog, "Play similar" for albums, queue restore and write interval settings, skip notices, gapless ReplayGain sync).
 4. Group listening ("Listen together").

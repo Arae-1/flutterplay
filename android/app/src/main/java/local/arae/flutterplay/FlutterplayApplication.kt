@@ -45,6 +45,7 @@ import local.arae.flutterplay.ui.common.CoverInterceptor
 import local.arae.flutterplay.playback.CoreSessionPlayer
 import local.arae.flutterplay.playback.ExoAudioPlayer
 import local.arae.flutterplay.platform.TlsVerifier
+import local.arae.flutterplay.widget.PlaybackWidgetUpdater
 
 /**
  * Owns the core. The activity and the services (milestone A6) use the same object.
@@ -80,6 +81,10 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
 
     /** Schedules the download job. The job service tells it when the system stopped the job. */
     lateinit var offlineJobs: OfflineJobScheduler
+        private set
+
+    /** Updates all home screen playback widgets whenever playback state changes. */
+    lateinit var widgetUpdater: PlaybackWidgetUpdater
         private set
 
     /** The maximum bit rate and the format that apply now: the set of the settings for the network that is active. */
@@ -162,6 +167,7 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
             .stateIn(scope, SharingStarted.Eagerly, StreamQuality())
         startOffline(scope)
         startAudioOptions(scope)
+        widgetUpdater = PlaybackWidgetUpdater(this, core, scope).also { it.start() }
     }
 
     /**
