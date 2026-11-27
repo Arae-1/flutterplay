@@ -15,9 +15,9 @@ use url::Url;
 use crate::equalizer::{EqSettingsView, EqualizerPresetView, EqualizerStateView};
 
 use crate::library::{
-    AlbumListKind, AlbumPage, AlbumRow, ArtistInfoResult, ArtistPage, ArtistRow, GenrePage,
-    LibraryError, ListFilter, ListKind, PlaylistPage, PlaylistRow, SearchView, SectionStart,
-    SongPage, SongRow, SortOrder, artist_query, page_request,
+    AlbumListKind, AlbumPage, AlbumRow, ArtistInfoResult, ArtistPage, ArtistRow, BookmarkView,
+    GenrePage, LibraryError, ListFilter, ListKind, PlaylistPage, PlaylistRow, SearchView,
+    SectionStart, SongPage, SongRow, SortOrder, artist_query, page_request,
 };
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
@@ -29,7 +29,7 @@ use crate::playback::{
 use crate::player::{AudioBridge, ForeignAudioPlayer};
 use crate::replaygain::{ReplayGainModeView, settings_of};
 use crate::secrets::{ForeignSecretStore, SecretBridge};
-use crate::session::{CoreUpdate, ScrobbleView, SessionView};
+use crate::session::{CoreUpdate, ProblemKind, ScrobbleView, SessionView};
 use crate::sharing::{PlaylistExportView, ShareApplyMode, ShareLookupView, unique_non_empty_count};
 
 /// The folders of the app. The core creates the folders that it needs below them.
@@ -169,6 +169,9 @@ impl CoreHandle {
                             listener.on_update(CoreUpdate::PlaylistExport {
                                 export: PlaylistExportView::from(&export),
                             });
+                        }
+                        Update::BookmarksChanged => {
+                            listener.on_update(CoreUpdate::BookmarksChanged);
                         }
                         other => {
                             if let Some(notice) = notice_of_update(&other) {
@@ -916,6 +919,53 @@ impl CoreHandle {
         let mut results = self.core.search(text, spec.clone()).await?;
         araeplay_store::sort_songs(&mut results.songs, &spec);
         Ok(results.into())
+    }
+
+    /// Read the bookmarks of the user from the server. Fails in offline mode.
+    pub async fn bookmarks(&self) -> Result<Vec<BookmarkView>, LibraryError> {
+        let list = self.core.bookmarks().await?;
+        Ok(list.iter().map(BookmarkView::from).collect())
+    }
+
+    /// Save a bookmark for the current song at its current playback position.
+    pub fn bookmark_current(&self, comment: String) {
+        self.core.send(Command::BookmarkCurrent { comment });
+    }
+
+    /// Create or update a bookmark for `song_id` at `position_ms`.
+    pub fn create_bookmark(&self, song_id: String, position_ms: i64, comment: String) {
+        self.core.send(Command::CreateBookmark {
+            song_id,
+            position_ms,
+            comment,
+        });
+    }
+
+    /// Delete the bookmark for `song_id`.
+    pub fn delete_bookmark(&self, song_id: String) {
+        self.core.send(Command::DeleteBookmark { song_id });
+    }
+
+    /// Play and resume a bookmarked song at `position_ms`.
+    pub async fn play_bookmark(
+        &self,
+        song_id: String,
+        position_ms: i64,
+    ) -> Result<(), LibraryError> {
+        let details = self.core.song_details(vec![song_id.clone()]).await?;
+        let song = details
+            .found
+            .into_iter()
+            .next()
+            .ok_or_else(|| LibraryError::Failed {
+                kind: ProblemKind::Internal,
+                detail: format!("Song not found: {song_id}"),
+            })?;
+        self.core.send(Command::PlayBookmark {
+            song: Box::new(song),
+            position_ms,
+        });
+        Ok(())
     }
 }
 

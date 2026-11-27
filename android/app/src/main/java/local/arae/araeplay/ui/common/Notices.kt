@@ -55,6 +55,10 @@ fun NoticeView.text(resources: Resources, itemName: String = ""): String = when 
     NoticeView.GoOnlineFailed -> resources.getString(R.string.notice_go_online_failed)
     NoticeView.NoSimilarSongs -> resources.getString(R.string.notice_no_similar_songs)
     NoticeView.SimilarFailed -> resources.getString(R.string.notice_similar_failed)
+    NoticeView.BookmarkSaved -> resources.getString(R.string.notice_bookmark_saved)
+    NoticeView.BookmarkDeleted -> resources.getString(R.string.notice_bookmark_deleted)
+    is NoticeView.BookmarkFailed ->
+        resources.getString(if (reason.unreachable) R.string.notice_bookmark_unreachable else R.string.notice_bookmark_refused)
 }
 
 /** The name of the item of a failed pin, from the library cache. Empty when the cache has no name. */

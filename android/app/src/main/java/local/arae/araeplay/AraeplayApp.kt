@@ -99,6 +99,8 @@ import local.arae.araeplay.ui.lists.AlbumKindScreen
 import local.arae.araeplay.ui.lists.AlbumKindViewModel
 import local.arae.araeplay.ui.lists.AlbumsScreen
 import local.arae.araeplay.ui.lists.ArtistsScreen
+import local.arae.araeplay.ui.lists.BookmarksScreen
+import local.arae.araeplay.ui.lists.BookmarksViewModel
 import local.arae.araeplay.ui.lists.FavouritesScreen
 import local.arae.araeplay.ui.lists.FavouritesViewModel
 import local.arae.araeplay.ui.lists.GenresScreen
@@ -354,6 +356,12 @@ fun AraeplayApp() {
                             },
                             onBack = back,
                             onGenre = { open(Destination.GenreAlbums(it)) },
+                        )
+                    }
+                    entry<Destination.Bookmarks> {
+                        BookmarksScreen(
+                            model = coreViewModel { BookmarksViewModel(it) },
+                            onBack = back,
                         )
                     }
                     entry<Destination.AlbumList> { key ->

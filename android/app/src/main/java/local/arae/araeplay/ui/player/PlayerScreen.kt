@@ -195,6 +195,7 @@ fun PlayerScreen(
     val entryId = player?.currentEntryId ?: 0uL
     val row = remember(queue, entryId) { queue.firstOrNull { it.entryId == entryId } }
     var overflowOpen by rememberSaveable { mutableStateOf(false) }
+    var bookmarkDialogOpen by rememberSaveable { mutableStateOf(false) }
     // The lyrics take the place of the cover. The choice stays from song to song.
     var lyricsOpen by rememberSaveable { mutableStateOf(false) }
     val position = rememberPositionMs(core)
@@ -356,6 +357,16 @@ fun PlayerScreen(
             onAlbum = { overflowOpen = false; onAlbum(current.song.albumId); onClose() },
             onArtist = { overflowOpen = false; onArtist(current.song.artistId); onClose() },
             onEqualizer = { overflowOpen = false; onEqualizer(); onClose() },
+            onBookmark = { overflowOpen = false; bookmarkDialogOpen = true },
+        )
+    }
+    if (bookmarkDialogOpen) {
+        BookmarkDialog(
+            onDismiss = { bookmarkDialogOpen = false },
+            onSave = { comment ->
+                core.library.bookmarkCurrent(comment)
+                bookmarkDialogOpen = false
+            },
         )
     }
 }

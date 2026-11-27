@@ -470,4 +470,17 @@
     <string name="share_error_invalid_id">This code contains an invalid song ID.</string>
     <string name="share_error_unreadable">This file cannot be read.</string>
     <string name="share_export_failed">Could not export playlist code.</string>
+    <string name="title_bookmarks">Bookmarks</string>
+    <string name="empty_bookmarks">No bookmarks</string>
+    <string name="overflow_bookmark_current">Bookmark current position…</string>
+    <string name="bookmark_dialog_title">Save bookmark</string>
+    <string name="bookmark_comment_hint">Comment (optional)</string>
+    <string name="bookmark_delete_title">Delete bookmark</string>
+    <string name="bookmark_delete_message">Delete bookmark for “%1$s”?</string>
+    <string name="action_save">Save</string>
+    <string name="action_delete">Delete</string>
+    <string name="notice_bookmark_saved">Bookmark saved</string>
+    <string name="notice_bookmark_deleted">Bookmark deleted</string>
+    <string name="notice_bookmark_unreachable">Cannot save the bookmark. The server cannot be reached.</string>
+    <string name="notice_bookmark_refused">The server did not accept the bookmark change.</string>
 </resources>

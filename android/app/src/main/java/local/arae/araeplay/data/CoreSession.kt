@@ -210,9 +210,12 @@ class CoreSession(
             is CoreUpdate.Equalizer -> equalizerState.value = update.state
             is CoreUpdate.Scrobble -> scrobbleState.value = update.scrobble
             is CoreUpdate.PlaylistExport -> playlistExportEvents.tryEmit(update.export)
+            is CoreUpdate.BookmarksChanged -> Unit
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
-        if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged) updateEvents.tryEmit(update)
+        if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged || update is CoreUpdate.BookmarksChanged) {
+            updateEvents.tryEmit(update)
+        }
     }
 
     /**

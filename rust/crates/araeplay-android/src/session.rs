@@ -126,6 +126,8 @@ pub enum CoreUpdate {
     PlaylistExport {
         export: PlaylistExportView,
     },
+    /// The bookmarks changed on the server.
+    BookmarksChanged,
 }
 
 /// The state of scrobbling for the UI.

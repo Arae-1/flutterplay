@@ -65,11 +65,17 @@ pub enum NoticeView {
     NoSimilarSongs,
     /// The server did not answer the request of "Play similar", or it refused. The queue did not change.
     SimilarFailed,
+    /// A bookmark was saved on the server.
+    BookmarkSaved,
+    /// A bookmark was deleted on the server.
+    BookmarkDeleted,
+    /// Creating or deleting a bookmark failed.
+    BookmarkFailed { reason: FailureReason },
 }
 
 /// The message for an update of the core, or `None` when the update is no message.
 ///
-/// The updates of the features that the app does not have stay out: bookmarks, radio stations, groups,
+/// The updates of the features that the app does not have stay out: radio stations, groups,
 /// and the choice of the folder of the offline files. The app has no command that can cause them.
 /// A feature that adds such a command shall add its message here.
 pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
@@ -94,6 +100,9 @@ pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
         Update::Notice(notice) => notice_of_code(notice),
         Update::GoOnlineFailed(_) => Some(NoticeView::GoOnlineFailed),
         Update::SimilarSongsFailed(_) => Some(NoticeView::SimilarFailed),
+        Update::BookmarkFailed(error) => Some(NoticeView::BookmarkFailed {
+            reason: error.into(),
+        }),
         _ => None,
     }
 }
@@ -123,10 +132,10 @@ fn notice_of_code(notice: &Notice) -> Option<NoticeView> {
         }),
         NoticeCode::RedownloadNothingToDo => Some(NoticeView::RedownloadNothingToDo),
         NoticeCode::RedownloadFailed => Some(NoticeView::RedownloadFailed),
+        NoticeCode::BookmarkSaved => Some(NoticeView::BookmarkSaved),
+        NoticeCode::BookmarkDeleted => Some(NoticeView::BookmarkDeleted),
         // The app sets the folder at each start, so the choice of a folder never comes (a test checks it).
-        NoticeCode::BookmarkSaved
-        | NoticeCode::BookmarkDeleted
-        | NoticeCode::RadioAddressInvalid
+        NoticeCode::RadioAddressInvalid
         | NoticeCode::FolderChoiceNeeded
         | NoticeCode::RadioInputInvalid
         | NoticeCode::RadioHomePageInvalid
@@ -313,5 +322,37 @@ mod tests {
             })
         );
         assert_eq!(notice_of_update(&failed(PinError::Busy)), None);
+    }
+
+    #[test]
+    fn bookmark_notices_reach_the_ui() {
+        let notice = |code| {
+            Update::Notice(Notice {
+                code,
+                detail: String::new(),
+            })
+        };
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::BookmarkSaved)),
+            Some(NoticeView::BookmarkSaved)
+        );
+        assert_eq!(
+            notice_of_update(&notice(NoticeCode::BookmarkDeleted)),
+            Some(NoticeView::BookmarkDeleted)
+        );
+        assert_eq!(
+            notice_of_update(&Update::BookmarkFailed(failure(ErrorCode::Offline))),
+            Some(NoticeView::BookmarkFailed {
+                reason: FailureReason::Unreachable,
+            })
+        );
+        assert_eq!(
+            notice_of_update(&Update::BookmarkFailed(failure(ErrorCode::Api(
+                ErrorKind::Server
+            )))),
+            Some(NoticeView::BookmarkFailed {
+                reason: FailureReason::Refused,
+            })
+        );
     }
 }

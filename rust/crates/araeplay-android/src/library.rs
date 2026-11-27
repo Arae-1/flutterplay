@@ -8,7 +8,7 @@ use araeplay_store::{
     LibraryEntity, LibraryQuery, Section, SortContext, SortSpec, default_sort, section_of,
     sort_field, sort_fields, sort_key, sort_text,
 };
-use araeplay_types::{Album, Artist, Genre, Page, Playlist, SearchResults, Song};
+use araeplay_types::{Album, Artist, Bookmark, Genre, Page, Playlist, SearchResults, Song};
 
 use crate::session::{Problem, ProblemKind};
 
@@ -299,6 +299,28 @@ impl From<&Song> for SongRow {
             cover_art_id: song.cover_art_key().to_owned(),
             starred: song.is_starred(),
             section: section_of(&sort_text(&song.title)),
+        }
+    }
+}
+
+/// A bookmark of a song on the server.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct BookmarkView {
+    pub song: SongRow,
+    pub position_ms: i64,
+    pub comment: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl From<&Bookmark> for BookmarkView {
+    fn from(bookmark: &Bookmark) -> Self {
+        Self {
+            song: SongRow::from(&bookmark.entry),
+            position_ms: bookmark.position_ms,
+            comment: bookmark.comment.clone(),
+            created_at: bookmark.created_at.clone(),
+            updated_at: bookmark.changed_at.clone(),
         }
     }
 }

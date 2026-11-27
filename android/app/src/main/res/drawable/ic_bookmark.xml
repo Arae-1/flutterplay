@@ -1,0 +1,11 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- Material Symbols, Rounded, weight 400, size 24 dp. Source: github.com/google/material-design-icons -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="960"
+    android:viewportHeight="960">
+  <path
+      android:fillColor="@android:color/white"
+      android:pathData="M240,840Q221,848 205.5,838Q190,828 190,807L190,200Q190,167 213.5,143.5Q237,120 270,120L690,120Q723,120 746.5,143.5Q770,167 770,200L770,807Q770,828 754.5,838Q739,848 720,840L480,720L240,840ZM270,750L480,645L690,750L690,200L270,200L270,750ZM270,200L690,200L270,200Z"/>
+</vector>

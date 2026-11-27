@@ -31,6 +31,7 @@ sealed interface Destination : NavKey {
     @Serializable data object Artists : Destination
     @Serializable data object Songs : Destination
     @Serializable data object Genres : Destination
+    @Serializable data object Bookmarks : Destination
 
     /** The albums of one genre. */
     @Serializable data class GenreAlbums(val genre: String) : Destination

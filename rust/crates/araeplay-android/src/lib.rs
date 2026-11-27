@@ -4,6 +4,8 @@
 
 #[cfg(test)]
 mod audio_tests;
+#[cfg(test)]
+mod bookmarks_tests;
 mod equalizer;
 mod handle;
 mod library;

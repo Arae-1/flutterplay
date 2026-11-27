@@ -198,6 +198,14 @@ impl Collector {
             .filter(|update| matches!(update, CoreUpdate::LibraryChanged { .. }))
             .count()
     }
+
+    pub(crate) fn has_bookmarks_changed(&self) -> bool {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .any(|update| matches!(update, CoreUpdate::BookmarksChanged))
+    }
 }
 
 /// A player that does nothing. It reports the capabilities of the player of Android through the bridge.

@@ -24,14 +24,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import local.arae.araeplay.ui.common.rememberOfflineGate
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -71,6 +80,7 @@ fun OverflowSheet(
     onAlbum: () -> Unit,
     onArtist: () -> Unit,
     onEqualizer: () -> Unit = {},
+    onBookmark: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
@@ -151,6 +161,14 @@ fun OverflowSheet(
                 modifier = Modifier.testTag(PlayModeTags.PlaySimilar),
             )
             SheetRow(icon = R.drawable.ic_add, label = stringResource(R.string.song_add_to_playlist), onClick = onPickPlaylist)
+            val offline by core.playableOnly.collectAsStateWithLifecycle()
+            val offlineGate = rememberOfflineGate()
+            SheetRow(
+                icon = R.drawable.ic_bookmark,
+                label = stringResource(R.string.overflow_bookmark_current),
+                onClick = { offlineGate { onBookmark() } },
+                dimmed = offline,
+            )
             val pin = rememberPinControl(PinKindView.SONG, row.song.id)
             SheetRow(
                 icon = R.drawable.ic_download,
@@ -219,4 +237,36 @@ internal fun SheetRow(
             contentAlignment = Alignment.CenterStart,
         ) { row() }
     }
+}
+
+/** Small dialog to enter an optional comment when bookmarking the current playback position. */
+@Composable
+fun BookmarkDialog(
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var comment by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.bookmark_dialog_title)) },
+        text = {
+            OutlinedTextField(
+                value = comment,
+                onValueChange = { comment = it },
+                label = { Text(stringResource(R.string.bookmark_comment_hint)) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(comment.trim()) }) {
+                Text(stringResource(R.string.action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
 }
