@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import local.arae.araeplay.data.CoreSession
+import local.arae.araeplay.perf.PerfTimings
 import kotlin.math.abs
 
 /** One range of a list and the number of all rows of the list. */
@@ -146,8 +147,12 @@ class PagedList<T>(
         refreshJob = scope.launch {
             val result = runCatching {
                 coroutineScope {
-                    val sections = async { loadSections?.invoke().orEmpty() }
-                    val read = wanted.map { page -> async { page to load(page * pageSize, pageSize) } }.awaitAll()
+                    val sections = async {
+                        loadSections?.let { fn -> PerfTimings.traceCall("PagedList.loadSections") { fn() } }.orEmpty()
+                    }
+                    val read = wanted.map { page ->
+                        async { page to PerfTimings.traceCall("PagedList.load") { load(page * pageSize, pageSize) } }
+                    }.awaitAll()
                     Triple(sections.await(), read.associate { it }, read.first().second.total)
                 }
             }
@@ -170,8 +175,10 @@ class PagedList<T>(
         jobs[0] = scope.launch {
             val result = runCatching {
                 coroutineScope {
-                    val sections = async { loadSections?.invoke().orEmpty() }
-                    val page = load(0, pageSize)
+                    val sections = async {
+                        loadSections?.let { fn -> PerfTimings.traceCall("PagedList.loadSections") { fn() } }.orEmpty()
+                    }
+                    val page = PerfTimings.traceCall("PagedList.load") { load(0, pageSize) }
                     page to sections.await()
                 }
             }
@@ -195,7 +202,7 @@ class PagedList<T>(
         val current = generation
         loading = true
         jobs[page] = scope.launch {
-            val result = runCatching { load(page * pageSize, pageSize) }
+            val result = runCatching { PerfTimings.traceCall("PagedList.load") { load(page * pageSize, pageSize) } }
             if (current != generation) return@launch
             result.onSuccess { read ->
                 pages = pages + (page to read.rows)

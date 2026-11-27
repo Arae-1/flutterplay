@@ -13,16 +13,35 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import local.arae.araeplay.perf.PerfTimings
 import local.arae.araeplay.playback.PlaybackService
 
 class MainActivity : ComponentActivity() {
+    private val frameMonitor = PerfTimings.FrameMonitor()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        frameMonitor.start()
         enableEdgeToEdge()
         startServiceWhenPlaybackStarts()
         requestDownloadsScreen(intent)
         handleIncomingShare(intent)
         setContent { AraeplayRoot() }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        frameMonitor.attach(window)
+    }
+
+    override fun onStop() {
+        frameMonitor.detach()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        frameMonitor.stop()
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

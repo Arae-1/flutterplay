@@ -167,10 +167,13 @@ class CoreSession(
             ) { counts, phase -> counts to phase }
                 .distinctUntilChanged()
                 .collect {
-                    val rows = runCatching { handle.pins() }.getOrDefault(emptyList())
+                    val rows = runCatching { local.arae.araeplay.perf.PerfTimings.traceCall("CoreSession.pins") { handle.pins() } }.getOrDefault(emptyList())
                     pinRows.value = rows
                     pinByKeyMap.value = rows.associateBy { it.kind to it.id }
-                    songStateMap.value = runCatching { handle.allSongStates().associate { it.songId to it.state } }.getOrDefault(emptyMap())
+                    songStateMap.value = runCatching {
+                        local.arae.araeplay.perf.PerfTimings.traceCall("CoreSession.allSongStates") { handle.allSongStates() }
+                            .associate { it.songId to it.state }
+                    }.getOrDefault(emptyMap())
                 }
         }
     }
