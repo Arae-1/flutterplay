@@ -153,6 +153,8 @@ pub struct PlayerView {
     pub shuffle: bool,
     pub repeat: RepeatView,
     pub shuffle_style: ShuffleStyleView,
+    /// The seconds of the crossfade between two songs. 0 means off.
+    pub crossfade_seconds: i32,
     /// How many times the repeat mode "One" plays the song again. From 1 to 10.
     pub repeat_count: i32,
     /// The playback stops when the current song ends. The sleep timer mode "end of song" sets the same flag.
@@ -181,6 +183,7 @@ impl From<&PlayerState> for PlayerView {
             shuffle: state.shuffle,
             repeat: state.repeat.into(),
             shuffle_style: state.shuffle_style.into(),
+            crossfade_seconds: state.crossfade_seconds,
             repeat_count: state.repeat_count,
             stop_after_current: state.stop_after_current,
             auto_continue: state.auto_continue,

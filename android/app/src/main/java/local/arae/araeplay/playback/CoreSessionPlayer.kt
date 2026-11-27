@@ -2,9 +2,11 @@
 package local.arae.araeplay.playback
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.SimpleBasePlayer.MediaItemData
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import com.google.common.util.concurrent.Futures
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import local.arae.araeplay.core.PlayerView
 import local.arae.araeplay.core.SongRow
 import local.arae.araeplay.data.CoreSession
 
@@ -36,16 +39,28 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /** What the state needs from the core. The flow below keeps it current and asks for a new state at each change. */
-    private data class Facts(val song: SongRow? = null, val hasNext: Boolean = false)
+    private data class Facts(
+        val song: SongRow? = null,
+        val hasNext: Boolean = false,
+        val player: PlayerView? = null,
+    )
 
     private var facts = Facts()
 
     init {
-        val current = core.player.map { (it?.currentEntryId ?: 0uL) to (it?.hasNext == true) }.distinctUntilChanged()
+        val current = core.player
+            .map { Triple(it?.currentEntryId ?: 0uL, it?.hasNext == true, it) }
+            .distinctUntilChanged { a, b ->
+                a.first == b.first &&
+                    a.second == b.second &&
+                    a.third?.playing == b.third?.playing &&
+                    a.third?.loading == b.third?.loading &&
+                    a.third?.durationMs == b.third?.durationMs
+            }
         scope.launch {
-            combine(current, core.queue) { (entryId, hasNext), rows ->
-                Facts(rows.firstOrNull { it.entryId == entryId }?.song, hasNext)
-            }.distinctUntilChanged().collect {
+            combine(current, core.queue) { (entryId, hasNext, player), rows ->
+                Facts(rows.firstOrNull { it.entryId == entryId }?.song, hasNext, player)
+            }.collect {
                 facts = it
                 invalidateState()
             }
@@ -61,10 +76,35 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
                 if (facts.hasNext) addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             }
             .build()
-        return base.buildUpon()
-            .setAvailableCommands(commands)
-            .setPlaylist(base.timeline, base.currentTracks, facts.song?.let(::metadataOf))
-            .build()
+        val p = facts.player
+        val primaryInactive = p != null &&
+            p.currentEntryId != 0uL &&
+            (base.playbackState == Player.STATE_IDLE || base.playlist.isEmpty() || (p.playing && !base.playWhenReady))
+        val builder = base.buildUpon().setAvailableCommands(commands)
+        if (primaryInactive && p != null) {
+            val metadata = facts.song?.let(::metadataOf) ?: MediaMetadata.EMPTY
+            val durationUs = p.durationMs.coerceAtLeast(0L) * MICROSECONDS_PER_MILLISECOND
+            val item = MediaItemData.Builder(p.currentEntryId.toString())
+                .setDurationUs(durationUs)
+                .setMediaMetadata(metadata)
+                .build()
+            builder
+                .setPlaylist(listOf(item))
+                .setCurrentMediaItemIndex(0)
+                .setPlaybackState(if (p.loading) Player.STATE_BUFFERING else Player.STATE_READY)
+                .setPlayWhenReady(p.playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
+                .setContentPositionMs {
+                    if (!p.playing || p.positionClockNs == 0L) {
+                        p.positionMs.coerceAtLeast(0L)
+                    } else {
+                        val elapsedMs = (SystemClock.elapsedRealtimeNanos() - p.positionClockNs).coerceAtLeast(0L) / NANOSECONDS_PER_MILLISECOND
+                        (p.positionMs + elapsedMs).coerceAtLeast(0L)
+                    }
+                }
+        } else {
+            builder.setPlaylist(base.timeline, base.currentTracks, facts.song?.let(::metadataOf))
+        }
+        return builder.build()
     }
 
     override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
@@ -82,6 +122,9 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
     }
 
     private companion object {
+        const val MICROSECONDS_PER_MILLISECOND = 1000L
+        const val NANOSECONDS_PER_MILLISECOND = 1_000_000L
+
         /** The commands that a controller can use. The others would change ExoPlayer behind the back of the core. */
         val OFFERED_COMMANDS = intArrayOf(
             Player.COMMAND_PLAY_PAUSE,

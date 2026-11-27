@@ -34,6 +34,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use araeplay_offline::OfflinePin;
 pub use araeplay_playback::TrackerClock;
+pub use araeplay_playback::equalizer;
 pub use araeplay_queue::PlayOrderEntry;
 pub use core::{Core, UpdateStream, is_plain_http, is_valid_address};
 pub use listdiff::ListDiff;

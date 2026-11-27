@@ -185,6 +185,7 @@ fun PlayerScreen(
     onAlbum: (String) -> Unit,
     onArtist: (String) -> Unit,
     onPickPlaylist: (List<String>) -> Unit,
+    onEqualizer: () -> Unit = {},
 ) {
     val player by core.player.collectAsStateWithLifecycle()
     val queue by core.queue.collectAsStateWithLifecycle()
@@ -354,6 +355,7 @@ fun PlayerScreen(
             onPickPlaylist = { overflowOpen = false; onPickPlaylist(listOf(current.song.id)) },
             onAlbum = { overflowOpen = false; onAlbum(current.song.albumId); onClose() },
             onArtist = { overflowOpen = false; onArtist(current.song.artistId); onClose() },
+            onEqualizer = { overflowOpen = false; onEqualizer(); onClose() },
         )
     }
 }

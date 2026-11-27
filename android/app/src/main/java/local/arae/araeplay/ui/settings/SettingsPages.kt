@@ -16,6 +16,7 @@ import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -31,10 +32,23 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.requiredHeight
+import kotlin.math.roundToInt
+import local.arae.araeplay.data.EqualizerSettings
+import local.arae.araeplay.ui.common.PressSurface
+import local.arae.araeplay.ui.common.PressShapes
+import local.arae.araeplay.ui.common.RowPressedRadius
+import local.arae.araeplay.ui.common.RowRadius
 import local.arae.araeplay.R
 import local.arae.araeplay.core.SessionView
 import local.arae.araeplay.data.AppSettings
@@ -161,12 +175,19 @@ fun NowPlayingPage(settings: AppSettings, model: SettingsModel, onBack: () -> Un
  * of the active network to the core (see `NetworkMeter`).
  */
 @Composable
-fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
+fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
     SettingsPage(title = stringResource(R.string.settings_playback), onBack = onBack) {
         SectionLabel(stringResource(R.string.settings_wifi))
         QualityRows(settings.wifi, tag = "wifi") { change -> model.change { it.copy(wifi = change(it.wifi)) } }
         SectionLabel(stringResource(R.string.settings_mobile_data))
         QualityRows(settings.mobile, tag = "mobile") { change -> model.change { it.copy(mobile = change(it.mobile)) } }
+        SectionLabel(stringResource(R.string.settings_crossfade))
+        CrossfadeRow(
+            seconds = settings.crossfadeSeconds,
+            onChange = { seconds -> model.change { it.copy(crossfadeSeconds = seconds) } },
+        )
+        SectionLabel(stringResource(R.string.settings_equalizer))
+        EqualizerEntryRow(enabled = settings.equalizer.enabled, onClick = onOpenEqualizer)
         SectionLabel(stringResource(R.string.settings_replay_gain))
         ReplayGainRows(settings.replayGain) { change -> model.change { it.copy(replayGain = change(it.replayGain)) } }
         SectionLabel(stringResource(R.string.settings_play_modes))
@@ -178,6 +199,75 @@ fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit
             onChange = { checked -> model.change { it.copy(lookupOnLrclib = checked) } },
             modifier = Modifier.testTag(LyricsSettingsTags.Lrclib),
         )
+    }
+}
+
+@Composable
+private fun CrossfadeRow(seconds: Int, onChange: (Int) -> Unit) {
+    val label = stringResource(R.string.settings_crossfade)
+    val valueText = if (seconds <= 0) {
+        stringResource(R.string.settings_crossfade_off)
+    } else {
+        stringResource(R.string.settings_crossfade_seconds, seconds)
+    }
+    val range = 0f..EqualizerSettings.MAX_CROSSFADE_SECONDS.toFloat()
+    val steps = EqualizerSettings.MAX_CROSSFADE_SECONDS - 1
+    Column(Modifier.fillMaxWidth().padding(horizontal = ScreenMargin)) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Slider(
+            value = seconds.toFloat(),
+            onValueChange = { onChange(it.roundToInt().coerceIn(0, EqualizerSettings.MAX_CROSSFADE_SECONDS)) },
+            valueRange = range,
+            steps = steps,
+            modifier = Modifier.requiredHeight(48.dp).testTag("playback-crossfade").clearAndSetSemantics {
+                contentDescription = label
+                stateDescription = valueText
+                progressBarRangeInfo = ProgressBarRangeInfo(seconds.toFloat(), range, steps)
+                setProgress { target ->
+                    onChange(target.roundToInt().coerceIn(0, EqualizerSettings.MAX_CROSSFADE_SECONDS))
+                    true
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun EqualizerEntryRow(enabled: Boolean, onClick: () -> Unit) {
+    PressSurface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(56.dp).testTag("playback-equalizer"),
+        shapes = PressShapes(RowRadius, RowPressedRadius),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_equalizer),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(if (enabled) R.string.eq_on else R.string.settings_crossfade_off),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

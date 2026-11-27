@@ -50,6 +50,19 @@ impl Collector {
             .collect()
     }
 
+    /// The last update of the equalizer.
+    pub(crate) fn last_equalizer(&self) -> Option<crate::equalizer::EqualizerStateView> {
+        self.0
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find_map(|update| match update {
+                CoreUpdate::Equalizer { state } => Some(state.clone()),
+                _ => None,
+            })
+    }
+
     /// The last update of the downloads.
     pub(crate) fn last_downloads(&self) -> Option<DownloadsView> {
         self.0
@@ -153,6 +166,7 @@ impl ForeignAudioPlayer for SilentPlayer {
     fn set_pitch_correction(&self, _enabled: bool) {}
     fn set_volume(&self, _volume: f32) {}
     fn set_gain(&self, _gain_db: f64) {}
+    fn set_equalizer(&self, _eq: Option<crate::equalizer::EqSettingsView>) {}
     fn set_next(&self, _next: Option<NextTrackSpec>) {}
     fn can_seek_to(&self, _position_ms: u64) -> bool {
         false
@@ -279,6 +293,7 @@ impl ForeignAudioPlayer for RecordingPlayer {
     fn set_gain(&self, gain_db: f64) {
         self.gains.lock().expect("lock").push(gain_db);
     }
+    fn set_equalizer(&self, _eq: Option<crate::equalizer::EqSettingsView>) {}
     fn set_next(&self, _next: Option<NextTrackSpec>) {}
     fn can_seek_to(&self, _position_ms: u64) -> bool {
         false
@@ -318,6 +333,7 @@ impl Fixture {
             },
             Arc::new(NoSecrets),
             player.clone(),
+            Arc::new(SilentPlayer),
             collector.clone(),
         );
         let fixture = Self {

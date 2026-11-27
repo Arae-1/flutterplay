@@ -66,6 +66,7 @@ fun OverflowSheet(
     onPickPlaylist: () -> Unit,
     onAlbum: () -> Unit,
     onArtist: () -> Unit,
+    onEqualizer: () -> Unit = {},
 ) {
     val colors = MaterialTheme.colorScheme
     ModalBottomSheet(
@@ -147,6 +148,11 @@ fun OverflowSheet(
             }
             SheetRow(icon = R.drawable.ic_album, label = stringResource(R.string.song_go_to_album), onClick = onAlbum)
             SheetRow(icon = R.drawable.ic_person, label = stringResource(R.string.song_go_to_artist), onClick = onArtist)
+            SheetRow(
+                icon = R.drawable.ic_equalizer,
+                label = stringResource(R.string.settings_equalizer),
+                onClick = { onDismiss(); onEqualizer() },
+            )
         }
     }
 }

@@ -17,7 +17,7 @@ class PlayModeChipsTest {
     ) = PlayerView(
         playing = false, loading = false, currentEntryId = 0uL, queueIndex = null, positionMs = 0L, positionClockNs = 0L,
         durationMs = 0L, speed = 1.0, hasNext = false, shuffle = shuffle, repeat = repeat, shuffleStyle = style,
-        repeatCount = 1, stopAfterCurrent = stop, autoContinue = similar, pitchCorrection = true, error = null,
+        crossfadeSeconds = 0, repeatCount = 1, stopAfterCurrent = stop, autoContinue = similar, pitchCorrection = true, error = null,
     )
 
     @Test

@@ -4,6 +4,7 @@
 
 #[cfg(test)]
 mod audio_tests;
+mod equalizer;
 mod handle;
 mod library;
 mod lyrics;

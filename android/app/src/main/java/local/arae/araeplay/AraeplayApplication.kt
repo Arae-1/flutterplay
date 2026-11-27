@@ -61,6 +61,10 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
     lateinit var audio: ExoAudioPlayer
         private set
 
+    /** Secondary audio engine used for crossfade transitions. */
+    lateinit var secondaryAudio: ExoAudioPlayer
+        private set
+
     /**
      * The player of the media session. It forwards the commands of the session to the core. One object lives as long as the
      * application, because the listener that it adds to ExoPlayer cannot be removed (see [CoreSessionPlayer]). Main thread only.
@@ -138,7 +142,13 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
             audioCache = audioCache,
             onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
         )
-        core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio)
+        secondaryAudio = ExoAudioPlayer(
+            context = this,
+            callFactory = { httpClient },
+            audioCache = audioCache,
+            onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
+        )
+        core = CoreSession(paths, KeystoreSecretStore(noBackupFilesDir.resolve("secrets")), audio, secondaryAudio)
         settings = SettingsRepository(this)
         networkMeter = NetworkMeter(this, scope)
         // The core keeps one limit and one format, and takes both in one call. The app sends the set for the network that is active now, at the start
@@ -170,6 +180,15 @@ class AraeplayApplication : Application(), SingletonImageLoader.Factory {
         scope.launch { modes.map { it.repeatCount }.distinctUntilChanged().collect { core.library.setRepeatCount(it) } }
         scope.launch { modes.map { it.autoContinue }.distinctUntilChanged().collect { core.library.setAutoContinue(it) } }
         scope.launch { modes.map { it.pitchCorrection }.distinctUntilChanged().collect { core.library.setPitchCorrection(it) } }
+        scope.launch { settingsFlow.map { it.crossfadeSeconds }.distinctUntilChanged().collect { core.library.setCrossfadeSeconds(it) } }
+        scope.launch {
+            settingsFlow.map { it.equalizerUserPresets }.distinctUntilChanged()
+                .collect { presets -> core.library.setEqualizerUserPresets(presets.map { it.toCore() }) }
+        }
+        scope.launch {
+            settingsFlow.map { it.equalizer }.distinctUntilChanged()
+                .collect { eq -> core.library.setEqualizer(eq.toCore()) }
+        }
     }
 
     /**

@@ -160,3 +160,65 @@ fn the_pitch_correction_reaches_the_player_while_a_song_plays() {
         fixture.player.pitches().last() == Some(&true)
     });
 }
+
+#[test]
+fn crossfade_seconds_is_clamped_and_reported_in_player_view() {
+    let fixture = Fixture::start(FakeServerOptions::default());
+    fixture.handle.set_crossfade_seconds(5);
+    wait_for("crossfade 5", || player(&fixture).crossfade_seconds == 5);
+    fixture.handle.set_crossfade_seconds(99);
+    wait_for("crossfade clamped high", || {
+        player(&fixture).crossfade_seconds == 12
+    });
+    fixture.handle.set_crossfade_seconds(-4);
+    wait_for("crossfade clamped low", || {
+        player(&fixture).crossfade_seconds == 0
+    });
+}
+
+#[test]
+fn equalizer_commands_update_state_and_presets() {
+    let fixture = Fixture::start(FakeServerOptions::default());
+    let handle = &fixture.handle;
+
+    let built_in = handle.built_in_equalizer_presets();
+    assert!(!built_in.is_empty());
+    assert_eq!(built_in[0].id, "flat");
+
+    handle.set_equalizer_enabled(true);
+    handle.set_equalizer_band(0, 4.5);
+    handle.set_equalizer_preamp(-2.0);
+    handle.set_equalizer_auto_headroom(false);
+    wait_for("equalizer updated", || {
+        fixture.collector.last_equalizer().is_some_and(|state| {
+            state.settings.enabled
+                && !state.settings.auto_headroom
+                && (state.settings.preamp_db + 2.0).abs() < f64::EPSILON
+                && (state.settings.gains_db[0] - 4.5).abs() < f64::EPSILON
+                && state.current_preset.is_none()
+        })
+    });
+
+    handle.apply_equalizer_preset("bass-boost".to_owned());
+    wait_for("built-in preset applied", || {
+        fixture.collector.last_equalizer().is_some_and(|state| {
+            state.current_preset.as_deref() == Some("bass-boost")
+                && state.settings.headroom_db > 5.0
+        })
+    });
+
+    let user_preset = crate::equalizer::EqualizerPresetView {
+        id: "user:warm".to_owned(),
+        name: "Warm".to_owned(),
+        preamp_db: -1.0,
+        gains_db: vec![2.0, 1.0, 0.0, 0.0, 0.0, 0.0, -1.0, -1.0, 0.0, 0.0],
+    };
+    handle.set_equalizer_user_presets(vec![user_preset]);
+    handle.apply_equalizer_preset("user:warm".to_owned());
+    wait_for("user preset applied", || {
+        fixture.collector.last_equalizer().is_some_and(|state| {
+            state.current_preset.as_deref() == Some("user:warm")
+                && (state.settings.preamp_db + 1.0).abs() < f64::EPSILON
+        })
+    });
+}

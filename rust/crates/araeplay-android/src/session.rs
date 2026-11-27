@@ -5,6 +5,7 @@
 use araeplay_core::{CoreError, ErrorCode, SessionPhase, SessionState};
 use araeplay_types::ErrorKind;
 
+use crate::equalizer::EqualizerStateView;
 use crate::notices::NoticeView;
 use crate::offline::{DownloadsView, OfflineView};
 use crate::playback::{PlayerView, QueueChange, SleepView, StreamView};
@@ -108,6 +109,10 @@ pub enum CoreUpdate {
     /// The downloads changed: a count, a file that loads, or the reason why they stop. The update comes up to 4 times each second.
     Downloads {
         downloads: DownloadsView,
+    },
+    /// The equalizer settings or active preset changed.
+    Equalizer {
+        state: EqualizerStateView,
     },
 }
 

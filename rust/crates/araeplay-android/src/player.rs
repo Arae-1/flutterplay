@@ -10,6 +10,8 @@ use araeplay_platform::{
     PositionSample, StreamInfo,
 };
 
+use crate::equalizer::EqSettingsView;
+
 /// The file that plays after the current file, without a gap.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct NextTrackSpec {
@@ -98,6 +100,8 @@ pub trait ForeignAudioPlayer: Send + Sync {
     /// Change the ReplayGain of the file that plays, in dB (ANDROID_ARCHITECTURE.md, section 6.4). The gain of a file at its load comes with
     /// `LoadSpec` and `NextTrackSpec`. The core can call this with the same value more than once.
     fn set_gain(&self, gain_db: f64);
+    /// Set the ten-band graphic equalizer settings, or `None` to reset.
+    fn set_equalizer(&self, eq: Option<EqSettingsView>);
     /// Set the file that plays after the current file, or remove it with `None`.
     fn set_next(&self, next: Option<NextTrackSpec>);
     /// True when the player can seek to the position without a new load. The call shall not wait for the player.
@@ -160,10 +164,10 @@ impl AudioPlayer for AudioBridge {
     /// The capabilities of ANDROID_ARCHITECTURE.md, section 5.2.
     fn capabilities(&self) -> PlayerCaps {
         PlayerCaps {
-            equalizer: false,
+            equalizer: true,
             analysis: false,
             replaygain: true,
-            crossfade: false,
+            crossfade: true,
             gapless: true,
             exact_position: false,
             speed_steps: 0.01,
@@ -190,7 +194,9 @@ impl AudioPlayer for AudioBridge {
     fn set_gain(&self, gain_db: f64) {
         self.0.set_gain(gain_db);
     }
-    fn set_equalizer(&self, _eq: Option<EqSettings>) {}
+    fn set_equalizer(&self, eq: Option<EqSettings>) {
+        self.0.set_equalizer(eq.as_ref().map(EqSettingsView::from));
+    }
     fn set_next(&self, next: Option<NextTrack>) {
         self.0.set_next(next.map(NextTrackSpec::from));
     }
@@ -251,6 +257,12 @@ mod tests {
         fn set_gain(&self, gain_db: f64) {
             self.note(format!("gain {gain_db}"));
         }
+        fn set_equalizer(&self, eq: Option<EqSettingsView>) {
+            self.note(format!(
+                "eq {:?}",
+                eq.map(|e| (e.enabled, e.auto_headroom, e.preamp_db))
+            ));
+        }
         fn set_next(&self, next: Option<NextTrackSpec>) {
             self.note(format!(
                 "next {:?}",
@@ -305,6 +317,8 @@ mod tests {
         assert!(!player.capabilities().exact_position);
         assert!(player.capabilities().gapless);
         assert!(player.capabilities().replaygain);
+        assert!(player.capabilities().equalizer);
+        assert!(player.capabilities().crossfade);
         player.load(LoadRequest {
             token: 7,
             url: "http://example/a".to_owned(),
@@ -328,6 +342,12 @@ mod tests {
             cache_key: "p/c/0-".to_owned(),
         }));
         player.set_gain(-6.0);
+        player.set_equalizer(Some(EqSettings {
+            enabled: true,
+            auto_headroom: false,
+            preamp_db: -1.5,
+            gains_db: [0.0; 10],
+        }));
         player.set_next(None);
         player.stop();
         assert_eq!(
@@ -338,6 +358,7 @@ mod tests {
                 "seek 1500",
                 "next Some((9, Some(-2.0), \"p/c/0-\"))",
                 "gain -6",
+                "eq Some((true, false, -1.5))",
                 "next None",
                 "load 0  true gain=None next=None key=",
             ]

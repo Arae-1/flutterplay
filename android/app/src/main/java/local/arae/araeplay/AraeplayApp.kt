@@ -105,6 +105,7 @@ import local.arae.araeplay.ui.lists.LibraryListViewModel
 import local.arae.araeplay.ui.lists.PlaylistsScreen
 import local.arae.araeplay.ui.lists.SongsScreen
 import local.arae.araeplay.ui.player.NowPlayingPill
+import local.arae.araeplay.ui.settings.EqualizerPage
 import local.arae.araeplay.ui.settings.SettingsDetailScreen
 import local.arae.araeplay.ui.settings.SettingsModel
 import local.arae.araeplay.ui.settings.SettingsRoot
@@ -255,6 +256,15 @@ fun AraeplayApp() {
                         val app = LocalContext.current.applicationContext as AraeplayApplication
                         SettingsDetailScreen(
                             page = key.page,
+                            model = viewModel(factory = viewModelFactory { initializer { SettingsModel(app) } }),
+                            onBack = back,
+                            onOpenEqualizer = { open(Destination.Equalizer) },
+                        )
+                    }
+                    entry<Destination.Equalizer> {
+                        val app = LocalContext.current.applicationContext as AraeplayApplication
+                        EqualizerPage(
+                            settings = LocalSettings.current,
                             model = viewModel(factory = viewModelFactory { initializer { SettingsModel(app) } }),
                             onBack = back,
                         )
@@ -419,6 +429,7 @@ fun AraeplayApp() {
             onAlbum = openAlbum,
             onArtist = openArtist,
             onPickPlaylist = { picking = it },
+            onEqualizer = { open(Destination.Equalizer) },
         )
         picking?.let { songIds -> PlaylistPicker(core, songIds) { picking = null } }
         NoticeHost(core, Modifier.align(Alignment.BottomCenter).padding(horizontal = 8.dp).padding(bottom = bottomInset))

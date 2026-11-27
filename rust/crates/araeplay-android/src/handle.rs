@@ -4,13 +4,15 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use araeplay_core::{
-    Command, Core, CoreConfig, Platform, SessionPhase, SessionState, StreamQuality, Update,
-    system_tracker_clock,
+    Command, Core, CoreConfig, EqualizerPreset, Platform, SessionPhase, SessionState,
+    StreamQuality, Update, system_tracker_clock,
 };
 use araeplay_platform::Paths;
 use araeplay_queue::RepeatMode;
 use araeplay_store::SortSpec;
 use url::Url;
+
+use crate::equalizer::{EqSettingsView, EqualizerPresetView, EqualizerStateView};
 
 use crate::library::{
     AlbumListKind, AlbumPage, AlbumRow, ArtistPage, ArtistRow, GenrePage, LibraryError, ListFilter,
@@ -77,13 +79,16 @@ impl CoreHandle {
         paths: AppPaths,
         secrets: Arc<dyn ForeignSecretStore>,
         player: Arc<dyn ForeignAudioPlayer>,
+        secondary_player: Arc<dyn ForeignAudioPlayer>,
         listener: Arc<dyn UpdateListener>,
     ) -> Arc<Self> {
         let platform = Platform {
             paths: Arc::new(paths),
             secrets: Arc::new(SecretBridge(secrets)),
             player: Box::new(move |events| AudioBridge::attach(player, events)),
-            secondary_player: None,
+            secondary_player: Some(Box::new(move |events| {
+                AudioBridge::attach(secondary_player, events)
+            })),
             transport: None,
             group: None,
             tracker_clock: system_tracker_clock(),
@@ -98,6 +103,7 @@ impl CoreHandle {
                 let mut sent: Option<SessionView> = None;
                 let mut sent_player: Option<PlayerView> = None;
                 let mut sent_downloads: Option<DownloadsView> = None;
+                let mut sent_equalizer: Option<EqualizerStateView> = None;
                 while let Some(update) = stream.blocking_recv() {
                     match update {
                         Update::Session(state) => {
@@ -141,6 +147,13 @@ impl CoreHandle {
                             if sent_downloads.as_ref() != Some(&view) {
                                 sent_downloads = Some(view.clone());
                                 listener.on_update(CoreUpdate::Downloads { downloads: view });
+                            }
+                        }
+                        Update::Equalizer(state) => {
+                            let view = EqualizerStateView::from(&state);
+                            if sent_equalizer.as_ref() != Some(&view) {
+                                sent_equalizer = Some(view.clone());
+                                listener.on_update(CoreUpdate::Equalizer { state: view });
                             }
                         }
                         other => {
@@ -357,6 +370,52 @@ impl CoreHandle {
     /// Set the pitch correction. On: the pitch stays the same when the speed changes. The core does not keep it: the app sets it at each start.
     pub fn set_pitch_correction(&self, enabled: bool) {
         self.core.send(Command::SetPitchCorrection(enabled));
+    }
+
+    /// Set the crossfade duration in seconds (0 = off, up to 12).
+    pub fn set_crossfade_seconds(&self, seconds: i32) {
+        self.core.send(Command::SetCrossfadeSeconds(seconds));
+    }
+
+    /// Return the built-in equalizer presets.
+    pub fn built_in_equalizer_presets(&self) -> Vec<EqualizerPresetView> {
+        araeplay_core::equalizer::built_in_equalizer_presets()
+            .iter()
+            .map(EqualizerPresetView::from)
+            .collect()
+    }
+
+    pub fn set_equalizer_enabled(&self, enabled: bool) {
+        self.core.send(Command::SetEqualizerEnabled(enabled));
+    }
+
+    pub fn set_equalizer_preamp(&self, preamp_db: f64) {
+        self.core.send(Command::SetEqualizerPreamp(preamp_db));
+    }
+
+    pub fn set_equalizer_auto_headroom(&self, enabled: bool) {
+        self.core.send(Command::SetEqualizerAutoHeadroom(enabled));
+    }
+
+    pub fn set_equalizer_band(&self, band: u32, gain_db: f64) {
+        self.core.send(Command::SetEqualizerBand {
+            band: band as usize,
+            gain_db,
+        });
+    }
+
+    pub fn set_equalizer(&self, settings: EqSettingsView) {
+        self.core.send(Command::SetEqualizer(settings.into()));
+    }
+
+    pub fn apply_equalizer_preset(&self, id: String) {
+        self.core.send(Command::ApplyEqualizerPreset { id });
+    }
+
+    pub fn set_equalizer_user_presets(&self, presets: Vec<EqualizerPresetView>) {
+        self.core.send(Command::SetEqualizerUserPresets(
+            presets.into_iter().map(EqualizerPreset::from).collect(),
+        ));
     }
 
     /// Replace the queue with the song and the songs that the server gives as similar songs, and play the first.
@@ -936,6 +995,7 @@ mod tests {
             paths,
             Arc::new(NoSecrets),
             Arc::new(SilentPlayer),
+            Arc::new(SilentPlayer),
             collector.clone(),
         );
         let songs: Vec<araeplay_types::Song> = (0..20)
@@ -1005,6 +1065,7 @@ mod tests {
                 download_dir: folder("downloads"),
             },
             Arc::new(NoSecrets),
+            Arc::new(SilentPlayer),
             Arc::new(SilentPlayer),
             collector.clone(),
         );

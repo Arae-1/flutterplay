@@ -398,4 +398,21 @@
     <string name="settings_play_modes">Play modes</string>
     <string name="notice_no_similar_songs">No similar songs</string>
     <string name="notice_similar_failed">Similar songs did not load.</string>
+    <string name="settings_crossfade">Crossfade</string>
+    <string name="settings_crossfade_off">Off</string>
+    <string name="settings_crossfade_seconds">%d s</string>
+    <string name="settings_equalizer">Equalizer</string>
+    <string name="eq_on">On</string>
+    <string name="eq_enabled">Enable equalizer</string>
+    <string name="eq_presets">Presets</string>
+    <string name="eq_preset_label">Preset</string>
+    <string name="eq_preset_custom">Custom</string>
+    <string name="eq_save_preset">Save as preset</string>
+    <string name="eq_delete_preset">Delete preset</string>
+    <string name="eq_preset_name">Preset name</string>
+    <string name="eq_save">Save</string>
+    <string name="eq_preamp_section">Preamp</string>
+    <string name="eq_auto_headroom">Auto headroom</string>
+    <string name="eq_headroom_reduction">Headroom reduction: %1$s dB</string>
+    <string name="eq_bands">Bands</string>
 </resources>

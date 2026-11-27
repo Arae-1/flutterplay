@@ -41,6 +41,9 @@ sealed interface Destination : NavKey {
     /** A page of Settings. It opens above [Settings], so it has no bottom bar. */
     @Serializable data class SettingsDetail(val page: SettingsPage) : Destination
 
+    /** The graphic equalizer screen, opened from Playback settings or the player overflow sheet. */
+    @Serializable data object Equalizer : Destination
+
     @Serializable data class AlbumDetail(val id: String) : Destination
     @Serializable data class ArtistDetail(val id: String) : Destination
     @Serializable data class PlaylistDetail(val id: String) : Destination

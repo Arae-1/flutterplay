@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import local.arae.araeplay.core.AppPaths
 import local.arae.araeplay.core.CoreHandle
 import local.arae.araeplay.core.CoreUpdate
+import local.arae.araeplay.core.EqualizerStateView
 import local.arae.araeplay.core.ForeignAudioPlayer
 import local.arae.araeplay.core.ForeignSecretStore
 import local.arae.araeplay.core.DownloadsView
@@ -44,7 +45,12 @@ import local.arae.araeplay.network.RequestPolicy
  * The core calls [onUpdate] from a thread of its own. The state goes to [session] (a `StateFlow`: the screens read the latest value).
  * Every update also goes to [updates] (a `SharedFlow`: an event reaches the collectors that are active at that time).
  */
-class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAudioPlayer) : UpdateListener {
+class CoreSession(
+    paths: AppPaths,
+    secrets: ForeignSecretStore,
+    audio: ForeignAudioPlayer,
+    secondaryAudio: ForeignAudioPlayer,
+) : UpdateListener {
     private val sessionState = MutableStateFlow<SessionView?>(null)
     private val updateEvents = MutableSharedFlow<CoreUpdate>(
         extraBufferCapacity = EVENT_BUFFER,
@@ -80,6 +86,7 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
     private val offlineState = MutableStateFlow(OfflineView(OfflineKindView.ONLINE, probing = false))
     private val downloadsState = MutableStateFlow<DownloadsView?>(null)
     private val playableOnlyState = MutableStateFlow(false)
+    private val equalizerState = MutableStateFlow<EqualizerStateView?>(null)
 
     /** The state of the player. `null` until the core sent the first state. The player has flows of its own: it updates often. */
     val player: StateFlow<PlayerView?> = playerState.asStateFlow()
@@ -110,8 +117,11 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
      */
     val downloads: StateFlow<DownloadsView?> = downloadsState.asStateFlow()
 
+    /** The state of the equalizer, or `null` until the core sends it. */
+    val equalizer: StateFlow<EqualizerStateView?> = equalizerState.asStateFlow()
+
     // The flows come first: the core can call onUpdate while `start` runs.
-    private val handle = CoreHandle.start(paths, secrets, audio, this)
+    private val handle = CoreHandle.start(paths, secrets, audio, secondaryAudio, this)
 
     private val pinRows = MutableStateFlow<List<PinRow>>(emptyList())
 
@@ -172,6 +182,7 @@ class CoreSession(paths: AppPaths, secrets: ForeignSecretStore, audio: ForeignAu
                 playableOnlyState.value = playableOnly(update.offline.kind)
             }
             is CoreUpdate.Downloads -> downloadsState.value = update.downloads
+            is CoreUpdate.Equalizer -> equalizerState.value = update.state
         }
         // The player updates come often. They stay out of the event flow, which drops the oldest events.
         if (update is CoreUpdate.Session || update is CoreUpdate.LibraryChanged) updateEvents.tryEmit(update)

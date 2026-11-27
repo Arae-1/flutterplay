@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import local.arae.araeplay.core.EngineStateView
+import local.arae.araeplay.core.EqSettingsView
 import local.arae.araeplay.core.ForeignAudioPlayer
 import local.arae.araeplay.core.LoadSpec
 import local.arae.araeplay.core.NextTrackSpec
@@ -52,7 +53,8 @@ class ExoAudioPlayer(
     @Volatile
     private var sink: PlayerEventSink? = null
 
-    // The one processor of the audio sink. Its gain follows the file that plays (see [onMediaItemTransition]).
+    // The processors of the audio sink: 10-band EQ followed by ReplayGain.
+    private val eqProcessor = EqAudioProcessor()
     private val gainProcessor = GainAudioProcessor()
 
     /** The answer of `can_seek_to`. The listener sets it, so the call of the core never touches ExoPlayer. */
@@ -143,6 +145,10 @@ class ExoAudioPlayer(
         gainProcessor.gainDb = gainDb
     }
 
+    override fun setEqualizer(eq: EqSettingsView?) {
+        eqProcessor.setSettings(eq)
+    }
+
     override fun setNext(next: NextTrackSpec?) = post {
         val player = exo ?: return@post
         if (currentToken == 0L) return@post
@@ -201,7 +207,7 @@ class ExoAudioPlayer(
                 DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                    .setAudioProcessors(arrayOf(gainProcessor))
+                    .setAudioProcessors(arrayOf(eqProcessor, gainProcessor))
                     .build()
         }
         val player = ExoPlayer.Builder(context, renderers)

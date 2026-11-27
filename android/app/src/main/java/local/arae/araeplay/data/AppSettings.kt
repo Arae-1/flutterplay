@@ -71,6 +71,9 @@ data class AppSettings(
     /** The core may ask lrclib.net for lyrics that the server does not have. It is a request to a third party, so it is off by default. */
     val lookupOnLrclib: Boolean = false,
     val playModes: PlayModeSettings = PlayModeSettings(),
+    val crossfadeSeconds: Int = 0,
+    val equalizer: EqualizerSettings = EqualizerSettings(),
+    val equalizerUserPresets: List<EqualizerUserPreset> = emptyList(),
 ) {
     /** The theme of these settings. [cover] is the cover of the playing song, for the colour source "Album art". */
     fun toThemeSettings(cover: CoverPixels?) = ThemeSettings(
@@ -170,6 +173,12 @@ internal object SettingsKeys {
     private val repeatCount = intPreferencesKey("repeat_count")
     private val autoContinue = booleanPreferencesKey("auto_continue")
     private val pitchCorrection = booleanPreferencesKey("pitch_correction")
+    private val crossfadeSeconds = intPreferencesKey("crossfade_seconds")
+    private val eqEnabled = booleanPreferencesKey("eq_enabled")
+    private val eqAutoHeadroom = booleanPreferencesKey("eq_auto_headroom")
+    private val eqPreamp = floatPreferencesKey("eq_preamp_db")
+    private val eqGains = stringPreferencesKey("eq_gains_db")
+    private val eqUserPresets = stringPreferencesKey("eq_user_presets")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -212,6 +221,15 @@ internal object SettingsKeys {
                 autoContinue = preferences[autoContinue] ?: defaults.playModes.autoContinue,
                 pitchCorrection = preferences[pitchCorrection] ?: defaults.playModes.pitchCorrection,
             ),
+            crossfadeSeconds = (preferences[crossfadeSeconds] ?: defaults.crossfadeSeconds)
+                .coerceIn(0, EqualizerSettings.MAX_CROSSFADE_SECONDS),
+            equalizer = EqualizerSettings(
+                enabled = preferences[eqEnabled] ?: defaults.equalizer.enabled,
+                autoHeadroom = preferences[eqAutoHeadroom] ?: defaults.equalizer.autoHeadroom,
+                preampDb = preferences[eqPreamp]?.let(EqualizerSettings::limited) ?: defaults.equalizer.preampDb,
+                gainsDb = decodeGains(preferences[eqGains]),
+            ),
+            equalizerUserPresets = decodeUserPresets(preferences[eqUserPresets]),
         )
     }
 
@@ -252,6 +270,12 @@ internal object SettingsKeys {
         preferences[repeatCount] = settings.playModes.repeatCount
         preferences[autoContinue] = settings.playModes.autoContinue
         preferences[pitchCorrection] = settings.playModes.pitchCorrection
+        preferences[crossfadeSeconds] = settings.crossfadeSeconds.coerceIn(0, EqualizerSettings.MAX_CROSSFADE_SECONDS)
+        preferences[eqEnabled] = settings.equalizer.enabled
+        preferences[eqAutoHeadroom] = settings.equalizer.autoHeadroom
+        preferences[eqPreamp] = settings.equalizer.preampDb
+        preferences[eqGains] = encodeGains(settings.equalizer.gainsDb)
+        preferences[eqUserPresets] = encodeUserPresets(settings.equalizerUserPresets)
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */
