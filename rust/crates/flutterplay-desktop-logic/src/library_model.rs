@@ -128,6 +128,18 @@ pub fn same_rows(old: &[Record], new: &[Record]) -> bool {
             .all(|(a, b)| a.identity() == b.identity())
 }
 
+/// True when a refresh can update the loaded rows in place with `dataChanged` instead of resetting the model.
+/// When the total count changed (for example, new items were added past the loaded page), the model must reset so Qt views
+/// re-check `canFetchMore()`.
+pub fn can_update_in_place(
+    old_rows: &[Record],
+    old_total: i32,
+    new_rows: &[Record],
+    new_total: i32,
+) -> bool {
+    old_total == new_total && same_rows(old_rows, new_rows)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,5 +185,16 @@ mod tests {
         assert!(!same_rows(&[song("a"), song("b")], &[song("b"), song("a")]));
         assert!(!same_rows(&[song("a")], &[song("a"), song("b")]));
         assert!(same_rows(&[], &[]));
+    }
+
+    #[test]
+    fn can_update_in_place_requires_matching_total_count() {
+        let rows = [song("a"), song("b")];
+        assert!(can_update_in_place(&rows, 2, &rows, 2));
+        // New items added past the loaded page keep the first page's identities identical,
+        // but the total count changed so the model must reset for Qt views to re-check canFetchMore().
+        assert!(!can_update_in_place(&rows, 2, &rows, 5));
+        assert!(!can_update_in_place(&rows, -1, &rows, 2));
+        assert!(!can_update_in_place(&[song("a")], 2, &[song("b")], 2));
     }
 }

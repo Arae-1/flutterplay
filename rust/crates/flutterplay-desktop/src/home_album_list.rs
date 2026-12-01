@@ -13,8 +13,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use flutterplay_core::{CoreError, HomeAlbums};
-use flutterplay_desktop_logic::dispatcher::Registration;
+use flutterplay_core::{HomeAlbums, Update};
+use flutterplay_desktop_logic::dispatcher::{Delta, Registration};
 use flutterplay_desktop_logic::home_album_list::{is_current, should_reload_after_skipped_fetch};
 use flutterplay_desktop_logic::library_model::{Entity, Record};
 use flutterplay_types::Album;
@@ -159,15 +159,23 @@ fn now_ms() -> i64 {
         })
 }
 
-/// Run one call of the core and wait for it. The model calls this on a thread of its own.
-pub(crate) fn block_on<T>(
-    future: impl std::future::Future<Output = Result<T, CoreError>>,
-) -> Result<T, String> {
-    let waiter = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .map_err(|error| error.to_string())?;
-    waiter.block_on(future).map_err(|error| error.to_string())
+/// Core updates that can require `HomeAlbumList` to re-read its list: session/offline changes or a library change.
+#[derive(Default)]
+struct HomeUpdate {
+    observed: Option<Observed>,
+    library_changed: bool,
+}
+
+impl Delta for HomeUpdate {
+    fn merge(&mut self, newer: Self) {
+        if let Some(newer_observed) = newer.observed {
+            match &mut self.observed {
+                Some(existing) => existing.merge(newer_observed),
+                None => self.observed = Some(newer_observed),
+            }
+        }
+        self.library_changed |= newer.library_changed;
+    }
 }
 
 impl HomeAlbumList {
@@ -192,20 +200,37 @@ impl HomeAlbumList {
         self.reload();
     }
 
-    /// Reload when the server changes, when the library becomes ready, or when the offline mode changes.
+    /// Reload when the server changes, when the library becomes ready, when the offline mode changes, or when the library changes.
     fn subscribe_to_core(mut self: Pin<&mut Self>) {
-        let registration = subscribe(self.qt_thread(), observe, Self::apply_observed);
+        let registration = subscribe(
+            self.qt_thread(),
+            |update| {
+                if matches!(update, Update::LibraryChanged { .. }) {
+                    Some(HomeUpdate {
+                        observed: None,
+                        library_changed: true,
+                    })
+                } else {
+                    observe(update).map(|observed| HomeUpdate {
+                        observed: Some(observed),
+                        library_changed: false,
+                    })
+                }
+            },
+            Self::apply_update,
+        );
         self.as_mut().rust_mut().get_mut().registration = Some(registration);
     }
 
-    fn apply_observed(mut self: Pin<&mut Self>, observed: Observed) {
-        if self
-            .as_mut()
-            .rust_mut()
-            .get_mut()
-            .watch
-            .changed_by(&observed)
-        {
+    fn apply_update(mut self: Pin<&mut Self>, update: HomeUpdate) {
+        let session_changed = update.observed.is_some_and(|observed| {
+            self.as_mut()
+                .rust_mut()
+                .get_mut()
+                .watch
+                .changed_by(&observed)
+        });
+        if session_changed || (update.library_changed && !self.rust().loading) {
             self.reload();
         }
     }
@@ -233,11 +258,16 @@ impl HomeAlbumList {
         }
     }
 
-    /// Show the albums of a list. The object replaces the rows.
+    /// Show the albums of a list. The object replaces the rows only when they actually changed,
+    /// so reloading identical cached rows does not reset the QML view or re-request cover art.
     fn set_albums(mut self: Pin<&mut Self>, albums: Vec<Album>) {
+        let next: Vec<Record> = albums.into_iter().map(Record::Album).collect();
+        if self.rust().rows == next {
+            return;
+        }
         let before = self.rust().count;
         self.as_mut().begin_reset_model();
-        self.as_mut().rust_mut().get_mut().rows = albums.into_iter().map(Record::Album).collect();
+        self.as_mut().rust_mut().get_mut().rows = next;
         self.as_mut().end_reset_model();
         let after = self.rust().rows.len() as i32;
         if before != after {
@@ -266,13 +296,28 @@ impl HomeAlbumList {
             return;
         }
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let result = match runtime::core() {
-                Some(core) => block_on(core.home_albums(kind)),
-                None => Err("no core is running".to_string()),
-            };
-            let _ = thread.queue(move |list| list.finish_read(generation, result, allow_fetch));
-        });
+        match runtime::core() {
+            Some(core) => {
+                let handle = core.runtime_handle().clone();
+                handle.spawn(async move {
+                    let result = core
+                        .home_albums(kind)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ =
+                        thread.queue(move |list| list.finish_read(generation, result, allow_fetch));
+                });
+            }
+            None => {
+                let _ = thread.queue(move |list| {
+                    list.finish_read(
+                        generation,
+                        Err("no core is running".to_string()),
+                        allow_fetch,
+                    )
+                });
+            }
+        }
     }
 
     fn finish_read(
@@ -324,13 +369,23 @@ impl HomeAlbumList {
         };
         self.as_mut().set_loading(true);
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let result = match runtime::core() {
-                Some(core) => block_on(core.refresh_home_albums(kind, force)),
-                None => Err("no core is running".to_string()),
-            };
-            let _ = thread.queue(move |list| list.finish_fetch(generation, result));
-        });
+        match runtime::core() {
+            Some(core) => {
+                let handle = core.runtime_handle().clone();
+                handle.spawn(async move {
+                    let result = core
+                        .refresh_home_albums(kind, force)
+                        .await
+                        .map_err(|error| error.to_string());
+                    let _ = thread.queue(move |list| list.finish_fetch(generation, result));
+                });
+            }
+            None => {
+                let _ = thread.queue(move |list| {
+                    list.finish_fetch(generation, Err("no core is running".to_string()))
+                });
+            }
+        }
     }
 
     fn finish_fetch(

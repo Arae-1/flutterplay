@@ -31,7 +31,7 @@ ColumnLayout {
             Kirigami.Action {
                 text: i18nc("@action:button", "Try again")
                 icon.name: "view-refresh"
-                onTriggered: Backend.refresh()
+                onTriggered: Backend.refresh(true)
             }
         ]
     }

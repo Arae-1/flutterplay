@@ -341,6 +341,38 @@ private Q_SLOTS:
         // Only the first page is in memory.
         QCOMPARE(model.rowCount(QModelIndex()), 100);
     }
+
+    void newRowsPastTheLoadedPageResetCanFetchMore()
+    {
+        FakeNavidrome server(1, 1, 1);
+        QVERIFY(server.start());
+        startLibrary(server);
+        QVERIFY(library_seed_songs(0, kPageSize, "al", false));
+        Rust::LibraryModel model;
+        model.setEntity(QStringLiteral("song"));
+        model.setLibrary(m_session->libraryOf());
+        loadAll(model);
+        QCOMPARE(model.rowCount(QModelIndex()), kPageSize);
+        QCOMPARE(model.getTotalCount(), kPageSize);
+        QVERIFY(!model.canFetchMore(QModelIndex()));
+
+        // Seed 5 new songs that sort after the first 100 rows: the loaded page keeps the same identities,
+        // but totalCount increases from 100 to 105.
+        bool canFetchMoreDuringReset = false;
+        connect(&model, &QAbstractItemModel::modelReset, this, [&] {
+            canFetchMoreDuringReset = model.canFetchMore(QModelIndex());
+        });
+        QSignalSpy reset(&model, &QAbstractItemModel::modelReset);
+        QVERIFY(library_seed_songs(kPageSize, 5, "al", false));
+        QVERIFY(library_notify());
+        QTRY_COMPARE(model.getTotalCount(), kPageSize + 5);
+        QCOMPARE(reset.size(), 1);
+        QVERIFY(canFetchMoreDuringReset);
+        QVERIFY(model.canFetchMore(QModelIndex()));
+        loadAll(model);
+        QCOMPARE(model.rowCount(QModelIndex()), kPageSize + 5);
+        QVERIFY(!model.canFetchMore(QModelIndex()));
+    }
 };
 
 QTEST_MAIN(TestLibraryModelRs)

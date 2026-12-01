@@ -316,6 +316,24 @@ private Q_SLOTS:
         m_session->forgetServer();
         QTRY_COMPARE(list.getCount(), 0);
     }
+
+    void libraryRefreshInvalidatesTheNewestCacheAndReloads()
+    {
+        FakeNavidrome server(2, 2, 1);
+        QVERIFY(server.start());
+        startApp(server);
+        Rust::HomeAlbumList newest;
+        newest.setSession(m_session.get());
+        newest.setKind(QStringLiteral("newest"));
+        QTRY_COMPARE(newest.getCount(), 4);
+        QCOMPARE(callsOf(server, QStringLiteral("newest")), 1);
+
+        // A forced library refresh expires the 5-minute newest cache and reloads mounted HomeAlbumList instances.
+        m_session->refresh(true);
+        QTRY_COMPARE(callsOf(server, QStringLiteral("newest")), 2);
+        QTRY_VERIFY(!newest.getLoading());
+        QCOMPARE(newest.getCount(), 4);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestHomeAlbumListRs)

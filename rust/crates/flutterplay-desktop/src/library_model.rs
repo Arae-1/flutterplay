@@ -10,9 +10,9 @@ use std::sync::{Arc, Mutex};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{QByteArray, QHash, QHashPair_i32_QByteArray, QModelIndex, QString, QVariant};
-use flutterplay_core::{PageRequest, Update};
+use flutterplay_core::{Core, PageRequest, Update};
 use flutterplay_desktop_logic::dispatcher::{Delta, Registration};
-use flutterplay_desktop_logic::library_model::{Entity, PAGE_SIZE, Record, same_rows};
+use flutterplay_desktop_logic::library_model::{Entity, PAGE_SIZE, Record, can_update_in_place};
 use flutterplay_store::LibraryQuery;
 
 use crate::qt_support::dispatcher::subscribe;
@@ -259,45 +259,41 @@ fn query_of(model: &LibraryModelRust) -> LibraryQuery {
     }
 }
 
-/// Read one page on a thread of its own. The core gives the rows and the total count of one read.
-fn read_page(
+/// Read one page on the core runtime. The core gives the rows and the total count of one read.
+async fn read_page(
+    core: Core,
     kind: Entity,
     query: LibraryQuery,
     offset: i32,
     limit: i32,
 ) -> Result<(Vec<Record>, i32), String> {
-    let core = runtime::core().ok_or_else(|| "no core is running".to_string())?;
-    let waiter = tokio::runtime::Builder::new_current_thread()
-        .enable_time()
-        .build()
-        .map_err(|error| error.to_string())?;
     let request = PageRequest { offset, limit };
     let page = match kind {
-        Entity::Album => waiter.block_on(core.albums(query, request)).map(|page| {
+        Entity::Album => core.albums(query, request).await.map(|page| {
             (
                 page.items.into_iter().map(Record::Album).collect(),
                 page.total_count,
             )
         }),
-        Entity::Artist => waiter.block_on(core.artists(query, request)).map(|page| {
+        Entity::Artist => core.artists(query, request).await.map(|page| {
             (
                 page.items.into_iter().map(Record::Artist).collect(),
                 page.total_count,
             )
         }),
-        Entity::Song => waiter.block_on(core.songs(query, request)).map(|page| {
+        Entity::Song => core.songs(query, request).await.map(|page| {
             (
                 page.items.into_iter().map(Record::Song).collect(),
                 page.total_count,
             )
         }),
-        Entity::Genre => waiter.block_on(core.genres(query, request)).map(|page| {
+        Entity::Genre => core.genres(query, request).await.map(|page| {
             (
                 page.items.into_iter().map(Record::Genre).collect(),
                 page.total_count,
             )
         }),
-        Entity::Playlist => waiter.block_on(core.playlists(query, request)).map(|page| {
+        Entity::Playlist => core.playlists(query, request).await.map(|page| {
             (
                 page.items.into_iter().map(Record::Playlist).collect(),
                 page.total_count,
@@ -526,7 +522,7 @@ impl LibraryModel {
         });
     }
 
-    /// Read the rows of the first page again. The rows stay when the identities are the same (only the data changed).
+    /// Read the rows of the first page again. The rows stay when the identities and total count are the same (only the data changed).
     fn refresh(mut self: Pin<&mut Self>) {
         if self.rust().library.is_null() {
             return;
@@ -539,10 +535,20 @@ impl LibraryModel {
         };
         self.as_mut().set_pending(true);
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let result = read_page(kind, query, 0, limit);
-            let _ = thread.queue(move |model| model.finish_refresh(generation, result));
-        });
+        match runtime::core() {
+            Some(core) => {
+                let handle = core.runtime_handle().clone();
+                handle.spawn(async move {
+                    let result = read_page(core, kind, query, 0, limit).await;
+                    let _ = thread.queue(move |model| model.finish_refresh(generation, result));
+                });
+            }
+            None => {
+                let _ = thread.queue(move |model| {
+                    model.finish_refresh(generation, Err("no core is running".to_string()))
+                });
+            }
+        }
     }
 
     fn finish_refresh(
@@ -553,15 +559,17 @@ impl LibraryModel {
         if generation != self.rust().generation {
             return;
         }
-        self.as_mut().set_pending(false);
         let (rows, total) = match result {
             Ok(page) => page,
             Err(error) => {
+                self.as_mut().set_pending(false);
                 eprintln!("flutterplay_desktop: the library list cannot be read: {error}");
                 return;
             }
         };
-        if same_rows(&self.rust().rows, &rows) {
+        let old_total = self.rust().total_count;
+        if can_update_in_place(&self.rust().rows, old_total, &rows, total) {
+            self.as_mut().set_pending(false);
             let count = rows.len();
             self.as_mut().rust_mut().get_mut().rows = rows;
             if count > 0 {
@@ -574,10 +582,20 @@ impl LibraryModel {
             }
         } else {
             self.as_mut().begin_reset_model();
-            self.as_mut().rust_mut().get_mut().rows = rows;
+            let was_loading = {
+                let state = self.as_mut().rust_mut().get_mut();
+                state.rows = rows;
+                state.total_count = total;
+                std::mem::replace(&mut state.loading, false)
+            };
             self.as_mut().end_reset_model();
+            if was_loading && !self.rust().loading {
+                self.as_mut().loading_changed();
+            }
+            if old_total != total {
+                self.as_mut().total_count_changed();
+            }
         }
-        self.as_mut().set_total(total);
     }
 
     fn can_fetch_more(&self, parent: &QModelIndex) -> bool {
@@ -604,10 +622,20 @@ impl LibraryModel {
         };
         self.as_mut().set_pending(true);
         let thread = self.qt_thread();
-        std::thread::spawn(move || {
-            let result = read_page(kind, query, offset, PAGE_SIZE);
-            let _ = thread.queue(move |model| model.finish_fetch(generation, result));
-        });
+        match runtime::core() {
+            Some(core) => {
+                let handle = core.runtime_handle().clone();
+                handle.spawn(async move {
+                    let result = read_page(core, kind, query, offset, PAGE_SIZE).await;
+                    let _ = thread.queue(move |model| model.finish_fetch(generation, result));
+                });
+            }
+            None => {
+                let _ = thread.queue(move |model| {
+                    model.finish_fetch(generation, Err("no core is running".to_string()))
+                });
+            }
+        }
     }
 
     fn finish_fetch(

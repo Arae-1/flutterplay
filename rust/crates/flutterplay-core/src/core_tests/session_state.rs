@@ -79,3 +79,107 @@ fn a_go_online_that_finds_no_server_sends_the_failure_and_stays_automatic() {
     harness.until("the failure", |h| h.go_online_failures == 1);
     assert_eq!(harness.offline.kind, OfflineKind::Automatic);
 }
+
+fn route_empty_library(transport: &RecordingTransport) {
+    transport.route(
+        "getArtists",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artists":{"index":[]}}}"#,
+    );
+    transport.route(
+        "getAlbumList2",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","albumList2":{"album":[]}}}"#,
+    );
+    transport.route(
+        "getGenres",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","genres":{"genre":[]}}}"#,
+    );
+    transport.route(
+        "getPlaylists",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlists":{"playlist":[]}}}"#,
+    );
+    transport.route(
+        "getStarred2",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","starred2":{}}}"#,
+    );
+}
+
+#[test]
+fn a_sync_while_server_is_scanning_does_not_skip_the_next_refresh() {
+    let transport = RecordingTransport::ok();
+    route_empty_library(&transport);
+    transport.route(
+        "getScanStatus",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","scanStatus":{"scanning":true,"count":10,"lastScan":"2026-01-01T00:00:00Z"}}}"#,
+    );
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the first sync ends", |h| {
+        !h.session.awaiting_server && !h.session.syncing && h.session.last_sync.is_some()
+    });
+    assert_eq!(transport.queries_of("getArtists").len(), 1);
+
+    // The scan finishes with the same lastScan string; a non-forced refresh must still sync
+    // because the previous sync observed scanning == true and did not mark content_complete.
+    transport.route(
+        "getScanStatus",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","scanStatus":{"scanning":false,"count":12,"lastScan":"2026-01-01T00:00:00Z"}}}"#,
+    );
+    let before = harness.revision;
+    harness.core.send(Command::Refresh { force: false });
+    harness.until("the second sync ends", |h| {
+        h.revision > before && !h.session.syncing
+    });
+    assert_eq!(transport.queries_of("getScanStatus").len(), 2);
+    assert_eq!(transport.queries_of("getArtists").len(), 2);
+
+    // Now that a completed non-scanning sync recorded lastScan, another non-forced refresh skips content sync.
+    let before = harness.revision;
+    harness.core.send(Command::Refresh { force: false });
+    harness.until("the third sync ends", |h| {
+        h.revision > before && !h.session.syncing
+    });
+    assert_eq!(transport.queries_of("getScanStatus").len(), 3);
+    assert_eq!(transport.queries_of("getArtists").len(), 2);
+}
+
+#[test]
+fn a_forced_refresh_expires_cached_home_lists() {
+    let transport = RecordingTransport::ok();
+    route_empty_library(&transport);
+    transport.route(
+        "getScanStatus",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","scanStatus":{"scanning":false,"count":1,"lastScan":"2026-01-01T00:00:00Z"}}}"#,
+    );
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the first sync ends", |h| {
+        !h.session.awaiting_server && !h.session.syncing && h.session.last_sync.is_some()
+    });
+
+    transport.route(
+        "getAlbumList2",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","albumList2":{"album":[{"id":"al1","name":"One","artist":"A","artistId":"ar1","songCount":1,"duration":60}]}}}"#,
+    );
+    transport.route(
+        "getAlbum",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"al1","name":"One","artist":"A","artistId":"ar1","songCount":1,"duration":60,"song":[]}}}"#,
+    );
+    let fetched = tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(harness.core.refresh_home_albums("newest".to_owned(), false))
+        .expect("home albums")
+        .expect("fetched list");
+    assert!(fetched.fetched_at_ms > 0);
+    assert_eq!(fetched.albums.len(), 1);
+
+    let before = harness.revision;
+    harness.core.send(Command::Refresh { force: true });
+    harness.until("the forced sync ends", |h| {
+        h.revision > before && !h.session.syncing
+    });
+
+    let cached = tokio::runtime::Runtime::new()
+        .expect("runtime")
+        .block_on(harness.core.home_albums("newest".to_owned()))
+        .expect("cached home albums");
+    assert_eq!(cached.fetched_at_ms, 0);
+    assert_eq!(cached.albums.len(), 1);
+}

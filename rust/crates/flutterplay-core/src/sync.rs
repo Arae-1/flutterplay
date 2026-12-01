@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use flutterplay_api::{NativeClient, NativeListRequest, SubsonicClient, native_parser};
+use flutterplay_store::HomeListStore;
 use flutterplay_types::{ErrorKind, Song};
 use futures_util::StreamExt;
 
@@ -117,8 +118,10 @@ impl LibrarySync {
             Err(error) if error.kind == ErrorKind::Server => None,
             Err(error) => return Err(error.into()),
         };
+        let scanning = scan.as_ref().is_some_and(|scan| scan.scanning);
         let unchanged = !force
             && complete
+            && !scanning
             && scan
                 .as_ref()
                 .is_some_and(|scan| !scan.last_scan.is_empty() && scan.last_scan == last_scan);
@@ -127,18 +130,32 @@ impl LibrarySync {
                 .run(|store| store.set_sync_state(STATE_COMPLETE, "0"))
                 .await?;
             self.sync_artists(generation).await?;
-            self.sync_albums(generation).await?;
+            self.sync_albums(generation, !complete).await?;
             self.sync_songs(generation).await?;
             self.sync_genres().await?;
-            let new_scan = scan.map(|scan| scan.last_scan).unwrap_or_default();
+            // If the server was mid-scan when we checked, keep content_complete = "0" so a
+            // subsequent refresh does not skip syncing the finished scan.
+            let new_scan = if scanning {
+                None
+            } else {
+                Some(scan.map(|scan| scan.last_scan).unwrap_or_default())
+            };
+            // Expire cached home lists after a forced refresh or a subsequent scan sync so
+            // HomeAlbumList fetches fresh rows, while avoiding a double fetch on initial connect.
+            let expire_home_lists = complete || force;
             self.library
                 .run(move |store| {
                     store.prune(generation)?;
-                    store.set_sync_state(STATE_LAST_SCAN, &new_scan)?;
-                    store.set_sync_state(STATE_COMPLETE, "1")
+                    if let Some(new_scan) = new_scan {
+                        store.set_sync_state(STATE_LAST_SCAN, &new_scan)?;
+                        store.set_sync_state(STATE_COMPLETE, "1")?;
+                    }
+                    if expire_home_lists {
+                        HomeListStore::new(store).expire()?;
+                    }
+                    Ok(())
                 })
                 .await?;
-            self.changed();
         }
         self.sync_playlists().await?;
         self.sync_starred().await
@@ -152,12 +169,11 @@ impl LibrarySync {
         self.library
             .run(move |store| store.upsert_artists(&artists, generation))
             .await?;
-        self.changed();
         self.progress(count, count);
         Ok(())
     }
 
-    async fn sync_albums(&self, generation: i32) -> Result<(), CoreError> {
+    async fn sync_albums(&self, generation: i32, notify_progress: bool) -> Result<(), CoreError> {
         self.phase(SyncPhase::Albums);
         let mut offset = 0;
         loop {
@@ -172,7 +188,9 @@ impl LibrarySync {
                 .await?;
             offset += received;
             if received < ALBUM_PAGE_SIZE {
-                self.changed();
+                if notify_progress {
+                    self.changed();
+                }
                 self.progress(offset, offset);
                 return Ok(());
             }
@@ -189,7 +207,6 @@ impl LibrarySync {
         } else {
             self.sync_songs_per_album(generation).await?;
         }
-        self.changed();
         Ok(())
     }
 
@@ -301,7 +318,6 @@ impl LibrarySync {
                 .run(move |store| store.set_playlist_songs(&playlist_id, &song_ids))
                 .await?;
         }
-        self.changed();
         Ok(())
     }
 
@@ -316,7 +332,6 @@ impl LibrarySync {
                 store.set_sync_state(STATE_SYNCED_AT, &stored)
             })
             .await?;
-        self.changed();
         Ok(synced_at)
     }
 }

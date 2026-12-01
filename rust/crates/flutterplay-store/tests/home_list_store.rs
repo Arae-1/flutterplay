@@ -143,3 +143,28 @@ fn a_database_of_the_old_version_gets_the_tables() {
         .expect("save");
     assert_eq!(store.load("recent").expect("load").albums.len(), 1);
 }
+
+#[test]
+fn expire_marks_lists_stale_while_keeping_cached_albums() {
+    let mut library = LibraryStore::new();
+    library.open_in_memory().expect("open");
+    let store = HomeListStore::new(&library);
+    store
+        .save("newest", &[album_with_id("a"), album_with_id("b")], 5000)
+        .expect("save newest");
+    store
+        .save("recent", &[album_with_id("c")], 6000)
+        .expect("save recent");
+
+    store.expire().expect("expire");
+
+    let newest = store.load("newest").expect("load newest");
+    assert!(!newest.is_stored());
+    assert_eq!(newest.fetched_at_ms, 0);
+    assert_eq!(ids_of(&newest.albums), vec!["a", "b"]);
+
+    let recent = store.load("recent").expect("load recent");
+    assert!(!recent.is_stored());
+    assert_eq!(recent.fetched_at_ms, 0);
+    assert_eq!(ids_of(&recent.albums), vec!["c"]);
+}

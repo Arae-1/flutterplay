@@ -119,4 +119,12 @@ impl<'a> HomeListStore<'a> {
             fetched_at_ms,
         })
     }
+
+    /// Mark every stored list as stale so the next online view asks the server again,
+    /// while keeping the cached albums available for offline display.
+    pub fn expire(&self) -> StoreResult<()> {
+        let conn = self.library.connection()?;
+        conn.execute("UPDATE home_list_state SET fetched_at = 0", [])?;
+        Ok(())
+    }
 }

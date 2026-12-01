@@ -42,6 +42,12 @@ public:
         return CoverProviderBase::requestImageResponse(id, requestedSize);
     }
 
+    void clear()
+    {
+        const QMutexLocker locker(&m_mutex);
+        m_requests.clear();
+    }
+
     QList<QPair<QString, QSize>> requests() const
     {
         const QMutexLocker locker(&m_mutex);
@@ -145,6 +151,9 @@ private Q_SLOTS:
         QVERIFY(fixture.connectToServer());
         QQuickWindow *window = fixture.window;
         window->resize(1000, 700);
+        // HomePage is open while connectToServer() waits for sync to finish and may have already requested
+        // some album covers; clear before opening AlbumsPage so only AlbumsPage's requests are measured.
+        provider->clear();
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
         QTest::qWait(800);
 
@@ -182,6 +191,10 @@ private Q_SLOTS:
         QVERIFY(!prop<bool>(fixture.settingsObject(), "artistImages"));
         fixture.window->resize(1000, 700);
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
+        // Let any in-flight HomePage cover request from before openPage() settle before ArtistsPage's 50ms settle timer.
+        QTest::qWait(20);
+        provider->clear();
+        fixture.server.clearHits();
 
         QQuickItem *image = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((image = artistImageOf(fixture.window->contentItem(), QStringLiteral("Artist 0001"))) != nullptr, 15'000);
@@ -203,6 +216,10 @@ private Q_SLOTS:
         setProp(fixture.settingsObject(), "artistImages", true);
         fixture.window->resize(1000, 700);
         QVERIFY(QMetaObject::invokeMethod(fixture.window, "openPage", Q_ARG(QString, QStringLiteral("ArtistsPage"))));
+        // Let any in-flight HomePage cover request from before openPage() settle before ArtistsPage's 50ms settle timer.
+        QTest::qWait(20);
+        provider->clear();
+        fixture.server.clearHits();
 
         QQuickItem *withImage = nullptr;
         QTRY_VERIFY_WITH_TIMEOUT((withImage = artistImageOf(fixture.window->contentItem(), QStringLiteral("Artist 0001"))) != nullptr, 15'000);
@@ -264,6 +281,9 @@ private Q_SLOTS:
         QTRY_VERIFY(prop<bool>(controller, "storageChosen"));
         QQuickWindow *window = fixture.window;
         window->resize(1000, 700);
+        // HomePage is open while connectToServer() waits for sync to finish and may have already requested
+        // some album covers; clear before opening AlbumsPage so only AlbumsPage's requests are measured.
+        provider->clear();
         QVERIFY(QMetaObject::invokeMethod(window, "openPage", Q_ARG(QString, QStringLiteral("AlbumsPage"))));
         QTest::qWait(800);
 

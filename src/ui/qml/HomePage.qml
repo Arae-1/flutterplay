@@ -18,10 +18,10 @@ Kirigami.ScrollablePage {
         objectName: "refreshHomeAction"
         icon.name: "view-refresh"
         text: i18nc("@action:button", "Refresh")
-        tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : i18nc("@info:tooltip", "Read the lists from the server again")
-        enabled: !Backend.offlineMode.offline && !root.loading
+        tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : i18nc("@info:tooltip", "Read the library and lists from the server again")
+        enabled: !Backend.offlineMode.offline && !Backend.syncing && !root.loading
         shortcut: AppShortcuts.refresh
-        onTriggered: root.rows.forEach(row => row.albums.refresh())
+        onTriggered: Backend.refresh(true)
     }
 
     /// Open the page of all albums in the order that matches a row of the page.
