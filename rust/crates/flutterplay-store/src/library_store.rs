@@ -1428,6 +1428,67 @@ impl LibraryStore {
         Ok(album)
     }
 
+    /// Return one album matching a `cover_art_id` when present in the cache.
+    pub fn album_by_cover_art_id(&self, cover_art_id: &str) -> StoreResult<Option<Album>> {
+        if cover_art_id.is_empty() {
+            return Ok(None);
+        }
+        let conn = self.connection()?;
+        let sql = format!("SELECT {ALBUM_COLUMNS} FROM album WHERE cover_art_id = ?1 LIMIT 1");
+        let album = conn
+            .query_row(&sql, [cover_art_id], album_from_row)
+            .optional()?;
+        Ok(album)
+    }
+
+    /// Return one artist by id when present in the cache.
+    pub fn artist_by_id(&self, artist_id: &str) -> StoreResult<Option<Artist>> {
+        let conn = self.connection()?;
+        let sql = format!("SELECT {ARTIST_COLUMNS} FROM artist WHERE id = ?1");
+        let artist = conn
+            .query_row(&sql, [artist_id], artist_from_row)
+            .optional()?;
+        Ok(artist)
+    }
+
+    /// Match candidate artist names against the local library (case-insensitive), excluding `exclude_id`,
+    /// preserving the candidate order and deduplicating by artist id, up to `limit` matches.
+    pub fn match_artists_by_names_nocase(
+        &self,
+        names: &[String],
+        exclude_id: &str,
+        limit: usize,
+    ) -> StoreResult<Vec<Artist>> {
+        if names.is_empty() || limit == 0 {
+            return Ok(Vec::new());
+        }
+        let conn = self.connection()?;
+        let sql = format!("SELECT {ARTIST_COLUMNS} FROM artist WHERE name = ?1 COLLATE NOCASE");
+        let mut stmt = conn.prepare(&sql)?;
+        let mut matched = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for name in names {
+            if matched.len() >= limit {
+                break;
+            }
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let rows = stmt.query_map([trimmed], artist_from_row)?;
+            for row in rows {
+                let artist = row?;
+                if artist.id != exclude_id && seen.insert(artist.id.clone()) {
+                    matched.push(artist);
+                    if matched.len() >= limit {
+                        break;
+                    }
+                }
+            }
+        }
+        Ok(matched)
+    }
+
     /// Return one playlist by id when present in the cache.
     pub fn playlist_by_id(&self, playlist_id: &str) -> StoreResult<Option<Playlist>> {
         let conn = self.connection()?;

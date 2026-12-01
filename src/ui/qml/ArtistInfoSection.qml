@@ -29,6 +29,14 @@ ColumnLayout {
         enabled: AppSettings.artistInfo
     }
 
+    Connections {
+        target: AppSettings
+
+        function onMetadataCacheCleared(): void {
+            info.reload();
+        }
+    }
+
     QQC2.Label {
         id: biography
 
@@ -52,7 +60,7 @@ ColumnLayout {
 
     RowLayout {
         objectName: "artistLinks"
-        visible: info.lastFmUrl.length > 0 || info.musicBrainzUrl.length > 0
+        visible: info.lastFmUrl.length > 0 || info.musicBrainzUrl.length > 0 || info.wikipediaUrl.length > 0
         spacing: Kirigami.Units.smallSpacing
 
         QQC2.ToolButton {
@@ -74,6 +82,17 @@ ColumnLayout {
             onClicked: Qt.openUrlExternally(info.musicBrainzUrl)
 
             QQC2.ToolTip.text: info.musicBrainzUrl
+            QQC2.ToolTip.visible: hovered
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+        QQC2.ToolButton {
+            objectName: "artistWikipediaLink"
+            visible: info.wikipediaUrl.length > 0
+            icon.name: "internet-services"
+            text: i18nc("@action:button", "Wikipedia")
+            onClicked: Qt.openUrlExternally(info.wikipediaUrl)
+
+            QQC2.ToolTip.text: info.wikipediaUrl
             QQC2.ToolTip.visible: hovered
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
         }

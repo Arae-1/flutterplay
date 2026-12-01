@@ -49,6 +49,10 @@ mod ffi {
         #[qproperty(QString, biography, READ, NOTIFY = info_changed)]
         #[qproperty(QString, last_fm_url, READ, NOTIFY = info_changed)]
         #[qproperty(QString, music_brainz_url, READ, NOTIFY = info_changed)]
+        #[qproperty(QString, wikipedia_url, READ, NOTIFY = info_changed)]
+        #[qproperty(QString, image_url, READ, NOTIFY = info_changed)]
+        #[qproperty(QString, external_cover_id, READ, NOTIFY = info_changed)]
+        #[qproperty(QString, source, READ, NOTIFY = info_changed)]
         #[qproperty(QList_QVariant, similar_artists, READ, NOTIFY = info_changed)]
         #[qproperty(bool, has_info, READ, NOTIFY = info_changed)]
         #[qproperty(bool, loading, READ, NOTIFY = loading_changed)]
@@ -69,6 +73,9 @@ mod ffi {
         unsafe fn set_session(self: Pin<&mut ArtistInfoSource>, session: *mut Backend);
         fn set_artist_id(self: Pin<&mut ArtistInfoSource>, artist_id: &QString);
         fn set_enabled(self: Pin<&mut ArtistInfoSource>, enabled: bool);
+        /// Reload the cached answer and refresh from configured providers when expired or cleared.
+        #[qinvokable]
+        fn reload(self: Pin<&mut ArtistInfoSource>);
     }
 
     impl cxx_qt::Threading for ArtistInfoSource {}
@@ -84,6 +91,10 @@ pub struct ArtistInfoSourceRust {
     biography: QString,
     last_fm_url: QString,
     music_brainz_url: QString,
+    wikipedia_url: QString,
+    image_url: QString,
+    external_cover_id: QString,
+    source: QString,
     similar_artists: QList<QVariant>,
     has_info: bool,
     loading: bool,
@@ -104,6 +115,10 @@ impl Default for ArtistInfoSourceRust {
             biography: QString::default(),
             last_fm_url: QString::default(),
             music_brainz_url: QString::default(),
+            wikipedia_url: QString::default(),
+            image_url: QString::default(),
+            external_cover_id: QString::default(),
+            source: QString::default(),
             similar_artists: QList::<QVariant>::default(),
             has_info: false,
             loading: false,
@@ -204,22 +219,46 @@ impl ArtistInfoSource {
         }
     }
 
-    /// Show what the answer holds: the biography, the links, and the similar artists the library has.
+    /// Show what the answer holds: the biography, the links, the portrait, and the similar artists the library has.
     fn show(mut self: Pin<&mut Self>, view: Option<ArtistInfoView>) {
-        let (biography, last_fm_url, music_brainz_url, similar) = match view {
+        let artist_id = self.rust().artist_id.to_string();
+        let (
+            biography,
+            last_fm_url,
+            music_brainz_url,
+            wikipedia_url,
+            image_url,
+            external_cover_id,
+            source,
+            similar,
+        ) = match view {
             Some(view) => {
                 let mut similar = QList::<QVariant>::default();
                 for artist in &view.similar_artists {
                     similar.append(crate::library_model::artist_gadget(artist));
                 }
+                let external_cover_id =
+                    if !view.stored.image_url.is_empty() && !artist_id.is_empty() {
+                        flutterplay_core::external_artist_cover_id(&artist_id)
+                    } else {
+                        String::new()
+                    };
                 (
                     view.stored.biography.clone(),
                     view.stored.last_fm_url.clone(),
                     view.stored.musicbrainz_url(),
+                    view.stored.wikipedia_url.clone(),
+                    view.stored.image_url.clone(),
+                    external_cover_id,
+                    view.stored.source.clone(),
                     similar,
                 )
             }
             None => (
+                String::new(),
+                String::new(),
+                String::new(),
+                String::new(),
                 String::new(),
                 String::new(),
                 String::new(),
@@ -229,12 +268,18 @@ impl ArtistInfoSource {
         let has_info = !biography.is_empty()
             || !last_fm_url.is_empty()
             || !music_brainz_url.is_empty()
+            || !wikipedia_url.is_empty()
+            || !image_url.is_empty()
             || !similar.is_empty();
         {
             let state = self.as_mut().rust_mut().get_mut();
             state.biography = QString::from(biography.as_str());
             state.last_fm_url = QString::from(last_fm_url.as_str());
             state.music_brainz_url = QString::from(music_brainz_url.as_str());
+            state.wikipedia_url = QString::from(wikipedia_url.as_str());
+            state.image_url = QString::from(image_url.as_str());
+            state.external_cover_id = QString::from(external_cover_id.as_str());
+            state.source = QString::from(source.as_str());
             state.similar_artists = similar;
             state.has_info = has_info;
         }

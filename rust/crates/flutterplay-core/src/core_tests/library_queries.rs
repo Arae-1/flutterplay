@@ -614,3 +614,175 @@ fn the_library_queries_run_on_an_executor_that_is_not_tokio() {
     .expect("search");
     assert_eq!(found.albums.len(), 1);
 }
+
+#[test]
+fn core_multi_provider_artist_info_respects_config_and_clear_cache() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getArtistInfo2",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artistInfo2":{"biography":"Subsonic bio."}}}"#,
+    );
+    transport.route(
+        "",
+        r#"{"artists":[{"id":"a74b1b7f-71a5-4011-9441-d0b5e4122711","name":"Radiohead","score":100}]}"#,
+    );
+    transport.route(
+        "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+        r#"{
+            "id": "a74b1b7f-71a5-4011-9441-d0b5e4122711",
+            "relations": [
+                {"type": "wikidata", "url": {"resource": "https://www.wikidata.org/wiki/Q44190"}}
+            ]
+        }"#,
+    );
+    transport.route(
+        "api.php",
+        r#"{"entities":{"Q44190":{"sitelinks":{"enwiki":{"title":"Radiohead"}}}}}"#,
+    );
+    transport.route(
+        "Radiohead",
+        r#"{
+            "extract": "Wikipedia bio.",
+            "thumbnail": {"source": "https://upload.wikimedia.org/wikipedia/commons/rh.jpg"},
+            "content_urls": {"desktop": {"page": "https://en.wikipedia.org/wiki/Radiohead"}}
+        }"#,
+    );
+    transport.route(
+        "json",
+        r#"[{"name": "Thom Yorke", "artist_mbid": "8ed2e0b3-aa4c-4e13-bec3-dc7393ed4d6b", "score": 1200}]"#,
+    );
+    transport.route_typed("rh.jpg", "GIF89a-portrait", "image/gif");
+
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    seed(&harness, |store| {
+        store.upsert_artists(
+            &[
+                Artist {
+                    id: "ar1".to_owned(),
+                    name: "Radiohead".to_owned(),
+                    ..Artist::default()
+                },
+                Artist {
+                    id: "ar2".to_owned(),
+                    name: "Thom Yorke".to_owned(),
+                    ..Artist::default()
+                },
+            ],
+            1,
+        )
+    });
+
+    // Default order (Subsonic first): keeps Subsonic bio and fills gaps from MB/Wiki/LB.
+    let first = block_on(harness.core.refresh_artist_info("ar1".to_owned()))
+        .expect("refresh")
+        .expect("view");
+    assert_eq!(first.stored.biography, "Subsonic bio.");
+    assert_eq!(
+        first.stored.wikipedia_url,
+        "https://en.wikipedia.org/wiki/Radiohead"
+    );
+    assert_eq!(
+        first.stored.image_url,
+        "https://upload.wikimedia.org/wikipedia/commons/rh.jpg"
+    );
+    assert_eq!(
+        first.stored.source,
+        "subsonic,musicbrainz,wikipedia,listenbrainz"
+    );
+    assert_eq!(first.similar_artists.len(), 1);
+    assert_eq!(first.similar_artists[0].id, "ar2");
+
+    // External portrait loads via Core::artist_portrait and caches on disk for offline access.
+    let portrait = block_on(harness.core.artist_portrait("ar1".to_owned(), 256)).expect("portrait");
+    assert_eq!(portrait, b"GIF89a-portrait");
+    assert_eq!(transport.requests_of("rh.jpg").len(), 1);
+    go_offline(&mut harness);
+    let cached_portrait = block_on(harness.core.cover_art(
+        crate::external_artist_cover_id("ar1"),
+        256,
+        false,
+    ))
+    .expect("offline cached portrait");
+    assert_eq!(cached_portrait, b"GIF89a-portrait");
+    assert_eq!(transport.requests_of("rh.jpg").len(), 1);
+
+    // Go back online, prioritize Wikipedia ahead of Subsonic, clear cache, and refresh.
+    harness.core.send(Command::SetOfflineMode(false));
+    harness.until("online again", |h| h.offline.kind == OfflineKind::Online);
+    let mut cfg = harness.core.metadata_config();
+    cfg.provider_order = vec![
+        crate::MetadataProvider::MusicBrainz,
+        crate::MetadataProvider::Wikipedia,
+        crate::MetadataProvider::ListenBrainz,
+        crate::MetadataProvider::Subsonic,
+    ];
+    harness.core.set_metadata_config(cfg.clone());
+    assert_eq!(harness.core.metadata_config(), cfg);
+    block_on(harness.core.clear_artist_info_cache()).expect("clear cache");
+
+    let second = block_on(harness.core.refresh_artist_info("ar1".to_owned()))
+        .expect("refresh 2")
+        .expect("view 2");
+    assert_eq!(second.stored.biography, "Wikipedia bio.");
+    assert_eq!(second.stored.source, "musicbrainz,wikipedia,listenbrainz");
+}
+
+#[test]
+fn cover_art_archive_fallback_works_for_missing_and_failed_subsonic_covers() {
+    let transport = RecordingTransport::ok();
+    transport.route_status("getCoverArt", "Not Found", 404);
+    transport.route(
+        "",
+        r#"{"release-groups":[{"id":"b1392450-e666-3926-a536-22c65f834433","title":"OK Computer","score":100}]}"#,
+    );
+    transport.route_typed("front-500", "GIF89a-caa-cover", "image/gif");
+
+    let harness = Harness::connected(Arc::clone(&transport));
+    seed(&harness, |store| {
+        store.upsert_albums(
+            &[
+                Album {
+                    id: "al-no-id".to_owned(),
+                    name: "OK Computer".to_owned(),
+                    artist_id: "ar1".to_owned(),
+                    artist_name: "Radiohead".to_owned(),
+                    cover_art_id: String::new(),
+                    ..Album::default()
+                },
+                Album {
+                    id: "al-404".to_owned(),
+                    name: "OK Computer".to_owned(),
+                    artist_id: "ar1".to_owned(),
+                    artist_name: "Radiohead".to_owned(),
+                    cover_art_id: "cov-404".to_owned(),
+                    ..Album::default()
+                },
+            ],
+            1,
+        )
+    });
+
+    // Album with empty cover_art_id resolves via Cover Art Archive and caches on disk.
+    let bytes = block_on(
+        harness
+            .core
+            .album_cover_art("al-no-id".to_owned(), 500, true),
+    )
+    .expect("caa cover");
+    assert_eq!(bytes, b"GIF89a-caa-cover");
+    assert_eq!(transport.requests_of("front-500").len(), 1);
+    let cached = block_on(
+        harness
+            .core
+            .album_cover_art("al-no-id".to_owned(), 500, true),
+    )
+    .expect("cached caa cover");
+    assert_eq!(cached, b"GIF89a-caa-cover");
+    assert_eq!(transport.requests_of("front-500").len(), 1);
+
+    // Album whose Subsonic cover_art_id returns 404 falls back to Cover Art Archive via cover_art().
+    let fallback =
+        block_on(harness.core.cover_art("cov-404".to_owned(), 500, true)).expect("fallback cover");
+    assert_eq!(fallback, b"GIF89a-caa-cover");
+    assert_eq!(transport.requests_of("front-500").len(), 2);
+}

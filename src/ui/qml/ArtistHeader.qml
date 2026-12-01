@@ -10,6 +10,7 @@ RowLayout {
 
     property string artistId
     property string artistName
+    property string fallbackCoverArtId
 
     spacing: Kirigami.Units.largeSpacing
 
@@ -19,6 +20,7 @@ RowLayout {
         Layout.preferredWidth: Kirigami.Units.gridUnit * 8
         Layout.preferredHeight: Layout.preferredWidth
         artistName: root.artistName
+        artistFallbackCoverArtId: root.fallbackCoverArtId
     }
 
     // The model has one row for the artist, when the library has it. The row gives the cover art id of the image.

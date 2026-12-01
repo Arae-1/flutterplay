@@ -856,11 +856,13 @@ dependencies = [
  "flutterplay_testserver",
  "flutterplay_types",
  "futures-util",
+ "md-5",
  "rusqlite",
  "serde_json",
  "sha1",
  "tempfile",
  "tokio",
+ "url",
 ]
 
 [[package]]

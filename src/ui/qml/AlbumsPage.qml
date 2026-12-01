@@ -94,8 +94,11 @@ Kirigami.Page {
                     Layout.fillWidth: true
                     artistId: root.artistId
                     artistName: root.title
+                    fallbackCoverArtId: artistInfoSection.source.externalCoverId
                 }
                 ArtistInfoSection {
+                    id: artistInfoSection
+
                     Layout.fillWidth: true
                     artistId: root.artistId
                 }

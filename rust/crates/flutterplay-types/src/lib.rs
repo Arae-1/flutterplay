@@ -4,11 +4,13 @@
 
 mod apierror;
 mod artistinfo;
+mod metadata;
 mod records;
 mod serverprofile;
 
 pub use apierror::{ApiError, ApiResult, ErrorKind, network_code};
 pub use artistinfo::{ArtistInfo, musicbrainz_artist_url};
+pub use metadata::{MetadataConfig, MetadataProvider};
 pub use records::{
     Album, AlbumDetail, Artist, Bookmark, Genre, InternetRadioStation, ItemKind, LyricCue,
     LyricLine, Page, Playlist, PlaylistDetail, ScanStatus, SearchResults, ServerCapabilities,

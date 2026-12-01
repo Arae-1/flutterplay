@@ -36,6 +36,7 @@ QQC2.ItemDelegate {
             Layout.fillWidth: true
             Layout.preferredHeight: width
             coverArtId: root.albumCoverArtId
+            albumId: root.albumId
 
             OfflineBadge {
                 iconObjectName: "albumOfflineIcon"

@@ -16,6 +16,7 @@ mod library;
 mod listdiff;
 mod lrclib;
 mod lyrics;
+mod metadata;
 mod playlist_writes;
 mod queries;
 mod queue_filler;
@@ -37,8 +38,13 @@ pub use flutterplay_offline::OfflinePin;
 pub use flutterplay_playback::TrackerClock;
 pub use flutterplay_playback::equalizer;
 pub use flutterplay_queue::PlayOrderEntry;
+pub use flutterplay_types::{MetadataConfig, MetadataProvider};
 pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
+pub use metadata::{
+    CAA_ALBUM_COVER_PREFIX, EXTERNAL_ARTIST_COVER_PREFIX, caa_album_cover_id,
+    external_artist_cover_id,
+};
 pub use queries::{
     ARTIST_INFO_LIFETIME_MS, ARTIST_INFO_SIMILAR_COUNT, HOME_LIST_SIZE, home_list_lifetime_ms,
 };

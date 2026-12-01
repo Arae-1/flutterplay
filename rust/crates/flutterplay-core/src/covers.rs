@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -90,6 +91,25 @@ impl CoverArtCache {
         size: i32,
         use_offline_file: bool,
     ) -> ApiResult<Arc<Vec<u8>>> {
+        self.request_with(cover_art_id, size, use_offline_file, || {
+            self.download_subsonic(cover_art_id, size)
+        })
+        .await
+    }
+
+    /// Return cached image bytes for `(cover_art_id, size)` if present on disk, or run `fetch`
+    /// once (sharing one download across concurrent callers for the same key) and save the bytes on disk.
+    pub(crate) async fn request_with<F, Fut>(
+        self: &Arc<Self>,
+        cover_art_id: &str,
+        size: i32,
+        use_offline_file: bool,
+        fetch: F,
+    ) -> ApiResult<Arc<Vec<u8>>>
+    where
+        F: FnOnce() -> Fut,
+        Fut: Future<Output = ApiResult<Vec<u8>>>,
+    {
         if cover_art_id.is_empty() {
             // An album or a song can have no cover art. The server answers a request with an empty id with an error.
             return Err(ApiError::new(
@@ -126,7 +146,14 @@ impl CoverArtCache {
             downloading
         };
         if !downloading {
-            let result = self.download(cover_art_id, size, &key).await;
+            let result = match fetch().await {
+                Ok(bytes) => {
+                    let data = Arc::new(bytes);
+                    self.store_on_disk(&key, &data).await;
+                    Ok(data)
+                }
+                Err(error) => Err(error),
+            };
             let waiters = self
                 .waiting
                 .lock()
@@ -146,7 +173,16 @@ impl CoverArtCache {
         })
     }
 
-    async fn download(&self, cover_art_id: &str, size: i32, key: &Path) -> ApiResult<Arc<Vec<u8>>> {
+    async fn store_on_disk(&self, key: &Path, data: &Arc<Vec<u8>>) {
+        let (path, directory, bytes) =
+            (key.to_path_buf(), self.directory.clone(), Arc::clone(data));
+        let number = self.writes.fetch_add(1, Ordering::Relaxed);
+        // A failed write is not an error of the request. The cache is only a help.
+        let _ =
+            tokio::task::spawn_blocking(move || save_file(&directory, &path, &bytes, number)).await;
+    }
+
+    async fn download_subsonic(&self, cover_art_id: &str, size: i32) -> ApiResult<Vec<u8>> {
         let url = self.client.cover_art_url(cover_art_id, size)?;
         // A cover request does not count as an API request. A slow cover is not a failure of the server.
         let response = self
@@ -162,14 +198,7 @@ impl CoverArtCache {
                 0,
             ));
         }
-        let data = Arc::new(response.body);
-        let (path, directory, bytes) =
-            (key.to_path_buf(), self.directory.clone(), Arc::clone(&data));
-        let number = self.writes.fetch_add(1, Ordering::Relaxed);
-        // A failed write is not an error of the request. The cache is only a help.
-        let _ =
-            tokio::task::spawn_blocking(move || save_file(&directory, &path, &bytes, number)).await;
-        Ok(data)
+        Ok(response.body)
     }
 }
 

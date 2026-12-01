@@ -9,6 +9,10 @@ Item {
     id: root
 
     property string coverArtId
+    /// Fallback cover art id used when coverArtId is empty or fails to load.
+    property string fallbackCoverArtId
+    /// Optional album id used to request Cover Art Archive art when coverArtId is empty.
+    property string albumId
     /// True when the image is loaded.
     readonly property bool imageReady: image.status === Image.Ready
     property string fallbackIcon: "media-optical-audio"
@@ -29,13 +33,33 @@ Item {
     /// True while the image waits for its one new try after an error (a network error, or a server that was busy).
     property bool retrying: false
     property bool retried: false
+    /// True after coverArtId failed and the image switched to fallbackCoverArtId.
+    property bool primaryFailed: false
 
-    onImageSizeChanged: settle.restart()
-    onCoverArtIdChanged: {
+    readonly property string activeCoverArtId: {
+        if (!primaryFailed && coverArtId.length > 0) {
+            return coverArtId;
+        }
+        if (fallbackCoverArtId.length > 0) {
+            return fallbackCoverArtId;
+        }
+        if (coverArtId.length === 0 && albumId.length > 0) {
+            return "caa:album:" + albumId;
+        }
+        return "";
+    }
+
+    function resetLoadState(): void {
+        primaryFailed = false;
         retried = false;
         retrying = false;
         retry.stop();
     }
+
+    onImageSizeChanged: settle.restart()
+    onCoverArtIdChanged: resetLoadState()
+    onFallbackCoverArtIdChanged: resetLoadState()
+    onAlbumIdChanged: resetLoadState()
 
     implicitWidth: Kirigami.Units.gridUnit * 3
     implicitHeight: implicitWidth
@@ -87,13 +111,20 @@ Item {
         cache: true
         fillMode: Image.PreserveAspectCrop
         sourceSize: Qt.size(root.loadedSize, root.loadedSize)
-        // One new try after an error: the source is empty for a time, then it is the same address again.
+        // Fall back to fallbackCoverArtId when coverArtId fails; otherwise retry once after a short delay.
         onStatusChanged: {
-            if (status === Image.Error && !root.retried && !root.retrying) {
-                root.retrying = true;
-                retry.restart();
+            if (status === Image.Error) {
+                if (!root.primaryFailed && root.coverArtId.length > 0 && root.fallbackCoverArtId.length > 0 && root.coverArtId !== root.fallbackCoverArtId) {
+                    root.primaryFailed = true;
+                    root.retried = false;
+                    root.retrying = false;
+                    retry.stop();
+                } else if (!root.retried && !root.retrying) {
+                    root.retrying = true;
+                    retry.restart();
+                }
             }
         }
-        source: root.coverArtId.length > 0 && root.loadedSize > 0 && !root.retrying ? "image://cover/" + encodeURIComponent(root.coverArtId) : ""
+        source: root.activeCoverArtId.length > 0 && root.loadedSize > 0 && !root.retrying ? "image://cover/" + encodeURIComponent(root.activeCoverArtId) : ""
     }
 }

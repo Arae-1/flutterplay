@@ -21,6 +21,7 @@ pub const LIBRARY_MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0010_home_lists.sql"),
     include_str!("../migrations/0011_artist_info.sql"),
     include_str!("../migrations/0012_play_history.sql"),
+    include_str!("../migrations/0013_artist_info_metadata.sql"),
 ];
 
 /// Ordered SQL migrations for the application database (`app.sqlite`).

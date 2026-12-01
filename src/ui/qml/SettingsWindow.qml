@@ -19,6 +19,7 @@ Kirigami.ApplicationWindow {
             playback: "PlaybackSettingsPage",
             audio: "AudioSettingsPage",
             library: "LibrarySettingsPage",
+            metadata: "MetadataSettingsPage",
             offline: "OfflineSettingsPage",
             visualiser: "VisualiserSettingsPage",
             discord: "DiscordSettingsPage",
@@ -115,6 +116,13 @@ Kirigami.ApplicationWindow {
                 visible: root.hasServer
                 checked: root.currentCategory === "library"
                 onTriggered: root.openCategory("library")
+            },
+            Kirigami.Action {
+                objectName: "metadataCategory"
+                text: i18nc("@action:button settings category", "Metadata")
+                icon.name: "documentinfo"
+                checked: root.currentCategory === "metadata"
+                onTriggered: root.openCategory("metadata")
             },
             Kirigami.Action {
                 objectName: "offlineCategory"

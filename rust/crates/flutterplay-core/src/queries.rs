@@ -13,10 +13,15 @@ use flutterplay_store::{
     SortSpec, StoreResult,
 };
 use flutterplay_types::{
-    Album, Artist, Bookmark, Genre, InternetRadioStation, Page, Playlist, SearchResults, Song,
+    Album, ApiError, Artist, Bookmark, ErrorKind, Genre, InternetRadioStation, MetadataProvider,
+    Page, Playlist, SearchResults, Song,
 };
 
 use crate::core::{Core, ServerHandles};
+use crate::metadata::{
+    CAA_ALBUM_COVER_PREFIX, EXTERNAL_ARTIST_COVER_PREFIX, caa_album_cover_id,
+    external_artist_cover_id,
+};
 use crate::types::{
     ArtistInfoView, CoreError, ErrorCode, HomeAlbums, PageRequest, ShareLookup, SongDetails,
 };
@@ -298,36 +303,67 @@ impl Core {
         .await
     }
 
-    /// Ask the server for the information about an artist. Keep the answer in the cache.
+    /// Clear all cached artist information rows so subsequent refreshes re-fetch using the current metadata settings.
+    pub async fn clear_artist_info_cache(&self) -> Result<(), CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            server
+                .library
+                .run(|store| ArtistInfoStore::new(store).clear())
+                .await
+        })
+        .await
+    }
+
+    /// Ask the configured metadata providers for the information about an artist. Keep the answer in the cache.
     /// The answer is the view after the write, as the page shows it.
     /// The answer is `None` when no request is needed. That is the case in offline mode.
     /// It is also the case when the cache holds an answer that is younger than `ARTIST_INFO_LIFETIME_MS`.
-    /// Navidrome can ask outside services. So the caller asks only when the user allowed it.
     pub async fn refresh_artist_info(
         &self,
         artist_id: String,
     ) -> Result<Option<ArtistInfoView>, CoreError> {
         let server = self.server()?;
         let offline = is_offline(&server);
+        let config = self.metadata_config();
         self.on_runtime(async move {
             if artist_id.is_empty() || offline {
                 return Ok(None);
             }
-            let stored = {
+            let (stored, artist_name) = {
                 let artist_id = artist_id.clone();
                 server
                     .library
-                    .run(move |store| ArtistInfoStore::new(store).load(&artist_id))
+                    .run(move |store| {
+                        let stored = ArtistInfoStore::new(store).load(&artist_id)?;
+                        let name = store
+                            .artist_by_id(&artist_id)?
+                            .map(|artist| artist.name)
+                            .unwrap_or_default();
+                        Ok((stored, name))
+                    })
                     .await?
             };
             let now = wall_clock_ms();
             if stored.is_stored() && now - stored.fetched_at_ms < ARTIST_INFO_LIFETIME_MS {
                 return Ok(None);
             }
-            let info = server
-                .subsonic
-                .get_artist_info(&artist_id, ARTIST_INFO_SIMILAR_COUNT)
-                .await?;
+            let info = if let Some(resolver) = &server.metadata {
+                resolver
+                    .resolve_artist_info(
+                        &artist_id,
+                        &artist_name,
+                        &config,
+                        &server.subsonic,
+                        &server.library,
+                    )
+                    .await?
+            } else {
+                server
+                    .subsonic
+                    .get_artist_info(&artist_id, ARTIST_INFO_SIMILAR_COUNT)
+                    .await?
+            };
             // The page shows what the cache holds after the write. So an old answer and a new answer show in the same way.
             let view = server
                 .library
@@ -543,10 +579,14 @@ impl Core {
             .await
     }
 
-    /// Return the image data of a cover, as the server sent the bytes. A size of 0 asks for the original size.
+    /// Return the image data of a cover, as bytes. A size of 0 asks for the original size.
     /// The core keeps the images in a cache directory.
-    /// The core reads the offline file of the cover first. It skips that file when `use_offline_file` is false.
-    /// A caller that finds that the offline file is no image asks again with `use_offline_file` set to false.
+    ///
+    /// Supports:
+    /// - Synthetic external artist portrait IDs (`ext:artist:<artist_id>`), backed by `ArtistInfoStore::image_url`
+    ///   and fetched via an isolated non-Subsonic transport.
+    /// - Synthetic Cover Art Archive album IDs (`caa:album:<album_id>`), resolved via MusicBrainz + Cover Art Archive.
+    /// - Standard Subsonic cover art IDs, with automatic Cover Art Archive fallback/priority according to `MetadataConfig`.
     pub async fn cover_art(
         &self,
         cover_art_id: String,
@@ -554,14 +594,189 @@ impl Core {
         use_offline_file: bool,
     ) -> Result<Vec<u8>, CoreError> {
         let server = self.server()?;
+        let config = self.metadata_config();
+        let offline = is_offline(&server);
         self.on_runtime(async move {
-            let data = server
+            if let Some(artist_id) = cover_art_id.strip_prefix(EXTERNAL_ARTIST_COVER_PREFIX) {
+                let artist_id = artist_id.to_owned();
+                let data = fetch_external_artist_portrait(
+                    &server,
+                    &cover_art_id,
+                    &artist_id,
+                    size,
+                    offline,
+                )
+                .await?;
+                return Ok(Arc::unwrap_or_clone(data));
+            }
+            if let Some(album_id) = cover_art_id.strip_prefix(CAA_ALBUM_COVER_PREFIX) {
+                let album_id = album_id.to_owned();
+                let data = fetch_caa_album_cover(
+                    &server,
+                    &cover_art_id,
+                    &album_id,
+                    size,
+                    offline,
+                    config.is_enabled(MetadataProvider::CoverArtArchive),
+                )
+                .await?;
+                return Ok(Arc::unwrap_or_clone(data));
+            }
+
+            let caa_enabled = config.is_enabled(MetadataProvider::CoverArtArchive);
+            let caa_before_subsonic = caa_enabled
+                && match (
+                    config.active_priority(MetadataProvider::CoverArtArchive),
+                    config.active_priority(MetadataProvider::Subsonic),
+                ) {
+                    (Some(caa), Some(sub)) => caa < sub,
+                    (Some(_), None) => true,
+                    _ => false,
+                };
+
+            if caa_before_subsonic
+                && !offline
+                && let Some(resolver) = &server.metadata
+                && let Some(album) = lookup_album_by_cover_id(&server, &cover_art_id).await
+            {
+                let caa_key = caa_album_cover_id(&album.id);
+                if let Ok(data) = server
+                    .covers
+                    .request_with(&caa_key, size, false, || async {
+                        resolver
+                            .fetch_album_cover_from_caa(&album.name, &album.artist_name, size)
+                            .await
+                            .ok_or_else(|| {
+                                ApiError::new(
+                                    ErrorKind::Server,
+                                    "Cover Art Archive has no cover for this album.",
+                                    404,
+                                )
+                            })
+                    })
+                    .await
+                {
+                    return Ok(Arc::unwrap_or_clone(data));
+                }
+            }
+
+            match server
                 .covers
                 .request(&cover_art_id, size, use_offline_file)
-                .await?;
-            Ok(Arc::unwrap_or_clone(data))
+                .await
+            {
+                Ok(data) => Ok(Arc::unwrap_or_clone(data)),
+                Err(subsonic_err) => {
+                    if caa_enabled
+                        && !offline
+                        && let Some(resolver) = &server.metadata
+                        && let Some(album) = lookup_album_by_cover_id(&server, &cover_art_id).await
+                        && let Ok(data) = server
+                            .covers
+                            .request_with(&cover_art_id, size, false, || async {
+                                resolver
+                                    .fetch_album_cover_from_caa(
+                                        &album.name,
+                                        &album.artist_name,
+                                        size,
+                                    )
+                                    .await
+                                    .ok_or_else(|| subsonic_err.clone())
+                            })
+                            .await
+                    {
+                        return Ok(Arc::unwrap_or_clone(data));
+                    }
+                    Err(subsonic_err.into())
+                }
+            }
         })
         .await
+    }
+
+    /// Fetch and cache an artist's external portrait image (`ArtistInfo.image_url`) via an isolated transport.
+    pub async fn artist_portrait(
+        &self,
+        artist_id: String,
+        size: i32,
+    ) -> Result<Vec<u8>, CoreError> {
+        self.cover_art(external_artist_cover_id(&artist_id), size, false)
+            .await
+    }
+
+    /// Fetch and cache album cover art by album ID, honoring `MetadataConfig` for Subsonic vs Cover Art Archive
+    /// (including albums that have no Subsonic `cover_art_id`).
+    pub async fn album_cover_art(
+        &self,
+        album_id: String,
+        size: i32,
+        use_offline_file: bool,
+    ) -> Result<Vec<u8>, CoreError> {
+        let server = self.server()?;
+        let config = self.metadata_config();
+        let offline = is_offline(&server);
+        let album = self
+            .on_runtime({
+                let server = Arc::clone(&server);
+                let album_id = album_id.clone();
+                async move {
+                    server
+                        .library
+                        .run(move |store| store.album_by_id(&album_id))
+                        .await
+                }
+            })
+            .await?;
+
+        let Some(album) = album else {
+            return Err(CoreError::new(
+                ErrorCode::Api(ErrorKind::Server),
+                "Album not found in library.",
+            ));
+        };
+
+        let caa_enabled = config.is_enabled(MetadataProvider::CoverArtArchive);
+        let subsonic_enabled = config.is_enabled(MetadataProvider::Subsonic);
+        let caa_before_subsonic = caa_enabled
+            && match (
+                config.active_priority(MetadataProvider::CoverArtArchive),
+                config.active_priority(MetadataProvider::Subsonic),
+            ) {
+                (Some(caa), Some(sub)) => caa < sub,
+                (Some(_), None) => true,
+                _ => false,
+            };
+
+        if caa_before_subsonic
+            && !offline
+            && let Ok(bytes) = self
+                .cover_art(caa_album_cover_id(&album.id), size, false)
+                .await
+        {
+            return Ok(bytes);
+        }
+
+        if subsonic_enabled && !album.cover_art_id.is_empty() {
+            match self
+                .cover_art(album.cover_art_id.clone(), size, use_offline_file)
+                .await
+            {
+                Ok(bytes) => return Ok(bytes),
+                Err(_) if caa_enabled && !offline => {}
+                Err(err) => return Err(err),
+            }
+        }
+
+        if caa_enabled {
+            return self
+                .cover_art(caa_album_cover_id(&album.id), size, false)
+                .await;
+        }
+
+        Err(CoreError::new(
+            ErrorCode::Api(ErrorKind::Server),
+            "There is no cover art available for this album.",
+        ))
     }
 
     /// Return the address of a cover on the server, for a size in pixels. A size of 0 asks for the original size.
@@ -760,4 +975,125 @@ pub(crate) async fn fetch_songs(
         .buffer_unordered(MAX_PARALLEL_SONG_REQUESTS)
         .collect()
         .await
+}
+
+async fn lookup_album_by_cover_id(server: &ServerHandles, cover_art_id: &str) -> Option<Album> {
+    let id = cover_art_id.to_owned();
+    server
+        .library
+        .run(move |store| store.album_by_cover_art_id(&id))
+        .await
+        .ok()
+        .flatten()
+}
+
+async fn fetch_external_artist_portrait(
+    server: &ServerHandles,
+    cache_key: &str,
+    artist_id: &str,
+    size: i32,
+    offline: bool,
+) -> Result<Arc<Vec<u8>>, CoreError> {
+    if artist_id.is_empty() {
+        return Err(CoreError::new(
+            ErrorCode::Api(ErrorKind::Server),
+            "There is no artist id.",
+        ));
+    }
+    let artist_id = artist_id.to_owned();
+    let data = server
+        .covers
+        .request_with(cache_key, size, false, || async move {
+            if offline {
+                return Err(ApiError::new(
+                    ErrorKind::Offline,
+                    "The application is in offline mode.",
+                    0,
+                ));
+            }
+            let resolver = server.metadata.as_ref().ok_or_else(|| {
+                ApiError::new(
+                    ErrorKind::Network,
+                    "External metadata transport is unavailable.",
+                    0,
+                )
+            })?;
+            let stored = server
+                .library
+                .run(move |store| ArtistInfoStore::new(store).load(&artist_id))
+                .await
+                .map_err(|err| ApiError::new(ErrorKind::Server, err.detail, 0))?;
+            if stored.image_url.is_empty() {
+                return Err(ApiError::new(
+                    ErrorKind::Server,
+                    "No external portrait URL stored for this artist.",
+                    404,
+                ));
+            }
+            resolver.fetch_external_image(&stored.image_url).await
+        })
+        .await?;
+    Ok(data)
+}
+
+async fn fetch_caa_album_cover(
+    server: &ServerHandles,
+    cache_key: &str,
+    album_id: &str,
+    size: i32,
+    offline: bool,
+    caa_enabled: bool,
+) -> Result<Arc<Vec<u8>>, CoreError> {
+    if album_id.is_empty() {
+        return Err(CoreError::new(
+            ErrorCode::Api(ErrorKind::Server),
+            "There is no album id.",
+        ));
+    }
+    let album_id = album_id.to_owned();
+    let data = server
+        .covers
+        .request_with(cache_key, size, false, || async move {
+            if offline {
+                return Err(ApiError::new(
+                    ErrorKind::Offline,
+                    "The application is in offline mode.",
+                    0,
+                ));
+            }
+            if !caa_enabled {
+                return Err(ApiError::new(
+                    ErrorKind::Server,
+                    "Cover Art Archive provider is disabled.",
+                    0,
+                ));
+            }
+            let resolver = server.metadata.as_ref().ok_or_else(|| {
+                ApiError::new(
+                    ErrorKind::Network,
+                    "External metadata transport is unavailable.",
+                    0,
+                )
+            })?;
+            let album = server
+                .library
+                .run(move |store| store.album_by_id(&album_id))
+                .await
+                .map_err(|err| ApiError::new(ErrorKind::Server, err.detail, 0))?
+                .ok_or_else(|| {
+                    ApiError::new(ErrorKind::Server, "Album not found in library.", 404)
+                })?;
+            resolver
+                .fetch_album_cover_from_caa(&album.name, &album.artist_name, size)
+                .await
+                .ok_or_else(|| {
+                    ApiError::new(
+                        ErrorKind::Server,
+                        "Cover Art Archive has no cover for this album.",
+                        404,
+                    )
+                })
+        })
+        .await?;
+    Ok(data)
 }

@@ -2,6 +2,10 @@
     "enums": [
     ],
     "methods": [
+        {
+            "returns": "void",
+            "signature": "reload()"
+        }
     ],
     "properties": [
         {
@@ -36,6 +40,30 @@
         },
         {
             "name": "musicBrainzUrl",
+            "notify": "infoChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "wikipediaUrl",
+            "notify": "infoChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "imageUrl",
+            "notify": "infoChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "externalCoverId",
+            "notify": "infoChanged()",
+            "type": "QString",
+            "writable": false
+        },
+        {
+            "name": "source",
             "notify": "infoChanged()",
             "type": "QString",
             "writable": false

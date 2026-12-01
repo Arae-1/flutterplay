@@ -5,16 +5,18 @@
 //! The platform waits in `prepare` until `Backend::start` calls `start_pending`. So all objects register before the core sends its first
 //! state: the order of the start does not matter for them.
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use flutterplay_core::{Core, CoreConfig, Platform};
 use flutterplay_desktop_logic::runtime::AppRuntime;
+use flutterplay_platform::SecretStore;
 
 use crate::qt_support::dispatcher;
 
 static RUNTIME: Mutex<Option<AppRuntime>> = Mutex::new(None);
 static PENDING: Mutex<Option<(CoreConfig, Platform)>> = Mutex::new(None);
 static DATA_DIR: Mutex<Option<String>> = Mutex::new(None);
+static SECRETS: Mutex<Option<Arc<dyn SecretStore>>> = Mutex::new(None);
 
 fn runtime() -> std::sync::MutexGuard<'static, Option<AppRuntime>> {
     RUNTIME
@@ -33,12 +35,23 @@ pub fn prepare(config: CoreConfig, platform: Platform) {
     *DATA_DIR
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(platform.paths.data_dir());
+    *SECRETS
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::clone(&platform.secrets));
     *pending() = Some((config, platform));
 }
 
 /// The data folder of the application, as the platform of the last `prepare` gives it. `None` before the first `prepare`.
 pub fn data_dir() -> Option<String> {
     DATA_DIR
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// The secret store of the application, as the platform of the last `prepare` gives it. `None` before the first `prepare`.
+pub fn secrets() -> Option<Arc<dyn SecretStore>> {
+    SECRETS
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()

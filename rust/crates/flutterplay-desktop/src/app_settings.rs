@@ -12,10 +12,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use cxx_qt::{CxxQtThread, CxxQtType, Threading};
-use cxx_qt_lib::{QPoint, QString};
+use cxx_qt_lib::{QList, QPoint, QString};
 use flutterplay_core::{
-    Command, EqSettings, OfflineKind, ReplayGainSettings, StoredOfflineSettings, StreamQuality,
-    Update,
+    Command, EqSettings, MetadataConfig, MetadataProvider, OfflineKind, ReplayGainSettings,
+    StoredOfflineSettings, StreamQuality, Update,
 };
 use flutterplay_desktop_logic::app_settings::{
     AUDIO_WRITE_DELAY_MS, AppSettings as LogicAppSettings, DEFAULT_QUEUE_WRITE_INTERVAL, Point,
@@ -44,6 +44,8 @@ pub(crate) mod ffi {
         type QPoint = cxx_qt_lib::QPoint;
         include!("cxx-qt-lib/qstring.h");
         type QString = cxx_qt_lib::QString;
+        include!("cxx-qt-lib/core/qlist/qlist_QString.h");
+        type QList_QString = cxx_qt_lib::QList<cxx_qt_lib::QString>;
     }
 
     // The C++ value type sortSpec (src/ui/shim/sortspec.h).
@@ -92,6 +94,9 @@ pub(crate) mod ffi {
         #[qproperty(i32, mini_player_width, READ = mini_player_width_value, WRITE = set_mini_player_width, NOTIFY = mini_player_width_changed)]
         #[qproperty(QPoint, mini_player_position, READ = mini_player_position_value, WRITE = set_mini_player_position, NOTIFY = mini_player_position_changed)]
         #[qproperty(bool, mini_player_has_position, READ = mini_player_has_position_value, NOTIFY = mini_player_position_changed)]
+        #[qproperty(QList_QString, metadata_providers, READ = metadata_providers_value, NOTIFY = metadata_settings_changed)]
+        #[qproperty(bool, has_the_audio_db_api_key, READ = has_the_audio_db_api_key_value, NOTIFY = metadata_settings_changed)]
+        #[qproperty(i32, metadata_cache_revision, READ = metadata_cache_revision_value, NOTIFY = metadata_cache_cleared)]
         type AppSettings = super::AppSettingsRust;
 
         #[qsignal]
@@ -134,6 +139,10 @@ pub(crate) mod ffi {
         fn mini_player_position_changed(self: Pin<&mut AppSettings>);
         #[qsignal]
         fn offline_settings_changed(self: Pin<&mut AppSettings>);
+        #[qsignal]
+        fn metadata_settings_changed(self: Pin<&mut AppSettings>);
+        #[qsignal]
+        fn metadata_cache_cleared(self: Pin<&mut AppSettings>);
 
         fn side_panel_visible_value(self: &AppSettings) -> bool;
         fn set_side_panel_visible(self: Pin<&mut AppSettings>, visible: bool);
@@ -167,6 +176,9 @@ pub(crate) mod ffi {
         fn mini_player_position_value(self: &AppSettings) -> QPoint;
         fn set_mini_player_position(self: Pin<&mut AppSettings>, position: &QPoint);
         fn mini_player_has_position_value(self: &AppSettings) -> bool;
+        fn metadata_providers_value(self: &AppSettings) -> QList_QString;
+        fn has_the_audio_db_api_key_value(self: &AppSettings) -> bool;
+        fn metadata_cache_revision_value(self: &AppSettings) -> i32;
 
         /// Return the saved width of a column in logical pixels, or 0 for the default width.
         #[qinvokable]
@@ -174,6 +186,21 @@ pub(crate) mod ffi {
         /// Store the width of a column. A width of 0 or less deletes the saved entry.
         #[qinvokable]
         fn set_column_width(self: Pin<&mut AppSettings>, name: &QString, width: i32);
+        /// Return true when the metadata provider with `id` is enabled.
+        #[qinvokable]
+        fn is_metadata_provider_enabled(self: &AppSettings, id: &QString) -> bool;
+        /// Enable or disable the metadata provider with `id`.
+        #[qinvokable]
+        fn set_metadata_provider_enabled(self: Pin<&mut AppSettings>, id: &QString, enabled: bool);
+        /// Move a metadata provider from `from_index` to `to_index` in priority order.
+        #[qinvokable]
+        fn move_metadata_provider(self: Pin<&mut AppSettings>, from_index: i32, to_index: i32);
+        /// Store or clear the optional TheAudioDB API key in the desktop secret store.
+        #[qinvokable]
+        fn set_the_audio_db_api_key(self: Pin<&mut AppSettings>, key: &QString);
+        /// Clear cached artist metadata so open views re-fetch with current provider settings.
+        #[qinvokable]
+        fn clear_metadata_cache(self: Pin<&mut AppSettings>);
         /// Set the options of the General page back to their default values.
         #[qinvokable]
         fn reset_general(self: Pin<&mut AppSettings>);
@@ -183,6 +210,9 @@ pub(crate) mod ffi {
         /// Set the options of the Audio page back to their default values.
         #[qinvokable]
         fn reset_audio(self: Pin<&mut AppSettings>);
+        /// Set the metadata provider order and enabled flags back to their default values.
+        #[qinvokable]
+        fn reset_metadata(self: Pin<&mut AppSettings>);
 
         /// Set the settings file path before `load`.
         fn set_config_path(self: Pin<&mut AppSettings>, path: &QString);
@@ -272,6 +302,9 @@ struct DebounceState {
     stop: bool,
 }
 
+/// Secret store key for the optional TheAudioDB API key.
+const THEAUDIODB_SECRET_KEY: &str = "metadata/theaudiodb-api-key";
+
 /// The state of the `AppSettings` Qt object.
 pub struct AppSettingsRust {
     logic: LogicAppSettings,
@@ -280,6 +313,9 @@ pub struct AppSettingsRust {
     songs_sort: SortSpec,
     playlists_sort: SortSpec,
     history_sort: SortSpec,
+    theaudiodb_api_key: String,
+    theaudiodb_key_generation: u64,
+    metadata_cache_revision: i32,
     config_path: Option<PathBuf>,
     registration: Option<Registration>,
     pending_startup: bool,
@@ -307,6 +343,9 @@ impl Default for AppSettingsRust {
             songs_sort: SortSpec::default(),
             playlists_sort: SortSpec::default(),
             history_sort: SortSpec::default(),
+            theaudiodb_api_key: String::new(),
+            theaudiodb_key_generation: 0,
+            metadata_cache_revision: 0,
             config_path,
             registration: None,
             pending_startup: false,
@@ -836,6 +875,190 @@ impl AppSettings {
         self.rust().logic.mini_player_has_position()
     }
 
+    fn effective_metadata_config(&self) -> MetadataConfig {
+        let mut config = self.rust().logic.metadata().clone();
+        config.theaudiodb_api_key = self.rust().theaudiodb_api_key.clone();
+        config
+    }
+
+    fn push_metadata_config(&self) {
+        if let Some(core) = runtime::core() {
+            core.set_metadata_config(self.effective_metadata_config());
+        }
+    }
+
+    fn metadata_providers_value(&self) -> QList<QString> {
+        let mut list = QList::<QString>::default();
+        for provider in self.rust().logic.metadata().normalized_order() {
+            list.append(QString::from(provider.id()));
+        }
+        list
+    }
+
+    fn has_the_audio_db_api_key_value(&self) -> bool {
+        !self.rust().theaudiodb_api_key.is_empty()
+    }
+
+    fn metadata_cache_revision_value(&self) -> i32 {
+        self.rust().metadata_cache_revision
+    }
+
+    fn is_metadata_provider_enabled(&self, id: &QString) -> bool {
+        MetadataProvider::parse(&id.to_string())
+            .is_some_and(|provider| self.rust().logic.metadata().is_enabled(provider))
+    }
+
+    fn set_metadata_provider_enabled(mut self: Pin<&mut Self>, id: &QString, enabled: bool) {
+        let Some(provider) = MetadataProvider::parse(&id.to_string()) else {
+            return;
+        };
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .set_metadata_provider_enabled(provider, enabled)
+        {
+            self.push_metadata_config();
+            self.metadata_settings_changed();
+        }
+    }
+
+    fn move_metadata_provider(mut self: Pin<&mut Self>, from_index: i32, to_index: i32) {
+        let (Ok(from), Ok(to)) = (usize::try_from(from_index), usize::try_from(to_index)) else {
+            return;
+        };
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .move_metadata_provider(from, to)
+        {
+            self.push_metadata_config();
+            self.metadata_settings_changed();
+        }
+    }
+
+    fn set_the_audio_db_api_key(mut self: Pin<&mut Self>, key: &QString) {
+        let trimmed = key.to_string().trim().to_owned();
+        let changed = {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.theaudiodb_key_generation += 1;
+            if state.theaudiodb_api_key == trimmed {
+                false
+            } else {
+                state.theaudiodb_api_key = trimmed.clone();
+                true
+            }
+        };
+        if changed {
+            self.push_metadata_config();
+            self.as_mut().metadata_settings_changed();
+        }
+        if let Some(secrets) = runtime::secrets() {
+            let fut = async move {
+                let result = if trimmed.is_empty() {
+                    secrets.delete(THEAUDIODB_SECRET_KEY).await
+                } else {
+                    secrets.put(THEAUDIODB_SECRET_KEY, &trimmed).await
+                };
+                if let Err(error) = result {
+                    eprintln!(
+                        "flutterplay_desktop: the TheAudioDB API key cannot be stored: {error}"
+                    );
+                }
+            };
+            if let Some(handle) = runtime::core_handle() {
+                handle.spawn(fut);
+            } else {
+                std::thread::spawn(move || {
+                    if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                    {
+                        rt.block_on(fut);
+                    }
+                });
+            }
+        }
+    }
+
+    fn load_theaudiodb_secret(self: Pin<&mut Self>) {
+        let Some(secrets) = runtime::secrets() else {
+            return;
+        };
+        let generation = self.rust().theaudiodb_key_generation;
+        let thread = self.qt_thread();
+        let fut = async move {
+            let loaded = secrets.get(THEAUDIODB_SECRET_KEY).await.ok().flatten();
+            let key = loaded.unwrap_or_default().trim().to_owned();
+            let _ =
+                thread.queue(move |object| object.finish_theaudiodb_secret_load(generation, key));
+        };
+        if let Some(handle) = runtime::core_handle() {
+            handle.spawn(fut);
+        } else {
+            std::thread::spawn(move || {
+                if let Ok(rt) = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                {
+                    rt.block_on(fut);
+                }
+            });
+        }
+    }
+
+    fn finish_theaudiodb_secret_load(mut self: Pin<&mut Self>, generation: u64, key: String) {
+        if self.rust().theaudiodb_key_generation != generation {
+            return;
+        }
+        let changed = {
+            let state = self.as_mut().rust_mut().get_mut();
+            if state.theaudiodb_api_key == key {
+                false
+            } else {
+                state.theaudiodb_api_key = key;
+                true
+            }
+        };
+        if changed {
+            self.push_metadata_config();
+            self.metadata_settings_changed();
+        }
+    }
+
+    fn clear_metadata_cache(self: Pin<&mut Self>) {
+        let Some(core) = runtime::core() else {
+            return;
+        };
+        let thread = self.qt_thread();
+        let handle = core.runtime_handle().clone();
+        handle.spawn(async move {
+            match core.clear_artist_info_cache().await {
+                Ok(()) => {
+                    let _ = thread.queue(|object| object.finish_clear_metadata_cache());
+                }
+                Err(error) => {
+                    eprintln!("flutterplay_desktop: the metadata cache cannot be cleared: {error}");
+                }
+            }
+        });
+    }
+
+    fn finish_clear_metadata_cache(mut self: Pin<&mut Self>) {
+        self.as_mut().rust_mut().get_mut().metadata_cache_revision += 1;
+        self.metadata_cache_cleared();
+    }
+
+    fn reset_metadata(mut self: Pin<&mut Self>) {
+        if self.as_mut().rust_mut().get_mut().logic.reset_metadata() {
+            self.push_metadata_config();
+            self.metadata_settings_changed();
+        }
+    }
+
     fn column_width(&self, name: &QString) -> i32 {
         self.rust().logic.column_width(&name.to_string())
     }
@@ -1007,6 +1230,7 @@ impl AppSettings {
             prev_mini_pos,
             prev_mini_has_pos,
             prev_offline,
+            prev_metadata,
         ) = {
             let logic = &self.rust().logic;
             (
@@ -1030,6 +1254,7 @@ impl AppSettings {
                 logic.mini_player_position(),
                 logic.mini_player_has_position(),
                 logic.offline_settings(),
+                logic.metadata().clone(),
             )
         };
 
@@ -1069,6 +1294,7 @@ impl AppSettings {
         let mini_pos_changed = logic.mini_player_position() != prev_mini_pos
             || logic.mini_player_has_position() != prev_mini_has_pos;
         let offline_changed = logic.offline_settings() != prev_offline;
+        let metadata_changed = *logic.metadata() != prev_metadata;
 
         if side_panel_visible_changed {
             self.as_mut().side_panel_visible_changed();
@@ -1126,6 +1352,10 @@ impl AppSettings {
         }
         if offline_changed {
             self.as_mut().offline_settings_changed();
+        }
+        if metadata_changed {
+            self.push_metadata_config();
+            self.as_mut().metadata_settings_changed();
         }
     }
 
@@ -1220,6 +1450,8 @@ impl AppSettings {
         if manual_offline {
             send(Command::SetOfflineMode(true));
         }
+        self.push_metadata_config();
+        self.load_theaudiodb_secret();
     }
 
     unsafe fn bind_playback(mut self: Pin<&mut Self>, playback: *mut ffi::Playback) {

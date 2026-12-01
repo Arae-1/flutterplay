@@ -10,8 +10,11 @@ CoverArt {
     property string artistName
     /// The cover art id of the artist. The image is not requested when the setting "artist images" is off.
     property string artistCoverArtId
+    /// Fallback cover art id (for example an external artist portrait) used when artistCoverArtId is empty or fails.
+    property string artistFallbackCoverArtId
 
     coverArtId: AppSettings.artistImages ? artistCoverArtId : ""
+    fallbackCoverArtId: AppSettings.artistImages ? artistFallbackCoverArtId : ""
     fallbackIcon: "view-media-artist"
     fallbackText: Backend.artistInitials(artistName)
 }

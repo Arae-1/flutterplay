@@ -40,7 +40,8 @@ use flutterplay_store::{
     ProfileStore, ScrobbleStore, SortSpec, sort_field,
 };
 use flutterplay_types::{
-    ApiError, ApiResult, ErrorKind, ItemKind, ServerInfo, ServerPlayQueue, ServerProfile, Song,
+    ApiError, ApiResult, ErrorKind, ItemKind, MetadataConfig, ServerInfo, ServerPlayQueue,
+    ServerProfile, Song,
 };
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio::sync::{mpsc, oneshot};
@@ -52,6 +53,7 @@ use crate::library::LibraryDb;
 use crate::listdiff::ListDiff;
 use crate::lrclib::LrclibClient;
 use crate::lyrics::{LyricsState, OfflineLyricsFetcher};
+use crate::metadata::MetadataResolver;
 use crate::playlist_writes::{self, PlaylistAnswer};
 use crate::queries::fetch_songs;
 use crate::queue_filler::{Begin, QueueFiller, bare_song_ids, filled, lookup_songs};
@@ -165,6 +167,8 @@ pub(crate) struct ServerHandles {
     pub lyrics: LyricsState,
     /// `None` when the transport cannot start.
     pub lrclib: Option<Arc<LrclibClient>>,
+    /// `None` when the transport cannot start.
+    pub metadata: Option<Arc<MetadataResolver>>,
     pub covers: Arc<CoverArtCache>,
 }
 
@@ -173,6 +177,8 @@ pub(crate) struct Shared {
     server: RwLock<Option<Arc<ServerHandles>>>,
     /// The limit and the format of the streams. The providers of the controller read both values together.
     stream_quality: RwLock<StreamQuality>,
+    /// Multi-provider metadata configuration (provider order, enabled flags, optional API key).
+    metadata_config: RwLock<MetadataConfig>,
     /// Look up lyrics on lrclib.net when the server has none. Off by default.
     lookup_on_lrclib: AtomicBool,
     /// The device is in a group. The stream providers of the controller read it.
@@ -187,6 +193,20 @@ impl Shared {
             .stream_quality
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn metadata_config(&self) -> MetadataConfig {
+        self.metadata_config
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub(crate) fn set_metadata_config(&self, config: MetadataConfig) {
+        *self
+            .metadata_config
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = config;
     }
 
     pub(crate) fn get(&self) -> Option<Arc<ServerHandles>> {
@@ -294,6 +314,14 @@ impl Core {
                 Arc::clone(transport),
                 lrclib_address.as_deref(),
             ))
+        });
+        // Multi-provider metadata resolver also uses isolated transport wrappers.
+        let metadata = raw_transport.as_ref().ok().map(|transport| {
+            #[cfg(test)]
+            let resolver = MetadataResolver::for_test(Arc::clone(transport), false);
+            #[cfg(not(test))]
+            let resolver = MetadataResolver::new(Arc::clone(transport));
+            Arc::new(resolver)
         });
         let transport = raw_transport.map(ApiTransport::new);
         let async_runtime: Arc<dyn AsyncRuntime> = Arc::new(TokioRuntime::new(handle.clone()));
@@ -512,6 +540,7 @@ impl Core {
             move_progress: MoveProgress::default(),
             async_runtime,
             lrclib,
+            metadata,
             scrobbler,
             scrobble_timer: None,
             scrobble_error: None,
@@ -697,6 +726,16 @@ impl Core {
     /// True while the measurement of the levels is on: the last command SetAnalysisEnabled set it. Off by default.
     pub fn analysis_enabled(&self) -> bool {
         self.inner.shared.analysis_enabled.load(Ordering::Relaxed)
+    }
+
+    /// Update the active multi-provider metadata configuration (provider order, enabled flags, optional API key).
+    pub fn set_metadata_config(&self, config: MetadataConfig) {
+        self.inner.shared.set_metadata_config(config);
+    }
+
+    /// Return the current multi-provider metadata configuration.
+    pub fn metadata_config(&self) -> MetadataConfig {
+        self.inner.shared.metadata_config()
     }
 
     pub(crate) fn shared_handle(&self) -> Arc<Shared> {
@@ -1222,6 +1261,7 @@ struct Actor {
     move_progress: MoveProgress,
     async_runtime: Arc<dyn AsyncRuntime>,
     lrclib: Option<Arc<LrclibClient>>,
+    metadata: Option<Arc<MetadataResolver>>,
     scrobbler: Scrobbler<SharedTrackerClock>,
     scrobble_timer: Option<JoinHandle<()>>,
     scrobble_error: Option<CoreError>,
@@ -2433,6 +2473,7 @@ impl Actor {
         self.downloads = None;
         self.offline = None;
         self.lrclib = None;
+        self.metadata = None;
     }
 
     fn start_quit_timer(&mut self) {
@@ -3659,6 +3700,7 @@ impl Actor {
             downloads: self.downloads.clone(),
             lyrics: LyricsState::new(),
             lrclib: self.lrclib.clone(),
+            metadata: self.metadata.clone(),
             covers: Arc::new(CoverArtCache::new(
                 Arc::clone(&server.subsonic),
                 Arc::clone(&server.transport),

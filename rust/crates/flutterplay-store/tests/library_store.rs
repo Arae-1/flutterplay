@@ -1175,9 +1175,9 @@ fn playable_only_filters_all_entities_and_prune_keeps_pinned_items() {
 }
 
 #[test]
-fn migrates_from_every_prior_version_0_to_12_to_newest() {
+fn migrates_from_every_prior_version_0_to_13_to_newest() {
     let newest = LIBRARY_MIGRATIONS.len();
-    assert_eq!(newest, 12);
+    assert_eq!(newest, 13);
 
     for version in 0..=newest {
         let dir = TempDir::new().expect("tempdir");

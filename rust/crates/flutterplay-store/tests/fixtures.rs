@@ -130,7 +130,7 @@ fn library_v1_migrates_and_keeps_rows() {
     );
 
     store.close();
-    assert_eq!(user_version(&path), 12);
+    assert_eq!(user_version(&path), LIBRARY_MIGRATIONS.len() as i64);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn library_v12_opens_and_keeps_all_tables() {
     assert_eq!(write_count, 1);
 
     store.close();
-    assert_eq!(user_version(&path), 12);
+    assert_eq!(user_version(&path), LIBRARY_MIGRATIONS.len() as i64);
 }
 
 #[test]

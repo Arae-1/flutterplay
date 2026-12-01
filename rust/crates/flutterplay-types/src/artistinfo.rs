@@ -27,17 +27,25 @@ pub struct ArtistInfo {
     /// The MusicBrainz id of the artist (a UUID), or empty.
     /// The parser checks the form.
     pub musicbrainz_id: String,
-    /// The artists that are similar to this artist, in the order of the server.
-    /// The server gives only artists that are in its library.
+    /// The Wikipedia page of the artist. The value is an address with the scheme http or https, or it is empty.
+    pub wikipedia_url: String,
+    /// External artist portrait URL with the scheme http or https, or empty.
+    pub image_url: String,
+    /// Comma-separated IDs of the metadata providers that supplied the data (e.g., `"subsonic"`, `"musicbrainz,wikipedia,listenbrainz"`).
+    pub source: String,
+    /// The artists that are similar to this artist, in the order of the provider.
+    /// Contains only artists that exist in the local library.
     pub similar_artists: Vec<Artist>,
 }
 
 impl ArtistInfo {
-    /// True when the server has no information at all.
+    /// True when there is no information to display.
     pub fn is_empty(&self) -> bool {
         self.biography.is_empty()
             && self.last_fm_url.is_empty()
             && self.musicbrainz_id.is_empty()
+            && self.wikipedia_url.is_empty()
+            && self.image_url.is_empty()
             && self.similar_artists.is_empty()
     }
 

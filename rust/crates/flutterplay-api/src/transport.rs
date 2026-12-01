@@ -94,6 +94,15 @@ impl HttpRequest {
         self.headers.push((name.to_owned(), value));
         self
     }
+
+    /// Replace the `User-Agent` header on this request.
+    pub fn with_user_agent(mut self, user_agent: impl Into<String>) -> Self {
+        self.headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("User-Agent"));
+        self.headers
+            .push(("User-Agent".to_owned(), user_agent.into()));
+        self
+    }
 }
 
 /// The answer to a request, with any HTTP status.

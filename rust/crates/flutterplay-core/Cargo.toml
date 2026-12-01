@@ -25,9 +25,11 @@ flutterplay_queue = { path = "../flutterplay-queue" }
 flutterplay_store = { path = "../flutterplay-store" }
 flutterplay_types = { path = "../flutterplay-types" }
 futures-util.workspace = true
+md-5.workspace = true
 serde_json.workspace = true
 sha1.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+url.workspace = true
 
 [dev-dependencies]
 flutterplay_testserver = { path = "../flutterplay-testserver" }

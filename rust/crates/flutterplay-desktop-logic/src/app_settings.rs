@@ -4,6 +4,7 @@
 //! This module ports the rules of the C++ class `AppSettings` (`src/ui/glue/appsettings.cpp`) without Qt types.
 //! It reads and writes an INI file through `flutterplay_settings::SettingsFile`.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,7 @@ use flutterplay_settings::SettingsFile;
 use flutterplay_store::{
     SortContext, SortList, SortSpec, effective_sort, sort_list_name, sort_list_of,
 };
+use flutterplay_types::{MetadataConfig, MetadataProvider};
 
 use crate::equalizer::{can_save_name, clamp as clamp_equalizer, user_preset_id};
 use crate::group_playback::clamp_latency_offset;
@@ -86,6 +88,9 @@ pub mod keys {
     pub const MODE: &str = "Mode";
     pub const FALLBACK: &str = "Fallback";
     pub const PREVENT_CLIPPING: &str = "PreventClipping";
+    pub const METADATA_GROUP: &str = "Metadata";
+    pub const PROVIDER_ORDER: &str = "ProviderOrder";
+    pub const ENABLED_PROVIDERS: &str = "EnabledProviders";
 }
 
 const SORT_LISTS: [SortList; 5] = [
@@ -260,6 +265,52 @@ pub fn gains_from_strings(strings: &[String]) -> [f64; EqSettings::BANDS] {
     gains
 }
 
+/// Format a metadata provider priority order as stable provider identifiers for storage.
+pub fn metadata_provider_order_to_strings(order: &[MetadataProvider]) -> Vec<String> {
+    let mut out = Vec::with_capacity(MetadataProvider::ALL.len());
+    for provider in order.iter().copied().chain(MetadataProvider::ALL) {
+        let id = provider.id().to_owned();
+        if !out.contains(&id) {
+            out.push(id);
+        }
+    }
+    out
+}
+
+/// Parse a stored metadata provider priority order, ignoring unknown identifiers, deduplicating,
+/// and appending any omitted providers in default order.
+pub fn metadata_provider_order_from_strings(strings: &[String]) -> Vec<MetadataProvider> {
+    let mut order = Vec::with_capacity(MetadataProvider::ALL.len());
+    for provider in strings
+        .iter()
+        .filter_map(|value| MetadataProvider::parse(value))
+        .chain(MetadataProvider::ALL)
+    {
+        if !order.contains(&provider) {
+            order.push(provider);
+        }
+    }
+    order
+}
+
+/// Format the enabled metadata providers as stable identifiers in canonical order for storage.
+pub fn metadata_enabled_to_strings(enabled: &BTreeSet<MetadataProvider>) -> Vec<String> {
+    MetadataProvider::ALL
+        .iter()
+        .copied()
+        .filter(|provider| enabled.contains(provider))
+        .map(|provider| provider.id().to_owned())
+        .collect()
+}
+
+/// Parse stored enabled metadata providers, ignoring unknown identifiers.
+pub fn metadata_enabled_from_strings(strings: &[String]) -> BTreeSet<MetadataProvider> {
+    strings
+        .iter()
+        .filter_map(|value| MetadataProvider::parse(value))
+        .collect()
+}
+
 fn clamp_finite(value: f64, low: f64, high: f64) -> f64 {
     if value.is_nan() {
         0.0
@@ -348,6 +399,7 @@ pub struct AppSettings {
     streaming: StreamingSettings,
     queue: QueueSettings,
     group: GroupSettings,
+    metadata: MetadataConfig,
     equalizer_pending: bool,
     replay_gain_pending: bool,
 }
@@ -480,6 +532,7 @@ impl AppSettings {
             streaming: StreamingSettings::default(),
             queue: QueueSettings::default(),
             group: GroupSettings::default(),
+            metadata: MetadataConfig::default(),
             equalizer_pending: false,
             replay_gain_pending: false,
         };
@@ -492,6 +545,7 @@ impl AppSettings {
         settings.bind_streaming();
         settings.bind_queue();
         settings.bind_group();
+        settings.bind_metadata();
         settings
     }
 
@@ -1485,6 +1539,96 @@ impl AppSettings {
         true
     }
 
+    /// Load the metadata provider settings from the `Metadata` group and return them.
+    /// The optional TheAudioDB API key is never stored in the INI file.
+    pub fn bind_metadata(&mut self) -> MetadataConfig {
+        let mut config = MetadataConfig::default();
+        if self
+            .file
+            .has_key(&[keys::METADATA_GROUP], keys::PROVIDER_ORDER)
+        {
+            let stored = self
+                .file
+                .get_string_list(&[keys::METADATA_GROUP], keys::PROVIDER_ORDER)
+                .unwrap_or_default();
+            config.provider_order = metadata_provider_order_from_strings(&stored);
+        }
+        if self
+            .file
+            .has_key(&[keys::METADATA_GROUP], keys::ENABLED_PROVIDERS)
+        {
+            let stored = self
+                .file
+                .get_string_list(&[keys::METADATA_GROUP], keys::ENABLED_PROVIDERS)
+                .unwrap_or_default();
+            config.enabled_providers = metadata_enabled_from_strings(&stored);
+        }
+        self.metadata = config.clone();
+        config
+    }
+
+    /// Return the stored metadata provider configuration (excluding any secret API key).
+    pub fn metadata(&self) -> &MetadataConfig {
+        &self.metadata
+    }
+
+    /// Enable or disable a metadata provider.
+    pub fn set_metadata_provider_enabled(
+        &mut self,
+        provider: MetadataProvider,
+        enabled: bool,
+    ) -> bool {
+        if self.metadata.is_enabled(provider) == enabled {
+            return false;
+        }
+        self.metadata.set_enabled(provider, enabled);
+        let values = metadata_enabled_to_strings(&self.metadata.enabled_providers);
+        self.file
+            .set_string_list(&[keys::METADATA_GROUP], keys::ENABLED_PROVIDERS, &values);
+        self.sync_or_record();
+        true
+    }
+
+    /// Move a metadata provider from `from_index` to `to_index` in priority order.
+    pub fn move_metadata_provider(&mut self, from_index: usize, to_index: usize) -> bool {
+        let mut order = self.metadata.normalized_order();
+        if from_index >= order.len() || to_index >= order.len() || from_index == to_index {
+            return false;
+        }
+        let provider = order.remove(from_index);
+        order.insert(to_index, provider);
+        self.metadata.provider_order = order;
+        let values = metadata_provider_order_to_strings(&self.metadata.provider_order);
+        self.file
+            .set_string_list(&[keys::METADATA_GROUP], keys::PROVIDER_ORDER, &values);
+        self.sync_or_record();
+        true
+    }
+
+    /// Reset the metadata provider order and enabled flags back to their default values.
+    pub fn reset_metadata(&mut self) -> bool {
+        let defaults = MetadataConfig::default();
+        let current_order = self.metadata.normalized_order();
+        let changed = current_order != defaults.provider_order
+            || self.metadata.enabled_providers != defaults.enabled_providers;
+        if !changed {
+            return false;
+        }
+        self.metadata.provider_order = defaults.provider_order;
+        self.metadata.enabled_providers = defaults.enabled_providers;
+        let order_values = metadata_provider_order_to_strings(&self.metadata.provider_order);
+        let enabled_values = metadata_enabled_to_strings(&self.metadata.enabled_providers);
+        self.file
+            .set_string_list(&[keys::METADATA_GROUP], keys::PROVIDER_ORDER, &order_values);
+        self.file.set_string_list(
+            &[keys::METADATA_GROUP],
+            keys::ENABLED_PROVIDERS,
+            &enabled_values,
+        );
+        self.sync_or_record();
+        true
+    }
+
     /// Reset the options of the General page back to their default values.
     pub fn reset_general(&mut self) -> ResetChanges {
         ResetChanges {
@@ -2343,5 +2487,106 @@ mod tests {
         ini.write(&file).unwrap();
         let mut settings = AppSettings::open(&file).unwrap();
         assert_eq!(settings.bind_group().latency_offset_ms, -500);
+    }
+
+    #[test]
+    fn metadata_settings_roundtrip_toggle_reorder_and_reset() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("rc");
+        {
+            let mut settings = AppSettings::open(&file).unwrap();
+            assert_eq!(
+                settings.metadata().normalized_order(),
+                MetadataProvider::ALL.to_vec()
+            );
+            assert!(settings.metadata().is_enabled(MetadataProvider::Subsonic));
+            assert!(!settings.metadata().is_enabled(MetadataProvider::TheAudioDb));
+
+            // Toggling is idempotent when unchanged.
+            assert!(!settings.set_metadata_provider_enabled(MetadataProvider::Subsonic, true));
+            assert!(settings.set_metadata_provider_enabled(MetadataProvider::TheAudioDb, true));
+            assert!(settings.set_metadata_provider_enabled(MetadataProvider::ListenBrainz, false));
+
+            // Moving out of bounds or to the same index returns false.
+            assert!(!settings.move_metadata_provider(0, 0));
+            assert!(!settings.move_metadata_provider(0, 99));
+            assert!(!settings.move_metadata_provider(99, 0));
+
+            // Move Wikipedia (index 2) to the top (index 0).
+            assert!(settings.move_metadata_provider(2, 0));
+            assert_eq!(
+                settings.metadata().normalized_order(),
+                vec![
+                    MetadataProvider::Wikipedia,
+                    MetadataProvider::Subsonic,
+                    MetadataProvider::MusicBrainz,
+                    MetadataProvider::ListenBrainz,
+                    MetadataProvider::CoverArtArchive,
+                    MetadataProvider::TheAudioDb,
+                ]
+            );
+        }
+
+        // Reload from disk and verify round-trip.
+        {
+            let mut settings = AppSettings::open(&file).unwrap();
+            assert_eq!(
+                settings.metadata().normalized_order(),
+                vec![
+                    MetadataProvider::Wikipedia,
+                    MetadataProvider::Subsonic,
+                    MetadataProvider::MusicBrainz,
+                    MetadataProvider::ListenBrainz,
+                    MetadataProvider::CoverArtArchive,
+                    MetadataProvider::TheAudioDb,
+                ]
+            );
+            assert!(settings.metadata().is_enabled(MetadataProvider::TheAudioDb));
+            assert!(
+                !settings
+                    .metadata()
+                    .is_enabled(MetadataProvider::ListenBrainz)
+            );
+            assert!(settings.metadata().theaudiodb_api_key.is_empty());
+
+            // Reset returns to defaults and is idempotent.
+            assert!(settings.reset_metadata());
+            assert!(!settings.reset_metadata());
+            assert_eq!(
+                settings.metadata().normalized_order(),
+                MetadataProvider::ALL.to_vec()
+            );
+            assert!(!settings.metadata().is_enabled(MetadataProvider::TheAudioDb));
+            assert!(
+                settings
+                    .metadata()
+                    .is_enabled(MetadataProvider::ListenBrainz)
+            );
+        }
+
+        // Unknown and duplicate entries in INI are normalized gracefully.
+        let mut ini = SettingsFile::read(&file).unwrap();
+        ini.set_string_list(
+            &[keys::METADATA_GROUP],
+            keys::PROVIDER_ORDER,
+            &[
+                "unknown".to_owned(),
+                "wikipedia".to_owned(),
+                "wikipedia".to_owned(),
+            ],
+        );
+        ini.set_string_list(&[keys::METADATA_GROUP], keys::ENABLED_PROVIDERS, &[]);
+        ini.write(&file).unwrap();
+
+        let settings = AppSettings::open(&file).unwrap();
+        assert_eq!(
+            settings.metadata().normalized_order()[0],
+            MetadataProvider::Wikipedia
+        );
+        assert_eq!(
+            settings.metadata().normalized_order().len(),
+            MetadataProvider::ALL.len()
+        );
+        assert!(settings.metadata().enabled_providers.is_empty());
     }
 }
