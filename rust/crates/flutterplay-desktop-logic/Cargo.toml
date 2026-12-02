@@ -21,6 +21,7 @@ flutterplay_settings = { path = "../flutterplay-settings" }
 flutterplay_store = { path = "../flutterplay-store" }
 flutterplay_theme = { path = "../flutterplay-theme" }
 flutterplay_types = { path = "../flutterplay-types" }
+getrandom.workspace = true
 rand.workspace = true
 serde_json.workspace = true
 tokio.workspace = true

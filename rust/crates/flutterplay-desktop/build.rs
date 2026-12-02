@@ -15,6 +15,7 @@ fn main() {
         .file("src/scrobbler.rs")
         .file("src/lyrics.rs")
         .file("src/mpris_link.rs")
+        .file("src/http_api_link.rs")
         .file("src/notifier.rs")
         .file("src/tray.rs")
         .file("src/global_shortcuts.rs")

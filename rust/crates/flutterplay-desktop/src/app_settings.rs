@@ -97,6 +97,11 @@ pub(crate) mod ffi {
         #[qproperty(QList_QString, metadata_providers, READ = metadata_providers_value, NOTIFY = metadata_settings_changed)]
         #[qproperty(bool, has_the_audio_db_api_key, READ = has_the_audio_db_api_key_value, NOTIFY = metadata_settings_changed)]
         #[qproperty(i32, metadata_cache_revision, READ = metadata_cache_revision_value, NOTIFY = metadata_cache_cleared)]
+        #[qproperty(bool, http_api_enabled, READ = http_api_enabled_value, WRITE = set_http_api_enabled, NOTIFY = http_api_enabled_changed)]
+        #[qproperty(bool, http_api_lan, READ = http_api_lan_value, WRITE = set_http_api_lan, NOTIFY = http_api_lan_changed)]
+        #[qproperty(i32, http_api_port, READ = http_api_port_value, WRITE = set_http_api_port, NOTIFY = http_api_port_changed)]
+        #[qproperty(bool, http_api_cors_enabled, READ = http_api_cors_enabled_value, WRITE = set_http_api_cors_enabled, NOTIFY = http_api_cors_enabled_changed)]
+        #[qproperty(QString, http_api_token, READ = http_api_token_value, WRITE = set_http_api_token, NOTIFY = http_api_token_changed)]
         type AppSettings = super::AppSettingsRust;
 
         #[qsignal]
@@ -143,6 +148,16 @@ pub(crate) mod ffi {
         fn metadata_settings_changed(self: Pin<&mut AppSettings>);
         #[qsignal]
         fn metadata_cache_cleared(self: Pin<&mut AppSettings>);
+        #[qsignal]
+        fn http_api_enabled_changed(self: Pin<&mut AppSettings>);
+        #[qsignal]
+        fn http_api_lan_changed(self: Pin<&mut AppSettings>);
+        #[qsignal]
+        fn http_api_port_changed(self: Pin<&mut AppSettings>);
+        #[qsignal]
+        fn http_api_cors_enabled_changed(self: Pin<&mut AppSettings>);
+        #[qsignal]
+        fn http_api_token_changed(self: Pin<&mut AppSettings>);
 
         fn side_panel_visible_value(self: &AppSettings) -> bool;
         fn set_side_panel_visible(self: Pin<&mut AppSettings>, visible: bool);
@@ -179,6 +194,23 @@ pub(crate) mod ffi {
         fn metadata_providers_value(self: &AppSettings) -> QList_QString;
         fn has_the_audio_db_api_key_value(self: &AppSettings) -> bool;
         fn metadata_cache_revision_value(self: &AppSettings) -> i32;
+        fn http_api_enabled_value(self: &AppSettings) -> bool;
+        fn set_http_api_enabled(self: Pin<&mut AppSettings>, enabled: bool);
+        fn http_api_lan_value(self: &AppSettings) -> bool;
+        fn set_http_api_lan(self: Pin<&mut AppSettings>, lan: bool);
+        fn http_api_port_value(self: &AppSettings) -> i32;
+        fn set_http_api_port(self: Pin<&mut AppSettings>, port: i32);
+        fn http_api_cors_enabled_value(self: &AppSettings) -> bool;
+        fn set_http_api_cors_enabled(self: Pin<&mut AppSettings>, enabled: bool);
+        fn http_api_token_value(self: &AppSettings) -> QString;
+        fn set_http_api_token(self: Pin<&mut AppSettings>, token: &QString);
+
+        /// Generate a new bearer token for the local HTTP API.
+        #[qinvokable]
+        fn regenerate_http_api_token(self: Pin<&mut AppSettings>);
+        /// Set the options of the HTTP API page back to their default values.
+        #[qinvokable]
+        fn reset_http_api(self: Pin<&mut AppSettings>);
 
         /// Return the saved width of a column in logical pixels, or 0 for the default width.
         #[qinvokable]
@@ -1059,6 +1091,121 @@ impl AppSettings {
         }
     }
 
+    fn http_api_enabled_value(&self) -> bool {
+        self.rust().logic.http_api_enabled()
+    }
+
+    fn set_http_api_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        let token_was_empty = self.rust().logic.http_api_token().is_empty();
+        let changed = self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .set_http_api_enabled(enabled);
+        if changed {
+            if token_was_empty && !self.rust().logic.http_api_token().is_empty() {
+                self.as_mut().http_api_token_changed();
+            }
+            self.http_api_enabled_changed();
+        }
+    }
+
+    fn http_api_lan_value(&self) -> bool {
+        self.rust().logic.http_api_lan()
+    }
+
+    fn set_http_api_lan(mut self: Pin<&mut Self>, lan: bool) {
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .set_http_api_lan(lan)
+        {
+            self.http_api_lan_changed();
+        }
+    }
+
+    fn http_api_port_value(&self) -> i32 {
+        self.rust().logic.http_api_port()
+    }
+
+    fn set_http_api_port(mut self: Pin<&mut Self>, port: i32) {
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .set_http_api_port(port)
+        {
+            self.http_api_port_changed();
+        }
+    }
+
+    fn http_api_cors_enabled_value(&self) -> bool {
+        self.rust().logic.http_api_cors_enabled()
+    }
+
+    fn set_http_api_cors_enabled(mut self: Pin<&mut Self>, enabled: bool) {
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .set_http_api_cors_enabled(enabled)
+        {
+            self.http_api_cors_enabled_changed();
+        }
+    }
+
+    fn http_api_token_value(&self) -> QString {
+        QString::from(self.rust().logic.http_api_token())
+    }
+
+    fn set_http_api_token(mut self: Pin<&mut Self>, token: &QString) {
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .set_http_api_token(&token.to_string())
+        {
+            self.http_api_token_changed();
+        }
+    }
+
+    fn regenerate_http_api_token(mut self: Pin<&mut Self>) {
+        if self
+            .as_mut()
+            .rust_mut()
+            .get_mut()
+            .logic
+            .generate_http_api_token()
+        {
+            self.http_api_token_changed();
+        }
+    }
+
+    fn reset_http_api(mut self: Pin<&mut Self>) {
+        let changes = self.as_mut().rust_mut().get_mut().logic.reset_http_api();
+        if changes.http_api_enabled {
+            self.as_mut().http_api_enabled_changed();
+        }
+        if changes.http_api_lan {
+            self.as_mut().http_api_lan_changed();
+        }
+        if changes.http_api_port {
+            self.as_mut().http_api_port_changed();
+        }
+        if changes.http_api_cors_enabled {
+            self.as_mut().http_api_cors_enabled_changed();
+        }
+        if changes.http_api_token {
+            self.as_mut().http_api_token_changed();
+        }
+    }
+
     fn column_width(&self, name: &QString) -> i32 {
         self.rust().logic.column_width(&name.to_string())
     }
@@ -1231,6 +1378,11 @@ impl AppSettings {
             prev_mini_has_pos,
             prev_offline,
             prev_metadata,
+            prev_http_api_enabled,
+            prev_http_api_lan,
+            prev_http_api_port,
+            prev_http_api_cors_enabled,
+            prev_http_api_token,
         ) = {
             let logic = &self.rust().logic;
             (
@@ -1255,6 +1407,11 @@ impl AppSettings {
                 logic.mini_player_has_position(),
                 logic.offline_settings(),
                 logic.metadata().clone(),
+                logic.http_api_enabled(),
+                logic.http_api_lan(),
+                logic.http_api_port(),
+                logic.http_api_cors_enabled(),
+                logic.http_api_token().to_owned(),
             )
         };
 
@@ -1295,6 +1452,12 @@ impl AppSettings {
             || logic.mini_player_has_position() != prev_mini_has_pos;
         let offline_changed = logic.offline_settings() != prev_offline;
         let metadata_changed = *logic.metadata() != prev_metadata;
+        let http_api_enabled_changed = logic.http_api_enabled() != prev_http_api_enabled;
+        let http_api_lan_changed = logic.http_api_lan() != prev_http_api_lan;
+        let http_api_port_changed = logic.http_api_port() != prev_http_api_port;
+        let http_api_cors_enabled_changed =
+            logic.http_api_cors_enabled() != prev_http_api_cors_enabled;
+        let http_api_token_changed = logic.http_api_token() != prev_http_api_token;
 
         if side_panel_visible_changed {
             self.as_mut().side_panel_visible_changed();
@@ -1356,6 +1519,21 @@ impl AppSettings {
         if metadata_changed {
             self.push_metadata_config();
             self.as_mut().metadata_settings_changed();
+        }
+        if http_api_enabled_changed {
+            self.as_mut().http_api_enabled_changed();
+        }
+        if http_api_lan_changed {
+            self.as_mut().http_api_lan_changed();
+        }
+        if http_api_port_changed {
+            self.as_mut().http_api_port_changed();
+        }
+        if http_api_cors_enabled_changed {
+            self.as_mut().http_api_cors_enabled_changed();
+        }
+        if http_api_token_changed {
+            self.as_mut().http_api_token_changed();
         }
     }
 

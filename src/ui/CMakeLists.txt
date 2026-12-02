@@ -72,6 +72,7 @@ ecm_target_qml_sources(flutterplay_appqml SOURCES
     ${dir}/qml/HomePage.qml
     ${dir}/qml/AudioSettingsPage.qml
     ${dir}/qml/GeneralSettingsPage.qml
+    ${dir}/qml/HttpApiSettingsPage.qml
     ${dir}/qml/LibrarySettingsPage.qml
     ${dir}/qml/MetadataSettingsPage.qml
     ${dir}/qml/ServerSettingsPage.qml

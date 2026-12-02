@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark light">
+  <title>flutterplay</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand">flutterplay</span>
+        <button id="conn-btn" class="conn-pill" type="button" aria-haspopup="dialog" aria-expanded="false">
+          <span id="conn-dot" class="conn-dot disconnected"></span>
+          <span id="conn-label">Disconnected</span>
+        </button>
+      </div>
+      <nav class="tab-bar" aria-label="Primary">
+        <button class="tab-btn active" data-tab="now-playing" type="button">Now Playing</button>
+        <button class="tab-btn" data-tab="queue" type="button">Queue <span id="queue-badge" class="badge hidden">0</span></button>
+        <button class="tab-btn" data-tab="browse" type="button">Browse</button>
+        <button class="tab-btn" data-tab="audio" type="button">Audio</button>
+      </nav>
+    </header>
+
+    <div id="conn-popover" class="popover hidden" role="dialog" aria-label="Connection settings">
+      <form id="conn-form" class="popover-card">
+        <div class="popover-header">
+          <h2>Connection</h2>
+          <button id="conn-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+        </div>
+        <label class="field">
+          <span>Server URL</span>
+          <input id="input-server-url" type="url" placeholder="http://127.0.0.1:8765" required>
+        </label>
+        <label class="field">
+          <span>Bearer Token</span>
+          <input id="input-token" type="password" placeholder="Optional" autocomplete="off">
+        </label>
+        <div class="popover-actions">
+          <button id="conn-reset" class="btn secondary" type="button">Reset</button>
+          <button class="btn primary" type="submit">Save</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <main class="main-content">
+      <!-- NOW PLAYING -->
+      <section id="tab-now-playing" class="tab-panel active">
+        <div class="now-playing-layout">
+          <div class="cover-wrap">
+            <img id="np-cover" class="cover-art hidden" alt="Album cover">
+            <div id="np-cover-placeholder" class="cover-placeholder" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5">
+                <circle cx="12" cy="12" r="9"></circle>
+                <circle cx="12" cy="12" r="2.5"></circle>
+              </svg>
+            </div>
+          </div>
+
+          <div class="np-controls-col">
+            <div class="np-meta">
+              <div class="np-title-row">
+                <h1 id="np-title" class="np-title">Nothing playing</h1>
+                <button id="btn-star" class="icon-btn star-btn" type="button" aria-label="Star current song" title="Star">☆</button>
+              </div>
+              <div id="np-artist" class="np-artist">—</div>
+              <div id="np-album" class="np-album">—</div>
+              <div id="np-stream-badge" class="stream-badge hidden"></div>
+            </div>
+
+            <div class="seek-group">
+              <input id="seek-slider" class="slider" type="range" min="0" max="1000" value="0" aria-label="Seek position">
+              <div class="time-row">
+                <span id="time-elapsed">0:00</span>
+                <span id="time-total">0:00</span>
+              </div>
+            </div>
+
+            <div class="transport-row">
+              <button id="btn-prev" class="transport-btn" type="button" aria-label="Previous">⏮</button>
+              <button id="btn-play-pause" class="transport-btn primary-transport" type="button" aria-label="Play or Pause">▶</button>
+              <button id="btn-next" class="transport-btn" type="button" aria-label="Next">⏭</button>
+              <button id="btn-stop" class="transport-btn" type="button" aria-label="Stop">⏹</button>
+            </div>
+
+            <div class="mode-row">
+              <button id="btn-shuffle" class="chip-btn" type="button">Shuffle</button>
+              <button id="btn-repeat" class="chip-btn" type="button">Repeat: Off</button>
+              <button id="btn-stop-after" class="chip-btn" type="button">Stop After</button>
+            </div>
+
+            <div class="volume-row">
+              <button id="btn-mute" class="icon-btn" type="button" aria-label="Mute">🔊</button>
+              <input id="volume-slider" class="slider" type="range" min="0" max="100" value="100" aria-label="Volume">
+              <span id="volume-label" class="volume-val">100%</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- QUEUE -->
+      <section id="tab-queue" class="tab-panel">
+        <div class="panel-header">
+          <h2 id="queue-title">Queue (0)</h2>
+          <div class="panel-actions">
+            <button id="btn-queue-export" class="btn secondary small" type="button">Export</button>
+            <button id="btn-queue-import-open" class="btn secondary small" type="button">Import</button>
+            <button id="btn-queue-clear" class="btn danger small" type="button">Clear</button>
+          </div>
+        </div>
+
+        <div id="queue-code-panel" class="card hidden">
+          <div class="card-row">
+            <input id="queue-code-input" class="text-input" type="text" placeholder="Paste queue code">
+            <select id="queue-import-mode" class="select-input" aria-label="Import mode">
+              <option value="play">Play</option>
+              <option value="play_next">Play Next</option>
+              <option value="append">Append</option>
+            </select>
+            <button id="btn-queue-import-submit" class="btn primary small" type="button">Import</button>
+            <button id="btn-queue-code-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+          </div>
+        </div>
+
+        <div id="queue-list" class="item-list"></div>
+      </section>
+
+      <!-- BROWSE & SEARCH -->
+      <section id="tab-browse" class="tab-panel">
+        <form id="search-form" class="search-bar">
+          <input id="search-input" class="text-input" type="search" placeholder="Search artists, albums, songs">
+          <button class="btn primary small" type="submit">Search</button>
+        </form>
+
+        <div id="browse-subtabs" class="subtabs">
+          <button class="subtab-btn active" data-subtab="home" type="button">Home</button>
+          <button class="subtab-btn" data-subtab="playlists" type="button">Playlists</button>
+          <button class="subtab-btn" data-subtab="radio" type="button">Radio</button>
+        </div>
+
+        <div id="browse-home-kinds" class="subtabs compact">
+          <button class="chip-btn active" data-home-kind="recent" type="button">Recent</button>
+          <button class="chip-btn" data-home-kind="newest" type="button">Newest</button>
+          <button class="chip-btn" data-home-kind="frequent" type="button">Frequent</button>
+          <button class="chip-btn" data-home-kind="random" type="button">Random</button>
+          <button class="chip-btn" data-home-kind="starred" type="button">Starred</button>
+        </div>
+
+        <div id="browse-content"></div>
+      </section>
+
+      <!-- AUDIO & TIMER -->
+      <section id="tab-audio" class="tab-panel">
+        <div class="audio-grid">
+          <div class="card">
+            <div class="card-header">
+              <h2>Playback Speed</h2>
+              <span id="speed-label" class="mono-val">1.00x</span>
+            </div>
+            <input id="speed-slider" class="slider" type="range" min="0.5" max="2.0" step="0.05" value="1.0" aria-label="Playback speed">
+            <div class="chip-group">
+              <button class="chip-btn speed-preset" data-speed="0.75" type="button">0.75x</button>
+              <button class="chip-btn speed-preset" data-speed="1" type="button">1.0x</button>
+              <button class="chip-btn speed-preset" data-speed="1.25" type="button">1.25x</button>
+              <button class="chip-btn speed-preset" data-speed="1.5" type="button">1.5x</button>
+              <button class="chip-btn speed-preset" data-speed="2" type="button">2.0x</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Sleep Timer</h2>
+              <span id="sleep-label" class="mono-val">Off</span>
+            </div>
+            <div class="chip-group">
+              <button class="chip-btn sleep-btn" data-sleep="off" type="button">Off</button>
+              <button class="chip-btn sleep-btn" data-sleep="15" type="button">15m</button>
+              <button class="chip-btn sleep-btn" data-sleep="30" type="button">30m</button>
+              <button class="chip-btn sleep-btn" data-sleep="60" type="button">60m</button>
+              <button class="chip-btn sleep-btn" data-sleep="end_of_song" type="button">End of song</button>
+              <button class="chip-btn sleep-btn" data-sleep="end_of_album" type="button">End of album</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Equalizer</h2>
+              <label class="switch">
+                <input id="eq-toggle" type="checkbox">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <label class="field">
+              <span>Preset</span>
+              <select id="eq-preset" class="select-input"></select>
+            </label>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>ReplayGain</h2>
+            </div>
+            <div class="chip-group">
+              <button class="chip-btn rg-btn" data-rg="off" type="button">Off</button>
+              <button class="chip-btn rg-btn" data-rg="track" type="button">Track</button>
+              <button class="chip-btn rg-btn" data-rg="album" type="button">Album</button>
+              <button class="chip-btn rg-btn" data-rg="auto" type="button">Auto</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>Offline Mode</h2>
+              <label class="switch">
+                <input id="offline-toggle" type="checkbox">
+                <span class="switch-slider"></span>
+              </label>
+            </div>
+            <div id="offline-status" class="muted-text">Online</div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

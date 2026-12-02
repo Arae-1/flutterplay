@@ -209,6 +209,22 @@ int main(int argc, char *argv[])
         rustSleepTimer.toggle();
     });
 
+    Flutterplay::Rust::HttpApiLink rustHttpApi;
+    HttpApiRustForeign::instance = &rustHttpApi;
+    auto configureHttpApi = [&rustHttpApi, &rustSettings]() {
+        rustHttpApi.configure(rustSettings.httpApiEnabledValue(),
+                              rustSettings.httpApiLanValue(),
+                              rustSettings.httpApiPortValue(),
+                              rustSettings.httpApiCorsEnabledValue(),
+                              rustSettings.httpApiTokenValue());
+    };
+    QObject::connect(&rustSettings, &Flutterplay::Rust::AppSettings::httpApiEnabledChanged, &rustHttpApi, configureHttpApi);
+    QObject::connect(&rustSettings, &Flutterplay::Rust::AppSettings::httpApiLanChanged, &rustHttpApi, configureHttpApi);
+    QObject::connect(&rustSettings, &Flutterplay::Rust::AppSettings::httpApiPortChanged, &rustHttpApi, configureHttpApi);
+    QObject::connect(&rustSettings, &Flutterplay::Rust::AppSettings::httpApiCorsEnabledChanged, &rustHttpApi, configureHttpApi);
+    QObject::connect(&rustSettings, &Flutterplay::Rust::AppSettings::httpApiTokenChanged, &rustHttpApi, configureHttpApi);
+
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &rustHttpApi, &Flutterplay::Rust::HttpApiLink::shutdown);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &rustScrobbler, &Flutterplay::Rust::Scrobbler::shutdown);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, rustDiscord, &Flutterplay::Rust::DiscordController::shutdown);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &rustSettings, &Flutterplay::Rust::AppSettings::shutdown);
@@ -289,5 +305,7 @@ int main(int argc, char *argv[])
     QObject::connect(&rustTray, &Flutterplay::Rust::TrayIcon::quitRequested, &rustPlayback, &Flutterplay::Rust::Playback::requestQuit);
 
     backend.start();
+    rustHttpApi.start();
+    configureHttpApi();
     return app.exec();
 }

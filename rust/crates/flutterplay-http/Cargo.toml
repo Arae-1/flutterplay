@@ -1,0 +1,33 @@
+[package]
+name = "flutterplay-http"
+description = "Local HTTP REST and WebSocket remote-control server for flutterplay."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+bytes = "1.12.2"
+flutterplay_core = { path = "../flutterplay-core" }
+flutterplay_offline = { path = "../flutterplay-offline" }
+flutterplay_platform = { path = "../flutterplay-platform" }
+flutterplay_playback = { path = "../flutterplay-playback" }
+flutterplay_queue = { path = "../flutterplay-queue" }
+flutterplay_store = { path = "../flutterplay-store" }
+flutterplay_types = { path = "../flutterplay-types" }
+futures-util.workspace = true
+http = "1.5.0"
+httparse = "1.10.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json.workspace = true
+tokio = { workspace = true, features = ["io-util", "net", "sync", "time"] }
+tokio-tungstenite.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+flutterplay_core = { path = "../flutterplay-core", features = ["bundled"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

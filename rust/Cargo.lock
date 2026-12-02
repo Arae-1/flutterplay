@@ -798,6 +798,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "flutterplay-http"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "flutterplay_core",
+ "flutterplay_offline",
+ "flutterplay_platform",
+ "flutterplay_playback",
+ "flutterplay_queue",
+ "flutterplay_store",
+ "flutterplay_types",
+ "futures-util",
+ "http",
+ "httparse",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-tungstenite",
+ "url",
+]
+
+[[package]]
 name = "flutterplay_android"
 version = "0.1.0"
 dependencies = [
@@ -880,6 +903,7 @@ dependencies = [
  "cxx-qt",
  "cxx-qt-build",
  "cxx-qt-lib",
+ "flutterplay-http",
  "flutterplay_core",
  "flutterplay_cxx_unify",
  "flutterplay_desktop_logic",
@@ -916,6 +940,7 @@ dependencies = [
  "flutterplay_store",
  "flutterplay_theme",
  "flutterplay_types",
+ "getrandom 0.4.3",
  "rand 0.9.5",
  "serde_json",
  "tempfile",

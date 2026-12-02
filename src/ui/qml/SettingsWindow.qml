@@ -23,6 +23,7 @@ Kirigami.ApplicationWindow {
             offline: "OfflineSettingsPage",
             visualiser: "VisualiserSettingsPage",
             discord: "DiscordSettingsPage",
+            httpApi: "HttpApiSettingsPage",
             shortcuts: "ShortcutsSettingsPage",
             server: "ServerSettingsPage"
         })
@@ -145,6 +146,13 @@ Kirigami.ApplicationWindow {
                 icon.name: "network-connect"
                 checked: root.currentCategory === "discord"
                 onTriggered: root.openCategory("discord")
+            },
+            Kirigami.Action {
+                objectName: "httpApiCategory"
+                text: i18nc("@action:button settings category", "HTTP API")
+                icon.name: "network-wired"
+                checked: root.currentCategory === "httpApi"
+                onTriggered: root.openCategory("httpApi")
             },
             Kirigami.Action {
                 objectName: "shortcutsCategory"

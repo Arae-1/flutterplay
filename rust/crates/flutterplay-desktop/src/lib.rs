@@ -27,6 +27,7 @@ pub mod group_queue_model;
 pub mod group_suggestions_model;
 pub mod group_text;
 pub mod home_album_list;
+pub mod http_api_link;
 mod library_handle;
 pub mod library_model;
 pub mod listening_stats;

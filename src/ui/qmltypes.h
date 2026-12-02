@@ -19,6 +19,7 @@
 #include "flutterplay_desktop/src/group_playback.cxxqt.h"
 #include "flutterplay_desktop/src/group_text.cxxqt.h"
 #include "flutterplay_desktop/src/home_album_list.cxxqt.h"
+#include "flutterplay_desktop/src/http_api_link.cxxqt.h"
 #include "flutterplay_desktop/src/library_model.cxxqt.h"
 #include "flutterplay_desktop/src/listening_stats.cxxqt.h"
 #include "flutterplay_desktop/src/lyrics.cxxqt.h"
@@ -592,6 +593,23 @@ public:
     inline static Flutterplay::Rust::GroupText *instance = nullptr;
 
     static Flutterplay::Rust::GroupText *create(QQmlEngine *, QJSEngine *)
+    {
+        QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
+        return instance;
+    }
+};
+
+/// The local HTTP/WebSocket remote-control server. The application makes it and sets it here.
+struct HttpApiRustForeign {
+    Q_GADGET
+    QML_FOREIGN(Flutterplay::Rust::HttpApiLink)
+    QML_NAMED_ELEMENT(HttpApi)
+    QML_SINGLETON
+
+public:
+    inline static Flutterplay::Rust::HttpApiLink *instance = nullptr;
+
+    static Flutterplay::Rust::HttpApiLink *create(QQmlEngine *, QJSEngine *)
     {
         QJSEngine::setObjectOwnership(instance, QJSEngine::CppOwnership);
         return instance;

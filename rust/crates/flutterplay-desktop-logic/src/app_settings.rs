@@ -27,6 +27,12 @@ use crate::playback_controller::{clamp_speed, clamp_volume};
 pub const AUDIO_WRITE_DELAY_MS: u64 = 500;
 /// The default queue write interval in seconds.
 pub const DEFAULT_QUEUE_WRITE_INTERVAL: i32 = 15;
+/// The default port of the local HTTP API server.
+pub const DEFAULT_HTTP_API_PORT: i32 = 8765;
+/// The minimum port accepted for the local HTTP API server.
+pub const MIN_HTTP_API_PORT: i32 = 1024;
+/// The maximum port accepted for the local HTTP API server.
+pub const MAX_HTTP_API_PORT: i32 = 65535;
 
 /// The INI group names and key names that `AppSettings` uses.
 pub mod keys {
@@ -91,6 +97,12 @@ pub mod keys {
     pub const METADATA_GROUP: &str = "Metadata";
     pub const PROVIDER_ORDER: &str = "ProviderOrder";
     pub const ENABLED_PROVIDERS: &str = "EnabledProviders";
+    pub const HTTP_API_GROUP: &str = "HttpApi";
+    pub const HTTP_API_ENABLED: &str = "Enabled";
+    pub const HTTP_API_LAN: &str = "Lan";
+    pub const HTTP_API_PORT: &str = "Port";
+    pub const HTTP_API_CORS_ENABLED: &str = "CorsEnabled";
+    pub const HTTP_API_TOKEN: &str = "Token";
 }
 
 const SORT_LISTS: [SortList; 5] = [
@@ -224,6 +236,11 @@ pub struct ResetChanges {
     pub max_stream_bit_rate: bool,
     pub crossfade_seconds: bool,
     pub replay_gain: bool,
+    pub http_api_enabled: bool,
+    pub http_api_lan: bool,
+    pub http_api_port: bool,
+    pub http_api_cors_enabled: bool,
+    pub http_api_token: bool,
 }
 
 /// Return the stored name of a ReplayGain mode.
@@ -400,6 +417,11 @@ pub struct AppSettings {
     queue: QueueSettings,
     group: GroupSettings,
     metadata: MetadataConfig,
+    http_api_enabled: bool,
+    http_api_lan: bool,
+    http_api_port: i32,
+    http_api_cors_enabled: bool,
+    http_api_token: String,
     equalizer_pending: bool,
     replay_gain_pending: bool,
 }
@@ -504,6 +526,23 @@ impl AppSettings {
             sorts[sort_list_index(list)] = SortSpec { field, descending };
         }
 
+        let http_api_enabled = file
+            .get_bool(&[keys::HTTP_API_GROUP], keys::HTTP_API_ENABLED)
+            .unwrap_or(false);
+        let http_api_lan = file
+            .get_bool(&[keys::HTTP_API_GROUP], keys::HTTP_API_LAN)
+            .unwrap_or(false);
+        let http_api_port = file
+            .get_i32(&[keys::HTTP_API_GROUP], keys::HTTP_API_PORT)
+            .unwrap_or(DEFAULT_HTTP_API_PORT)
+            .clamp(MIN_HTTP_API_PORT, MAX_HTTP_API_PORT);
+        let http_api_cors_enabled = file
+            .get_bool(&[keys::HTTP_API_GROUP], keys::HTTP_API_CORS_ENABLED)
+            .unwrap_or(true);
+        let http_api_token = file
+            .get_string(&[keys::HTTP_API_GROUP], keys::HTTP_API_TOKEN)
+            .unwrap_or_default();
+
         let mut settings = Self {
             file,
             path: None,
@@ -533,6 +572,11 @@ impl AppSettings {
             queue: QueueSettings::default(),
             group: GroupSettings::default(),
             metadata: MetadataConfig::default(),
+            http_api_enabled,
+            http_api_lan,
+            http_api_port,
+            http_api_cors_enabled,
+            http_api_token,
             equalizer_pending: false,
             replay_gain_pending: false,
         };
@@ -1674,6 +1718,121 @@ impl AppSettings {
             ..ResetChanges::default()
         }
     }
+
+    pub fn http_api_enabled(&self) -> bool {
+        self.http_api_enabled
+    }
+
+    pub fn set_http_api_enabled(&mut self, enabled: bool) -> bool {
+        if self.http_api_enabled == enabled {
+            return false;
+        }
+        self.http_api_enabled = enabled;
+        self.file
+            .set_bool(&[keys::HTTP_API_GROUP], keys::HTTP_API_ENABLED, enabled);
+        if enabled && self.http_api_token.is_empty() {
+            let _ = self.generate_http_api_token_without_sync();
+        }
+        self.sync_or_record();
+        true
+    }
+
+    pub fn http_api_lan(&self) -> bool {
+        self.http_api_lan
+    }
+
+    pub fn set_http_api_lan(&mut self, lan: bool) -> bool {
+        if self.http_api_lan == lan {
+            return false;
+        }
+        self.http_api_lan = lan;
+        self.file
+            .set_bool(&[keys::HTTP_API_GROUP], keys::HTTP_API_LAN, lan);
+        self.sync_or_record();
+        true
+    }
+
+    pub fn http_api_port(&self) -> i32 {
+        self.http_api_port
+    }
+
+    pub fn set_http_api_port(&mut self, port: i32) -> bool {
+        let clamped = port.clamp(MIN_HTTP_API_PORT, MAX_HTTP_API_PORT);
+        if self.http_api_port == clamped {
+            return false;
+        }
+        self.http_api_port = clamped;
+        self.file
+            .set_i32(&[keys::HTTP_API_GROUP], keys::HTTP_API_PORT, clamped);
+        self.sync_or_record();
+        true
+    }
+
+    pub fn http_api_cors_enabled(&self) -> bool {
+        self.http_api_cors_enabled
+    }
+
+    pub fn set_http_api_cors_enabled(&mut self, enabled: bool) -> bool {
+        if self.http_api_cors_enabled == enabled {
+            return false;
+        }
+        self.http_api_cors_enabled = enabled;
+        self.file.set_bool(
+            &[keys::HTTP_API_GROUP],
+            keys::HTTP_API_CORS_ENABLED,
+            enabled,
+        );
+        self.sync_or_record();
+        true
+    }
+
+    pub fn http_api_token(&self) -> &str {
+        &self.http_api_token
+    }
+
+    pub fn set_http_api_token(&mut self, token: &str) -> bool {
+        if self.http_api_token == token {
+            return false;
+        }
+        self.http_api_token = token.to_owned();
+        self.file
+            .set_string(&[keys::HTTP_API_GROUP], keys::HTTP_API_TOKEN, token);
+        self.sync_or_record();
+        true
+    }
+
+    fn generate_http_api_token_without_sync(&mut self) -> bool {
+        let mut bytes = [0u8; 16];
+        if getrandom::fill(&mut bytes).is_err() {
+            return false;
+        }
+        let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+        self.http_api_token = token.clone();
+        self.file
+            .set_string(&[keys::HTTP_API_GROUP], keys::HTTP_API_TOKEN, &token);
+        true
+    }
+
+    /// Generate a new 32-character lowercase hex bearer token for the HTTP API.
+    pub fn generate_http_api_token(&mut self) -> bool {
+        if !self.generate_http_api_token_without_sync() {
+            return false;
+        }
+        self.sync_or_record();
+        true
+    }
+
+    /// Reset the options of the HTTP API page back to their default values.
+    pub fn reset_http_api(&mut self) -> ResetChanges {
+        ResetChanges {
+            http_api_enabled: self.set_http_api_enabled(false),
+            http_api_lan: self.set_http_api_lan(false),
+            http_api_port: self.set_http_api_port(DEFAULT_HTTP_API_PORT),
+            http_api_cors_enabled: self.set_http_api_cors_enabled(true),
+            http_api_token: self.set_http_api_token(""),
+            ..ResetChanges::default()
+        }
+    }
 }
 
 #[cfg(test)]
@@ -2620,5 +2779,84 @@ mod tests {
             reread.get_bool(&[keys::GENERAL_GROUP], keys::DYNAMIC_THEME),
             Some(true)
         );
+    }
+
+    #[test]
+    fn http_api_settings_load_save_clamp_generate_and_reset() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("flutterplayrc");
+
+        {
+            let mut settings = AppSettings::open(&file).unwrap();
+            assert!(!settings.http_api_enabled());
+            assert!(!settings.http_api_lan());
+            assert_eq!(settings.http_api_port(), DEFAULT_HTTP_API_PORT);
+            assert!(settings.http_api_cors_enabled());
+            assert!(settings.http_api_token().is_empty());
+
+            // Enabling with an empty token auto-generates a 32-char lowercase hex token.
+            assert!(settings.set_http_api_enabled(true));
+            assert!(!settings.set_http_api_enabled(true));
+            let first_token = settings.http_api_token().to_owned();
+            assert_eq!(first_token.len(), 32);
+            assert!(
+                first_token
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+            );
+
+            // Regenerating produces a valid 32-char lowercase hex token.
+            assert!(settings.generate_http_api_token());
+            let second_token = settings.http_api_token().to_owned();
+            assert_eq!(second_token.len(), 32);
+            assert_ne!(first_token, second_token);
+
+            // Port clamping.
+            assert!(settings.set_http_api_port(80));
+            assert_eq!(settings.http_api_port(), MIN_HTTP_API_PORT);
+            assert!(!settings.set_http_api_port(500));
+            assert!(settings.set_http_api_port(99999));
+            assert_eq!(settings.http_api_port(), MAX_HTTP_API_PORT);
+            assert!(settings.set_http_api_port(9000));
+            assert_eq!(settings.http_api_port(), 9000);
+
+            assert!(settings.set_http_api_lan(true));
+            assert!(settings.set_http_api_cors_enabled(false));
+            assert!(settings.set_http_api_token("custom-token"));
+        }
+
+        // Reload from disk and verify round-trip.
+        {
+            let mut settings = AppSettings::open(&file).unwrap();
+            assert!(settings.http_api_enabled());
+            assert!(settings.http_api_lan());
+            assert_eq!(settings.http_api_port(), 9000);
+            assert!(!settings.http_api_cors_enabled());
+            assert_eq!(settings.http_api_token(), "custom-token");
+
+            let changes = settings.reset_http_api();
+            assert!(changes.http_api_enabled);
+            assert!(changes.http_api_lan);
+            assert!(changes.http_api_port);
+            assert!(changes.http_api_cors_enabled);
+            assert!(changes.http_api_token);
+
+            assert!(!settings.http_api_enabled());
+            assert!(!settings.http_api_lan());
+            assert_eq!(settings.http_api_port(), DEFAULT_HTTP_API_PORT);
+            assert!(settings.http_api_cors_enabled());
+            assert!(settings.http_api_token().is_empty());
+
+            // Second reset is a no-op.
+            let second = settings.reset_http_api();
+            assert_eq!(second, ResetChanges::default());
+        }
+
+        // Out-of-range port in INI is clamped on load.
+        let mut ini = SettingsFile::read(&file).unwrap();
+        ini.set_i32(&[keys::HTTP_API_GROUP], keys::HTTP_API_PORT, 42);
+        ini.write(&file).unwrap();
+        let settings = AppSettings::open(&file).unwrap();
+        assert_eq!(settings.http_api_port(), MIN_HTTP_API_PORT);
     }
 }

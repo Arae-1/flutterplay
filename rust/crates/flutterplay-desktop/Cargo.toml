@@ -22,6 +22,7 @@ flutterplay_core = { path = "../flutterplay-core" }
 flutterplay_discord = { path = "../flutterplay-discord" }
 flutterplay_group = { path = "../flutterplay-group" }
 flutterplay_group_discovery = { path = "../flutterplay-group-discovery" }
+flutterplay-http = { path = "../flutterplay-http" }
 flutterplay_desktop_logic = { path = "../flutterplay-desktop-logic" }
 flutterplay_mpv = { path = "../flutterplay-mpv" }
 flutterplay_offline = { path = "../flutterplay-offline" }
