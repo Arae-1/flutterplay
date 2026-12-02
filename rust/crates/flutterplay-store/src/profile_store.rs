@@ -95,11 +95,11 @@ impl ProfileStore {
         &self.last_error
     }
 
-    /// Return all stored server profiles in insertion order.
+    /// Return all stored server profiles, most recently used first.
     pub fn profiles(&self) -> StoreResult<Vec<ServerProfile>> {
         let conn = self.conn()?;
         let mut stmt = conn.prepare(
-            "SELECT id, base_url, user_name, plain_http_confirmed_url, name FROM profile ORDER BY rowid",
+            "SELECT id, base_url, user_name, plain_http_confirmed_url, name FROM profile ORDER BY last_used_at DESC, rowid ASC",
         )?;
         let rows = stmt.query_map([], |row| {
             let id: Option<String> = row.get(0)?;
@@ -138,9 +138,11 @@ impl ProfileStore {
                 Err(err) => return self.fail(err),
             };
             conn.execute(
-                "INSERT INTO profile(id, base_url, user_name, plain_http_confirmed_url, name) VALUES(?1, ?2, ?3, ?4, ?5) \
+                "INSERT INTO profile(id, base_url, user_name, plain_http_confirmed_url, name, last_used_at) \
+                 VALUES(?1, ?2, ?3, ?4, ?5, COALESCE((SELECT MAX(last_used_at) FROM profile), 0) + 1) \
                  ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, user_name = excluded.user_name, \
-                 plain_http_confirmed_url = excluded.plain_http_confirmed_url, name = excluded.name",
+                 plain_http_confirmed_url = excluded.plain_http_confirmed_url, name = excluded.name, \
+                 last_used_at = excluded.last_used_at",
                 params![
                     profile.id,
                     profile.base_url,

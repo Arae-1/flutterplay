@@ -5,9 +5,12 @@
 //! uses an injected fake `Shortcuts` backend in tests), and dispatches pressed activations to the
 //! core, the main window helper, `miniPlayerRequested()`, and `sleepTimerRequested()`.
 
+#[cfg(any(test, feature = "test-hooks"))]
 use std::collections::BTreeMap;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
+#[cfg(any(test, feature = "test-hooks"))]
+use std::sync::Mutex;
+use std::sync::{Arc, OnceLock};
 
 use cxx_qt::{CxxQtType, Threading};
 use cxx_qt_lib::{
@@ -217,6 +220,7 @@ fn shortcuts_runtime_handle() -> tokio::runtime::Handle {
         .clone()
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 struct FakeShortcutsInner {
     available: bool,
     portal_mode: bool,
@@ -227,8 +231,10 @@ struct FakeShortcutsInner {
     activation_handler: Option<Arc<dyn Fn(ShortcutActivation) + Send + Sync>>,
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 struct FakeShortcuts(Mutex<FakeShortcutsInner>);
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl FakeShortcuts {
     fn new(available: bool, portal_mode: bool) -> Self {
         Self(Mutex::new(FakeShortcutsInner {
@@ -243,6 +249,7 @@ impl FakeShortcuts {
     }
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl Shortcuts for FakeShortcuts {
     fn is_available(&self) -> bool {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).available
@@ -307,6 +314,7 @@ enum ShortcutsBackend {
     #[default]
     None,
     Portal(Arc<PortalShortcuts>),
+    #[cfg(any(test, feature = "test-hooks"))]
     Fake(Arc<FakeShortcuts>),
 }
 
@@ -464,6 +472,7 @@ impl GlobalShortcuts {
                         .model
                         .set_global_shortcut(portal.as_ref(), &id_str, &seq_str)
                 }
+                #[cfg(any(test, feature = "test-hooks"))]
                 ShortcutsBackend::Fake(fake) => {
                     state
                         .model
@@ -476,10 +485,13 @@ impl GlobalShortcuts {
                 }
                 _ => None,
             };
+            #[cfg(any(test, feature = "test-hooks"))]
             let fake_to_configure = match &state.backend {
                 ShortcutsBackend::Fake(fake) if outcome.open_configure => Some(Arc::clone(fake)),
                 _ => None,
             };
+            #[cfg(not(any(test, feature = "test-hooks")))]
+            let fake_to_configure: Option<()> = None;
             (outcome, portal_to_configure, fake_to_configure)
         };
         if let Some(row) = outcome.changed_row {
@@ -491,12 +503,15 @@ impl GlobalShortcuts {
                 let _ = portal.configure().await;
             });
         }
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(fake) = fake_to_configure {
             fake.0
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .configure_count += 1;
         }
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let _ = fake_to_configure;
         outcome.accepted
     }
 
@@ -506,6 +521,7 @@ impl GlobalShortcuts {
             let outcome = match &state.backend {
                 ShortcutsBackend::None => Default::default(),
                 ShortcutsBackend::Portal(portal) => state.model.reset_all(portal.as_ref()),
+                #[cfg(any(test, feature = "test-hooks"))]
                 ShortcutsBackend::Fake(fake) => state.model.reset_all(fake.as_ref()),
             };
             let portal_to_configure = match &state.backend {
@@ -514,10 +530,13 @@ impl GlobalShortcuts {
                 }
                 _ => None,
             };
+            #[cfg(any(test, feature = "test-hooks"))]
             let fake_to_configure = match &state.backend {
                 ShortcutsBackend::Fake(fake) if outcome.open_configure => Some(Arc::clone(fake)),
                 _ => None,
             };
+            #[cfg(not(any(test, feature = "test-hooks")))]
+            let fake_to_configure: Option<()> = None;
             (outcome, portal_to_configure, fake_to_configure)
         };
         if !outcome.changed_rows.is_empty() {
@@ -531,12 +550,15 @@ impl GlobalShortcuts {
                 let _ = portal.configure().await;
             });
         }
+        #[cfg(any(test, feature = "test-hooks"))]
         if let Some(fake) = fake_to_configure {
             fake.0
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .configure_count += 1;
         }
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        let _ = fake_to_configure;
     }
 
     unsafe fn set_window(mut self: Pin<&mut Self>, window: *mut ffi::QWindow) {
@@ -673,6 +695,7 @@ impl GlobalShortcuts {
         }
     }
 
+    #[cfg(any(test, feature = "test-hooks"))]
     fn fake_use(mut self: Pin<&mut Self>, available: bool, portal_mode: bool) {
         let fake = Arc::new(FakeShortcuts::new(available, portal_mode));
         self.as_mut().begin_reset_model();
@@ -689,6 +712,10 @@ impl GlobalShortcuts {
         }
     }
 
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    fn fake_use(self: Pin<&mut Self>, _available: bool, _portal_mode: bool) {}
+
+    #[cfg(any(test, feature = "test-hooks"))]
     fn fake_trigger(self: Pin<&mut Self>, id: &QString, pressed: bool) {
         if !matches!(self.rust().backend, ShortcutsBackend::Fake(_)) {
             return;
@@ -700,6 +727,10 @@ impl GlobalShortcuts {
         });
     }
 
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    fn fake_trigger(self: Pin<&mut Self>, _id: &QString, _pressed: bool) {}
+
+    #[cfg(any(test, feature = "test-hooks"))]
     fn fake_simulate_changed(mut self: Pin<&mut Self>, id: &QString, sequence: &QString) {
         let id_str = id.to_string();
         let seq_str = sequence.to_string();
@@ -723,6 +754,10 @@ impl GlobalShortcuts {
         }
     }
 
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    fn fake_simulate_changed(self: Pin<&mut Self>, _id: &QString, _sequence: &QString) {}
+
+    #[cfg(any(test, feature = "test-hooks"))]
     fn fake_registered_ids(&self) -> QStringList {
         let mut list = QStringList::default();
         if let ShortcutsBackend::Fake(fake) = &self.rust().backend {
@@ -734,6 +769,12 @@ impl GlobalShortcuts {
         list
     }
 
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    fn fake_registered_ids(&self) -> QStringList {
+        QStringList::default()
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
     fn fake_registered_label(&self, id: &QString) -> QString {
         let id_str = id.to_string();
         if let ShortcutsBackend::Fake(fake) = &self.rust().backend {
@@ -749,6 +790,12 @@ impl GlobalShortcuts {
         QString::default()
     }
 
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    fn fake_registered_label(&self, _id: &QString) -> QString {
+        QString::default()
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
     fn fake_sequence(&self, id: &QString) -> QString {
         match &self.rust().backend {
             ShortcutsBackend::Fake(fake) => QString::from(fake.shortcut(&id.to_string()).as_str()),
@@ -756,6 +803,12 @@ impl GlobalShortcuts {
         }
     }
 
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    fn fake_sequence(&self, _id: &QString) -> QString {
+        QString::default()
+    }
+
+    #[cfg(any(test, feature = "test-hooks"))]
     fn fake_configure_count(&self) -> i32 {
         match &self.rust().backend {
             ShortcutsBackend::Fake(fake) => {
@@ -766,6 +819,11 @@ impl GlobalShortcuts {
             }
             _ => 0,
         }
+    }
+
+    #[cfg(not(any(test, feature = "test-hooks")))]
+    fn fake_configure_count(&self) -> i32 {
+        0
     }
 
     fn data(&self, index: &QModelIndex, role: i32) -> QVariant {

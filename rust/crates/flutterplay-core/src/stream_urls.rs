@@ -8,9 +8,6 @@ use flutterplay_types::Song;
 
 use crate::core::Shared;
 
-/// The values of the maximum stream bit rate that the user can set, in kilobits per second. 0 means no limit.
-pub(crate) const STREAM_BIT_RATES: [i32; 7] = [0, 64, 96, 128, 192, 256, 320];
-
 /// The format that the server transcodes the streams to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum StreamFormat {
@@ -19,6 +16,7 @@ pub enum StreamFormat {
     ServerDefault,
     Mp3,
     Opus,
+    Aac,
 }
 
 impl StreamFormat {
@@ -28,6 +26,7 @@ impl StreamFormat {
             Self::ServerDefault => "",
             Self::Mp3 => "mp3",
             Self::Opus => "opus",
+            Self::Aac => "aac",
         }
     }
 }
@@ -49,9 +48,9 @@ impl StreamQuality {
         }
     }
 
-    /// True when `max_bit_rate` is a value that the user can set.
+    /// True when `max_bit_rate` is a valid limit (0 means no limit, positive values cap kbps).
     pub(crate) fn is_valid(self) -> bool {
-        STREAM_BIT_RATES.contains(&self.max_bit_rate)
+        self.max_bit_rate >= 0
     }
 }
 
@@ -82,6 +81,7 @@ pub fn is_transcoded(
 /// default transcodings. A server with other settings can differ, so they are the last source of the bit rate.
 const MP3_DEFAULT_KBPS: i32 = 192;
 const OPUS_DEFAULT_KBPS: i32 = 128;
+const AAC_DEFAULT_KBPS: i32 = 192;
 
 /// Return the bit rate of the stream that plays, in bits per second. Return 0 when it is not known.
 /// The sources, from the best to the last:
@@ -106,6 +106,7 @@ pub fn stream_bit_rate(
         match format {
             StreamFormat::Mp3 => MP3_DEFAULT_KBPS,
             StreamFormat::Opus => OPUS_DEFAULT_KBPS,
+            StreamFormat::Aac => AAC_DEFAULT_KBPS,
             StreamFormat::ServerDefault => 0,
         }
     };

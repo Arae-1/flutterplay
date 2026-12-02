@@ -25,6 +25,8 @@ pub fn group_warn(message: &str) {
     };
     if let Some(cb) = sink {
         cb(message);
+    } else {
+        eprintln!("flutterplay.group: warn: {message}");
     }
 }
 
@@ -36,5 +38,7 @@ pub fn sync_debug(message: &str) {
     };
     if let Some(cb) = sink {
         cb(message);
+    } else {
+        eprintln!("flutterplay.group.sync: {message}");
     }
 }

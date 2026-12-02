@@ -19,6 +19,7 @@ flutterplay_queue = { path = "../flutterplay-queue" }
 flutterplay_types = { path = "../flutterplay-types" }
 futures-util.workspace = true
 getrandom.workspace = true
+socket2 = "0.6.5"
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "rt-multi-thread", "net", "io-util", "time", "sync", "macros"] }
 tokio-tungstenite.workspace = true

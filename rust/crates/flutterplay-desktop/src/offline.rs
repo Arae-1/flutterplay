@@ -1247,11 +1247,10 @@ impl OfflineController {
             }
             PinEffect::Unpin => send(Command::Unpin { kind, item_id }),
             PinEffect::Pin => send(Command::Pin { kind, item_id }),
-            PinEffect::AskFolder => {
-                // The core keeps the request too, and it answers with a notice that the object has shown already.
-                self.as_mut().rust_mut().get_mut().expected_notices += 1;
-                send(Command::Pin { kind, item_id });
-                self.as_mut().folder_choice_needed();
+            PinEffect::AskFolder { first_request } => {
+                if first_request {
+                    self.as_mut().folder_choice_needed();
+                }
             }
         }
         self.emit(changes);
@@ -1295,7 +1294,7 @@ impl OfflineController {
                         false
                     } else {
                         // A pin that this object holds has the dialog already.
-                        state.controller.request.is_none()
+                        state.controller.requests.is_empty()
                     }
                 };
                 if ask {
@@ -1369,13 +1368,19 @@ impl OfflineController {
                 let text = text_of(offline_text::folder_problem(problem), 0);
                 self.as_mut().message(&text);
             }
-            FolderEffect::Confirm { directory } => {
+            FolderEffect::Confirm { directory, pins } => {
                 // A folder that comes with the first choice is stored at once. The core stores it too, and it starts the sync.
                 let first_choice = !directory.is_empty();
                 if first_choice {
                     self.as_mut().persist();
                 }
                 send(Command::ConfirmFolder { directory });
+                for pin in pins {
+                    send(Command::Pin {
+                        kind: pin.kind,
+                        item_id: pin.item_id,
+                    });
+                }
                 if first_choice {
                     self.as_mut().refresh_free_space();
                 }

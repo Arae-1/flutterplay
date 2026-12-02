@@ -34,3 +34,6 @@ class PlainHttpInterceptor(private val policy: RequestPolicy) : Interceptor {
 /** The OkHttp client of the app. The player and the image loader use it (milestones A4 and A5). */
 fun createHttpClient(policy: RequestPolicy): OkHttpClient =
     OkHttpClient.Builder().addNetworkInterceptor(PlainHttpInterceptor(policy)).build()
+
+/** OkHttp client for internet radio streams, which may use plain HTTP on third-party origins and redirects. */
+fun createRadioHttpClient(): OkHttpClient = OkHttpClient.Builder().build()

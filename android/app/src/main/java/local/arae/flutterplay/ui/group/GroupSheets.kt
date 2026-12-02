@@ -808,7 +808,6 @@ fun GroupSessionEndedDialog(
             Text(
                 text = body,
                 modifier = Modifier.semantics {
-                    role = Role.DropdownList
                     liveRegion = LiveRegionMode.Assertive
                 },
             )

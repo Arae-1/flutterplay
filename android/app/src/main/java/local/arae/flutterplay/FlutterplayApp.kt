@@ -149,7 +149,12 @@ private inline fun <reified VM : ViewModel> coreViewModel(crossinline create: (C
 fun FlutterplayApp() {
     val backStack = rememberNavBackStack(Destination.Home)
     val current = Tab.ofStack(backStack)
-    val showsChrome = current.showsBar && backStack.lastOrNull() != Destination.Group
+    val top = backStack.lastOrNull()
+    val showsChrome = current.showsBar &&
+        top != Destination.Group &&
+        top != Destination.Settings &&
+        top !is Destination.SettingsDetail &&
+        top != Destination.Equalizer
     val settings = LocalSettings.current
     val barTabs = settings.barTabs
     val hiddenTabs = settings.hiddenTabs

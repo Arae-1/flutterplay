@@ -26,6 +26,7 @@ use tokio::time::{Instant, sleep_until, timeout};
 
 /// Discord numbers its sockets from 0. A second client (for example a test version) takes the next number.
 const SOCKET_COUNT: usize = 10;
+const MAX_ACTIVITY_ERROR_RETRIES: u32 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
@@ -200,6 +201,8 @@ struct Worker {
     wanted: Option<Option<Activity>>,
     /// The activity that Discord shows now, as far as the client knows.
     sent: Option<Activity>,
+    force_retry: bool,
+    activity_error_retries: u32,
 }
 
 impl Worker {
@@ -229,6 +232,8 @@ impl Worker {
             decoder: FrameDecoder::new(),
             wanted: None,
             sent: None,
+            force_retry: false,
+            activity_error_retries: 0,
         }
     }
 
@@ -249,7 +254,7 @@ impl Worker {
                 }
                 () = at(self.handshake_deadline) => {
                     self.handshake_deadline = None;
-                    self.fail(State::NotFound);
+                    self.on_handshake_failure().await;
                 }
                 () = at(self.send_deadline) => {
                     self.send_deadline = None;
@@ -262,7 +267,7 @@ impl Worker {
                     }
                 } => match read {
                     Ok(count) if count > 0 => self.on_bytes(&buffer[..count]).await,
-                    _ => self.on_disconnected(),
+                    _ => self.on_disconnected().await,
                 },
             }
         }
@@ -332,6 +337,8 @@ impl Worker {
         self.application_id.clear();
         self.wanted = None;
         self.sent = None;
+        self.force_retry = false;
+        self.activity_error_retries = 0;
         self.set_state(State::Stopped);
     }
 
@@ -385,8 +392,22 @@ impl Worker {
         }
     }
 
-    fn on_disconnected(&mut self) {
+    async fn on_handshake_failure(&mut self) {
+        self.handshake_deadline = None;
+        self.close_socket();
+        if self.candidate_index < self.candidates.len() {
+            self.connect_next().await;
+        } else {
+            self.fail(State::NotFound);
+        }
+    }
+
+    async fn on_disconnected(&mut self) {
         if self.state == State::Stopped {
+            return;
+        }
+        if self.state == State::Connecting {
+            self.on_handshake_failure().await;
             return;
         }
         self.fail(if self.state == State::Rejected {
@@ -399,20 +420,20 @@ impl Worker {
     async fn on_bytes(&mut self, bytes: &[u8]) {
         self.decoder.feed(bytes);
         while let Some(frame) = self.decoder.next_frame() {
-            self.handle_frame(frame).await;
-            if matches!(
-                self.state,
-                State::Stopped | State::NotFound | State::Rejected
-            ) {
-                return; // handle_frame() closed the connection.
+            if !self.handle_frame(frame).await {
+                return; // handle_frame() closed or replaced the connection.
             }
         }
         if self.decoder.failed() {
-            self.fail(State::NotFound);
+            if self.state == State::Connecting {
+                self.on_handshake_failure().await;
+            } else {
+                self.fail(State::NotFound);
+            }
         }
     }
 
-    async fn handle_frame(&mut self, frame: Frame) {
+    async fn handle_frame(&mut self, frame: Frame) -> bool {
         match frame.op {
             Op::Ping => {
                 let pong = protocol::encode_frame(Op::Pong, &frame.payload);
@@ -421,27 +442,50 @@ impl Worker {
             Op::Close => {
                 let code =
                     protocol::parse_message(&frame.payload).map_or(0, |message| message.error_code);
-                self.fail(if code == INVALID_CLIENT_ID {
-                    State::Rejected
+                if code == INVALID_CLIENT_ID {
+                    self.fail(State::Rejected);
+                } else if self.state == State::Connecting {
+                    self.on_handshake_failure().await;
                 } else {
-                    State::NotFound
-                });
+                    self.fail(State::NotFound);
+                }
+                return false;
             }
             Op::Frame => {
                 let Some(message) = protocol::parse_message(&frame.payload) else {
-                    return;
+                    return true;
                 };
                 if message.is_ready() && self.state == State::Connecting {
                     self.handshake_deadline = None;
                     self.retry_index = 0;
+                    self.activity_error_retries = 0;
+                    self.force_retry = false;
                     self.sent = None; // A new connection starts with no activity.
                     self.set_state(State::Connected);
                     self.flush().await;
+                } else if message.is_error()
+                    && self.state == State::Connected
+                    && (message.cmd.is_empty() || message.cmd == "SET_ACTIVITY")
+                {
+                    self.sent = None;
+                    self.force_retry = true;
+                    if self.activity_error_retries < MAX_ACTIVITY_ERROR_RETRIES
+                        && self.wanted.is_some()
+                        && self.send_deadline.is_none()
+                    {
+                        self.activity_error_retries += 1;
+                        let backoff = i64::from(self.activity_error_retries) * 500;
+                        let wait = self.limiter.wait_ms(self.now_ms()).max(backoff);
+                        self.send_deadline =
+                            Some(Instant::now() + Duration::from_millis(wait as u64));
+                    }
+                } else if message.cmd == "SET_ACTIVITY" && !message.is_error() {
+                    self.activity_error_retries = 0;
                 }
-                // An error event is the answer to a command that failed. The next update tries again.
             }
             Op::Handshake | Op::Pong => {}
         }
+        true
     }
 
     /// Close the socket and wait for the next attempt. The state is the result of this attempt.
@@ -450,6 +494,8 @@ impl Worker {
         self.send_deadline = None;
         self.close_socket();
         self.sent = None;
+        self.force_retry = false;
+        self.activity_error_retries = 0;
         self.set_state(result);
         let last = self.retry_delays_ms.len() - 1;
         // After "Invalid Client ID" the next attempt waits the longest time, because Discord limits the connections of one client.
@@ -472,6 +518,7 @@ impl Worker {
             return;
         }
         self.wanted = Some(activity);
+        self.activity_error_retries = 0;
         self.flush().await;
     }
 
@@ -479,7 +526,10 @@ impl Worker {
         let Some(wanted) = self.wanted.clone() else {
             return;
         };
-        if self.state != State::Connected || wanted == self.sent || self.send_deadline.is_some() {
+        if self.state != State::Connected
+            || (wanted == self.sent && !self.force_retry)
+            || self.send_deadline.is_some()
+        {
             return;
         }
         let wait = self.limiter.wait_ms(self.now_ms());
@@ -501,6 +551,7 @@ impl Worker {
             .await;
         let now = self.now_ms();
         self.limiter.record(now);
+        self.force_retry = false;
         self.sent = activity;
     }
 }

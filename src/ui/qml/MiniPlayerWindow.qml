@@ -206,4 +206,55 @@ QQC2.ApplicationWindow {
             }
         }
     }
+
+    Shortcut {
+        sequence: AppShortcuts.miniPlayer
+        enabled: AppShortcuts.miniPlayer.length > 0
+        onActivated: root.toggle()
+    }
+    Shortcut {
+        sequence: AppShortcuts.playPause
+        enabled: AppShortcuts.playPause.length > 0
+        onActivated: root.controller.togglePlayPause()
+    }
+    Shortcut {
+        sequence: AppShortcuts.next
+        enabled: AppShortcuts.next.length > 0
+        onActivated: root.controller.next()
+    }
+    Shortcut {
+        sequence: AppShortcuts.previous
+        enabled: AppShortcuts.previous.length > 0
+        onActivated: root.controller.previous()
+    }
+    Shortcut {
+        sequence: AppShortcuts.stop
+        enabled: AppShortcuts.stop.length > 0
+        onActivated: root.controller.stop()
+    }
+    Shortcut {
+        sequence: AppShortcuts.volumeUp
+        enabled: AppShortcuts.volumeUp.length > 0
+        onActivated: root.controller.stepVolume(1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.volumeDown
+        enabled: AppShortcuts.volumeDown.length > 0
+        onActivated: root.controller.stepVolume(-1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.speedUp
+        enabled: AppShortcuts.speedUp.length > 0
+        onActivated: root.controller.stepSpeed(1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.speedDown
+        enabled: AppShortcuts.speedDown.length > 0
+        onActivated: root.controller.stepSpeed(-1)
+    }
+    Shortcut {
+        sequence: AppShortcuts.sleepTimer
+        enabled: AppShortcuts.sleepTimer.length > 0
+        onActivated: SleepTimer.toggle()
+    }
 }

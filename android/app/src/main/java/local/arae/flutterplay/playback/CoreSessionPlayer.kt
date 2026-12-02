@@ -71,14 +71,21 @@ class CoreSessionPlayer(exo: Player, private val core: CoreSession) : Forwarding
 
     override fun getState(): State {
         val base = super.getState()
+        val p = facts.player
+        val hasCurrent = p != null && p.currentEntryId != 0uL
         val commands = Player.Commands.Builder()
             .apply {
                 OFFERED_COMMANDS.filter(base.availableCommands::contains).forEach(::add)
+                // When crossfade alternates onto the secondary deck, the wrapped primary player is idle,
+                // so advertise Previous and Seek from core playback state rather than primary ExoPlayer alone.
+                if (hasCurrent) {
+                    addAll(Player.COMMAND_SEEK_TO_PREVIOUS, Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    if (p.durationMs > 0L) add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                }
                 // ExoPlayer offers "next" only when the next file is loaded. The core knows the next song by itself.
                 if (facts.hasNext) addAll(Player.COMMAND_SEEK_TO_NEXT, Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
             }
             .build()
-        val p = facts.player
         val primaryInactive = p != null &&
             p.currentEntryId != 0uL &&
             (base.playbackState == Player.STATE_IDLE || base.playlist.isEmpty() || (p.playing && !base.playWhenReady))

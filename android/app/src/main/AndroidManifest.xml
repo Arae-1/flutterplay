@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.RUN_USER_INITIATED_JOBS" />
     <!-- Android 17 blocks connections to the local network until the user allows "Nearby devices". -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Required by NsdGroupDiscovery to acquire WifiManager.MulticastLock for mDNS discovery. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <application
         android:name=".FlutterplayApplication"

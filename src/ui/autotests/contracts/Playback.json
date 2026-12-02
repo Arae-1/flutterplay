@@ -57,14 +57,6 @@
         {
             "returns": "void",
             "signature": "shufflePlay(QVariantMap)"
-        },
-        {
-            "returns": "void",
-            "signature": "traceBarUpdated(QVariant)"
-        },
-        {
-            "returns": "void",
-            "signature": "traceCoverShown()"
         }
     ],
     "properties": [

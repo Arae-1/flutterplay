@@ -280,7 +280,7 @@ async fn ask_sources(
     }
     let answer = ask_server(server, request).await?;
     // The setting is read when the server has answered.
-    if answer.is_none() && shared.lookup_on_lrclib() {
+    if answer.is_none() && shared.lookup_on_lrclib() && !shared.private_mode() {
         return ask_lrclib(server, request).await;
     }
     Some(answer)

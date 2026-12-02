@@ -51,6 +51,7 @@ import local.arae.flutterplay.ui.common.allIdsPinned
 import local.arae.flutterplay.ui.common.allItemsStarred
 import local.arae.flutterplay.ui.common.batchFavourite
 import local.arae.flutterplay.ui.common.batchPin
+import local.arae.flutterplay.ui.common.rememberPagedSelection
 import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.core.AlbumRow
 import local.arae.flutterplay.core.ArtistInfoResult
@@ -163,9 +164,8 @@ fun ArtistDetailScreen(
     val pinMap by core.pinMap.collectAsStateWithLifecycle()
     val selection = rememberSelectionState<String>()
     SelectionBackHandler(selection)
-    val selectedAlbums = remember(albums.count, selection.selected) {
-        (0 until albums.count).mapNotNull { albums[it] }.filter { it.id in selection.selected }
-    }
+    val pagedSelection = rememberPagedSelection(albums, selection) { _, item -> item.id }
+    val selectedAlbums = remember(albums.count, selection.selected) { pagedSelection.items }
     val selectedAlbumIds = remember(selectedAlbums) { selectedAlbums.map { it.id } }
     val selectedFilters = remember(selectedAlbumIds) { selectedAlbumIds.map { ListFilter(albumId = it) } }
     val pinnedAlbumIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.ALBUM }.map { it.second }.toSet() }
@@ -247,9 +247,7 @@ fun ArtistDetailScreen(
             SelectionBar(
                 count = selection.count,
                 onClear = selection::clear,
-                onSelectAll = {
-                    selection.selectAll((0 until albums.count).mapNotNull { albums[it]?.id })
-                },
+                onSelectAll = pagedSelection::selectAll,
                 onPlay = {
                     actions.playFilters(selectedFilters, sourceLabel = artist?.name)
                     selection.clear()

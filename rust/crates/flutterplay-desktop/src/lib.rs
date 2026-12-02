@@ -42,6 +42,7 @@ pub mod playback;
 pub mod playback_controller;
 pub mod playback_modes;
 pub mod playlists;
+#[cfg(any(test, feature = "test-hooks"))]
 pub mod probe;
 pub mod qt_support;
 pub mod queue_schedule;
@@ -49,6 +50,7 @@ pub mod queue_sharing;
 pub mod radio;
 pub mod replay_gain;
 pub mod runtime;
+#[cfg(any(test, feature = "test-hooks"))]
 mod scripted_player;
 pub mod scrobbler;
 pub mod search;
@@ -58,9 +60,11 @@ pub mod song_links;
 pub mod sort_options;
 mod sort_spec;
 mod stream_format;
+#[cfg(any(test, feature = "test-hooks"))]
 pub mod testing;
 pub mod tray;
 pub mod visualiser;
+#[cfg(any(test, feature = "test-hooks"))]
 pub mod visualiser_cost;
 pub mod visualiser_geometry;
 pub mod visualiser_item;

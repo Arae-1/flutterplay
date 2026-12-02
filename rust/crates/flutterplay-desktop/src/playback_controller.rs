@@ -493,13 +493,21 @@ impl PlaybackController {
         apply_queue_cleared(&mut ControllerRows(self), cmd_id);
     }
 
+    #[cfg_attr(not(any(test, feature = "test-hooks")), allow(unused_mut))]
     fn record_commands(mut self: Pin<&mut Self>) {
-        let (sender, receiver) = std::sync::mpsc::channel();
-        CxxQtType::rust_mut(self.as_mut()).get_mut().command_sender =
-            Some(crate::playback::CommandSender::Recorder(sender));
-        *crate::testing::recorded_commands_receiver()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
+        #[cfg(any(test, feature = "test-hooks"))]
+        {
+            let (sender, receiver) = std::sync::mpsc::channel();
+            CxxQtType::rust_mut(self.as_mut()).get_mut().command_sender =
+                Some(crate::playback::CommandSender::Recorder(sender));
+            *crate::testing::recorded_commands_receiver()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(receiver);
+        }
+        #[cfg(not(any(test, feature = "test-hooks")))]
+        {
+            let _ = self;
+        }
     }
 
     fn play(mut self: Pin<&mut Self>) {

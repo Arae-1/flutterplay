@@ -1763,7 +1763,10 @@ impl PlaybackController {
 
     fn continuation(&self) -> Continuation {
         let modes = self.queue.modes();
-        if self.queue.repeat() == RepeatMode::One && self.repeats_done < modes.repeat_count() {
+        let repeat_limit = modes.repeat_count();
+        if self.queue.repeat() == RepeatMode::One
+            && (repeat_limit == 0 || self.repeats_done < repeat_limit)
+        {
             return Continuation {
                 kind: ContinuationKind::Again,
                 row: self.queue.current_index(),
@@ -2079,8 +2082,10 @@ impl PlaybackController {
             }
         } else {
             self.consecutive_errors = 0;
+            let repeat_limit = self.queue.modes().repeat_count();
             if self.queue.repeat() == RepeatMode::One
-                && self.repeats_done >= self.queue.modes().repeat_count()
+                && repeat_limit > 0
+                && self.repeats_done >= repeat_limit
             {
                 self.queue.set_repeat(RepeatMode::Off);
                 self.process_queue_events();

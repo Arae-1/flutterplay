@@ -78,6 +78,7 @@ impl GroupAdvertiser {
         let record = GroupRecord {
             name: sanitize_group_name(&config.group_name),
             group_id: config.group_id,
+            member_count: 1,
             ..GroupRecord::default()
         };
 

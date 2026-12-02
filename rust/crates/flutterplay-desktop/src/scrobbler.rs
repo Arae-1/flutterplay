@@ -88,6 +88,7 @@ pub use ffi::Scrobbler;
 
 /// Let the Qt event loop of this thread run for a short time. A thread that waits for the core calls this in a loop, so the answers
 /// of a server on this thread come in.
+#[cfg(any(test, feature = "test-hooks"))]
 pub(crate) fn run_event_loop_briefly() {
     ffi::process_events_briefly();
 }

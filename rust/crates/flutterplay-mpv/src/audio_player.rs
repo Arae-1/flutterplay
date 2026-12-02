@@ -209,6 +209,9 @@ impl Worker {
                 match event {
                     PlayerEvent::AnalysisReady(frame) => self.events.levels(frame),
                     PlayerEvent::Warning(text) => eprintln!("flutterplay.player: {text}"),
+                    PlayerEvent::ErrorOccurred(message) => {
+                        eprintln!("flutterplay.player: error: {message}");
+                    }
                     _ => {}
                 }
                 continue;
@@ -222,6 +225,7 @@ impl Worker {
                     // The file is ready, so a seek to the start position works.
                     let start_ms = std::mem::take(&mut self.pending_start_ms);
                     if start_ms > 0 {
+                        self.paused_seek_us = self.hold_paused.then_some(start_ms as i64 * 1000);
                         self.player.seek(start_ms as f64 / 1000.0);
                     }
                 }
@@ -247,7 +251,10 @@ impl Worker {
                         clock_ns: monotonic_raw_ns(),
                     });
                 }
-                PlayerEvent::ErrorOccurred(message) => self.last_error = message,
+                PlayerEvent::ErrorOccurred(message) => {
+                    eprintln!("flutterplay.player: error: {message}");
+                    self.last_error = message;
+                }
                 PlayerEvent::FileEnded {
                     reason,
                     continues,

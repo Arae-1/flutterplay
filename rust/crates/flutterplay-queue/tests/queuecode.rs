@@ -159,9 +159,16 @@ fn encode_refuses() {
 
 #[test]
 fn safe_ids() {
+    let long_id = "a".repeat(128);
+    let too_long_id = "a".repeat(QueueCode::MAX_ID_LENGTH + 1);
     let cases = [
         ("Abc09", true),
         ("a-b_c", true),
+        ("tr:12345", true),
+        ("song.123", true),
+        ("user@server", true),
+        (long_id.as_str(), true),
+        (too_long_id.as_str(), false),
         ("a/b", false),
         ("..", false),
         ("a&b=c", false),

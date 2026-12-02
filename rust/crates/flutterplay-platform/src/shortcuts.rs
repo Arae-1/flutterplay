@@ -14,7 +14,7 @@ pub const GLOBAL_ACTIONS: [(&str, &str); 11] = [
     ("volumeDown", "Volume Down"),
     ("speedUp", "Speed Up"),
     ("speedDown", "Speed Down"),
-    ("showWindow", "Show flutterplay"),
+    ("showWindow", "Show Flutterplay"),
     ("showMiniPlayer", "Show Mini Player"),
     ("sleepTimer", "Sleep Timer"),
 ];

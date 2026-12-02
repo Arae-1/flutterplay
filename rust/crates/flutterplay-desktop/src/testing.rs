@@ -6,10 +6,12 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering}
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use cxx_qt_lib::QVariant;
+#[cfg(feature = "test-hooks")]
+use flutterplay_core::{OfflineHooks, WriteTimings};
 use flutterplay_core::{
     Command, Core, CoreConfig, GroupEvent, GroupMode, GroupPlatform, GroupState, ListDiff,
-    OfflineHooks, PageRequest, Platform, PlayerFactory, PlayerState, SessionPhase, TrackerClock,
-    TrackerClockHandle, Update, WriteTimings, system_tracker_clock,
+    PageRequest, Platform, PlayerFactory, PlayerState, SessionPhase, TrackerClock,
+    TrackerClockHandle, Update, system_tracker_clock,
 };
 use flutterplay_offline::{OfflineStorage, OfflineStore};
 use flutterplay_platform::{BoxFuture, Paths, SecretError, SecretStore};
@@ -1262,8 +1264,11 @@ fn prepare_with_player(
     *lock(&DATA_DIR) = Some(PathBuf::from(data_dir));
     runtime::prepare(
         CoreConfig {
+            #[cfg(feature = "test-hooks")]
             write_timings: write_timings_for_test(),
+            #[cfg(feature = "test-hooks")]
             lrclib_address: lrclib_address_for_test(),
+            #[cfg(feature = "test-hooks")]
             offline_hooks: offline_hooks_for_test(),
             ..CoreConfig::default()
         },
@@ -1699,9 +1704,11 @@ fn scrobble_clock_fake(on: bool) {
 }
 
 /// The write queue timings that the next start uses. None keeps the product values.
+#[cfg(feature = "test-hooks")]
 static WRITE_TIMINGS: Mutex<Option<WriteTimings>> = Mutex::new(None);
 
 /// Set the write queue timings of the next start. A value of 0 or less keeps the product value.
+#[cfg(feature = "test-hooks")]
 fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64) {
     let defaults = WriteTimings::default();
     let positive = |value: i64| u64::try_from(value).ok().filter(|value| *value > 0);
@@ -1710,6 +1717,9 @@ fn write_queue_timings(retry_delay_ms: i64, gap_ms: i64) {
         gap_ms: positive(gap_ms).unwrap_or(defaults.gap_ms),
     });
 }
+
+#[cfg(not(feature = "test-hooks"))]
+fn write_queue_timings(_retry_delay_ms: i64, _gap_ms: i64) {}
 
 /// The path of the cache file of a cover for a size. Empty when no server is set up.
 fn cover_cache_path(cover_art_id: &str, size: i32) -> String {
@@ -1728,6 +1738,7 @@ fn lyrics_lrclib_address(address: &str) {
 
 /// The address of lrclib.net for the test application. The closed port has no service, so a lookup of a test fails and never
 /// reaches the internet.
+#[cfg(feature = "test-hooks")]
 fn lrclib_address_for_test() -> Option<String> {
     Some(
         lock(&LRCLIB_ADDRESS)
@@ -1736,6 +1747,7 @@ fn lrclib_address_for_test() -> Option<String> {
     )
 }
 
+#[cfg(feature = "test-hooks")]
 fn write_timings_for_test() -> WriteTimings {
     lock(&WRITE_TIMINGS).unwrap_or_default()
 }
@@ -1816,6 +1828,7 @@ fn library_forget_sync() -> bool {
 }
 
 /// The offline hooks of one test application. Each application gets a new counter of the syncs.
+#[cfg(feature = "test-hooks")]
 fn offline_hooks_for_test() -> OfflineHooks {
     let counter = Arc::new(AtomicUsize::new(0));
     *lock(&OFFLINE_SYNC_STARTS) = Some(Arc::clone(&counter));

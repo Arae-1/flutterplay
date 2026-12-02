@@ -62,6 +62,7 @@ impl LrclibClient {
 
     /// A client for the service at `address`. `None` selects the service on the internet.
     /// Only an address from the configuration allows plain http, for example a local test server.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub(crate) fn with_address(transport: Arc<dyn HttpTransport>, address: Option<&str>) -> Self {
         match address {
             None => Self::new(transport),

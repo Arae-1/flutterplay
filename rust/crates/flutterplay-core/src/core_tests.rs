@@ -1038,6 +1038,7 @@ fn the_stream_asks_for_the_chosen_format() {
     for (format, expected) in [
         (StreamFormat::Mp3, "format=mp3"),
         (StreamFormat::Opus, "format=opus"),
+        (StreamFormat::Aac, "format=aac"),
         (StreamFormat::ServerDefault, "format=raw"),
     ] {
         harness.core.send(stream_quality(0, format));
@@ -1063,18 +1064,18 @@ fn the_stream_asks_for_the_chosen_format() {
 }
 
 #[test]
-fn a_limit_that_is_not_in_the_list_leaves_the_format_as_it_was() {
+fn a_negative_limit_leaves_the_format_as_it_was_while_arbitrary_positive_limits_work() {
     let transport = RecordingTransport::ok();
     transport.route("getPlayQueue", &one_song_queue(320, 0));
     let (mut harness, calls) = Harness::connected_recording(transport, &[], PlayerCaps::default());
     harness.until("the restored queue", |h| h.queue.len() == 1);
-    harness.core.send(stream_quality(128, StreamFormat::Mp3));
-    // The whole command does nothing: the format Opus does not apply.
-    harness.core.send(stream_quality(100, StreamFormat::Opus));
+    harness.core.send(stream_quality(160, StreamFormat::Mp3));
+    // A negative limit does nothing: the format Opus does not apply.
+    harness.core.send(stream_quality(-1, StreamFormat::Opus));
     harness.core.send(Command::PlayIndex(0));
     harness.until("the load", |_| {
         let url = last_load_url(&calls);
-        url.contains("format=mp3") && url.contains("maxBitRate=128")
+        url.contains("format=mp3") && url.contains("maxBitRate=160")
     });
 }
 
@@ -2715,13 +2716,13 @@ fn the_host_changes_the_mode_and_a_member_cannot_control_in_mode_two() {
 fn the_mute_and_the_latency_offset_stay_on_the_device_and_the_offset_is_limited() {
     let mut pair = GroupPair::joined(crate::GroupMode::Equal);
     pair.member.core.send(Command::GroupSetMute(true));
-    pair.member.core.send(Command::GroupSetLatencyOffset(900));
+    pair.member.core.send(Command::GroupSetLatencyOffset(5000));
     pair.member.until("the settings", |h| {
-        h.group.muted && h.group.latency_offset_ms == 500
+        h.group.muted && h.group.latency_offset_ms == 2000
     });
-    pair.host.core.send(Command::GroupSetLatencyOffset(-900));
+    pair.host.core.send(Command::GroupSetLatencyOffset(-5000));
     pair.host.until("the offset of the host", |h| {
-        h.group.latency_offset_ms == -500
+        h.group.latency_offset_ms == -2000
     });
     assert!(!pair.host.group.muted);
     pair.member.core.send(Command::GroupSetMute(false));

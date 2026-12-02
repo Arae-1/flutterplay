@@ -51,7 +51,7 @@ impl Default for HostTransportConfig {
             host_id: Vec::new(),
             group_id: Vec::new(),
             handshake_timeout_ms: 5000,
-            max_members: 8,
+            max_members: 64,
             max_failed_attempts: 5,
             liveness: PeerWatchdogConfig::default(),
         }
@@ -163,7 +163,7 @@ struct HostInner {
     join_window_open: bool,
     next_member_id: MemberId,
     next_conn_id: u64,
-    handshake: Option<ActiveHandshake>,
+    handshakes: BTreeMap<u64, ActiveHandshake>,
     members: BTreeMap<MemberId, ActiveMember>,
     subscribers: Vec<mpsc::UnboundedSender<HostTransportEvent>>,
 }
@@ -191,8 +191,9 @@ impl HostInner {
         }
     }
 
-    fn abort_handshake(&mut self, close_code: u16, reason: &str) {
-        if let Some(mut handshake) = self.handshake.take() {
+    fn abort_all_handshakes(&mut self, close_code: u16, reason: &str) {
+        let handshakes = std::mem::take(&mut self.handshakes);
+        for (_, mut handshake) in handshakes {
             if let Some(handle) = handshake.timeout_handle.take() {
                 handle.abort();
             }
@@ -203,22 +204,25 @@ impl HostInner {
         }
     }
 
-    fn fail_handshake(&mut self, close_code: u16, reason: &str) {
-        let count_attempt = self
-            .handshake
-            .as_ref()
-            .is_some_and(|h| h.reached_peer_message);
-        if let Some(handshake) = &self.handshake {
-            group_warn(&format!(
-                "Host: the handshake with {} failed at the stage {} - {} - close code {}",
-                handshake.peer_addr,
-                handshake.step.stage_name(),
-                reason,
-                close_code
-            ));
+    fn fail_handshake(&mut self, conn_id: u64, close_code: u16, reason: &str) {
+        let Some(mut handshake) = self.handshakes.remove(&conn_id) else {
+            return;
+        };
+        group_warn(&format!(
+            "Host: the handshake with {} failed at the stage {} - {} - close code {}",
+            handshake.peer_addr,
+            handshake.step.stage_name(),
+            reason,
+            close_code
+        ));
+        if let Some(handle) = handshake.timeout_handle.take() {
+            handle.abort();
         }
-        self.abort_handshake(close_code, reason);
-        if count_attempt {
+        let _ = handshake.out_tx.send(OutboundCmd::Close {
+            code: close_code,
+            reason: reason.to_owned(),
+        });
+        if handshake.reached_peer_message {
             self.register_failed_attempt();
         }
     }
@@ -235,7 +239,7 @@ impl HostInner {
 
     fn rotate_join_key(&mut self) {
         // Any active handshake uses the old key and stops without a count.
-        self.abort_handshake(CloseCode::HandshakeFailed as u16, "join key changed");
+        self.abort_all_handshakes(CloseCode::HandshakeFailed as u16, "join key changed");
         if let Some(new_key) = join_key::generate() {
             self.join_key = new_key;
         }
@@ -299,7 +303,7 @@ impl GroupHostTransport {
                 join_window_open: true,
                 next_member_id: 1,
                 next_conn_id: 1,
-                handshake: None,
+                handshakes: BTreeMap::new(),
                 members: BTreeMap::new(),
                 subscribers: Vec::new(),
             })),
@@ -317,6 +321,26 @@ impl GroupHostTransport {
     /// Bind and listen on `addr`. Port `0` selects a free OS port.
     pub fn listen(&self, addr: SocketAddr) -> Result<(), HostTransportError> {
         let std_listener = std::net::TcpListener::bind(addr)?;
+        self.listen_std(std_listener)
+    }
+
+    /// Bind and listen on dual-stack `[::]:port` (falling back to `0.0.0.0:port` if IPv6 is unavailable).
+    pub fn listen_dual_stack(&self, port: u16) -> Result<(), HostTransportError> {
+        if let Ok(socket) =
+            socket2::Socket::new(socket2::Domain::IPV6, socket2::Type::STREAM, Some(socket2::Protocol::TCP))
+            && socket.set_only_v6(false).is_ok()
+        {
+            let _ = socket.set_reuse_address(true);
+            let addr = SocketAddr::from(([0u16; 8], port));
+            if socket.bind(&addr.into()).is_ok() && socket.listen(128).is_ok() {
+                return self.listen_std(std::net::TcpListener::from(socket));
+            }
+        }
+        let std_listener = std::net::TcpListener::bind(SocketAddr::from(([0, 0, 0, 0], port)))?;
+        self.listen_std(std_listener)
+    }
+
+    fn listen_std(&self, std_listener: std::net::TcpListener) -> Result<(), HostTransportError> {
         std_listener.set_nonblocking(true)?;
         let port = std_listener.local_addr()?.port();
         let runtime = {
@@ -337,7 +361,13 @@ impl GroupHostTransport {
                             Ok((stream, peer_addr)) => {
                                 spawn_connection(Arc::clone(&inner_ref), stream, peer_addr);
                             }
-                            Err(_) => break,
+                            Err(err) => {
+                                group_warn(&format!("Host: accept error: {err}"));
+                                tokio::select! {
+                                    _ = &mut shutdown_rx => break,
+                                    _ = tokio::time::sleep(Duration::from_millis(50)) => {}
+                                }
+                            }
                         }
                     }
                 }
@@ -378,7 +408,7 @@ impl GroupHostTransport {
         if let Some(handle) = guard.accept_handle.take() {
             handle.abort();
         }
-        guard.abort_handshake(CloseCode::SessionEnded as u16, "session ended");
+        guard.abort_all_handshakes(CloseCode::SessionEnded as u16, "session ended");
         let ids: Vec<MemberId> = guard.members.keys().copied().collect();
         for id in ids {
             if let Some(member) = guard.members.get(&id) {
@@ -521,9 +551,9 @@ fn spawn_connection(inner: Arc<Mutex<HostInner>>, stream: TcpStream, peer_addr: 
                     code: CloseCode::Full as u16,
                     reason: "group full",
                 }
-            } else if guard.handshake.is_some() {
+            } else if guard.handshakes.len() >= 16 {
                 group_warn(&format!(
-                    "Host: refused a connection from {peer_addr} - the handshake of another guest runs"
+                    "Host: refused a connection from {peer_addr} - too many concurrent handshakes"
                 ));
                 AcceptDecision::Refused {
                     code: CloseCode::Busy as u16,
@@ -537,27 +567,27 @@ fn spawn_connection(inner: Arc<Mutex<HostInner>>, stream: TcpStream, peer_addr: 
                 let timeout_handle = guard.runtime.spawn(async move {
                     tokio::time::sleep(Duration::from_millis(timeout_ms)).await;
                     let mut guard = inner_timeout.lock().unwrap_or_else(|e| e.into_inner());
-                    if guard
-                        .handshake
-                        .as_ref()
-                        .is_some_and(|h| h.conn_id == conn_id)
-                    {
+                    if guard.handshakes.contains_key(&conn_id) {
                         guard.fail_handshake(
+                            conn_id,
                             CloseCode::HandshakeTimeout as u16,
                             "handshake timeout",
                         );
                     }
                 });
-                guard.handshake = Some(ActiveHandshake {
+                guard.handshakes.insert(
                     conn_id,
-                    peer_addr,
-                    step: Step::WaitJoin,
-                    reached_peer_message: false,
-                    guest_id: Vec::new(),
-                    session: None,
-                    out_tx: out_tx.clone(),
-                    timeout_handle: Some(timeout_handle),
-                });
+                    ActiveHandshake {
+                        conn_id,
+                        peer_addr,
+                        step: Step::WaitJoin,
+                        reached_peer_message: false,
+                        guest_id: Vec::new(),
+                        session: None,
+                        out_tx: out_tx.clone(),
+                        timeout_handle: Some(timeout_handle),
+                    },
+                );
                 AcceptDecision::Accepted(conn_id)
             }
         };
@@ -695,12 +725,8 @@ fn mark_heard(inner: &Arc<Mutex<HostInner>>, conn_id: u64) {
 
 fn handle_text_frame(inner: &Arc<Mutex<HostInner>>, conn_id: u64) {
     let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
-    if guard
-        .handshake
-        .as_ref()
-        .is_some_and(|h| h.conn_id == conn_id)
-    {
-        guard.fail_handshake(u16::from(WsCloseCode::Unsupported), "binary only");
+    if guard.handshakes.contains_key(&conn_id) {
+        guard.fail_handshake(conn_id, u16::from(WsCloseCode::Unsupported), "binary only");
         return;
     }
     if let Some(member_id) = guard.member_by_conn(conn_id)
@@ -717,16 +743,16 @@ fn handle_text_frame(inner: &Arc<Mutex<HostInner>>, conn_id: u64) {
 
 fn handle_binary_frame(inner: &Arc<Mutex<HostInner>>, conn_id: u64, frame: &[u8]) {
     let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
-    if guard
-        .handshake
-        .as_ref()
-        .is_some_and(|h| h.conn_id == conn_id)
-    {
+    if guard.handshakes.contains_key(&conn_id) {
         if frame.len() > MAX_HANDSHAKE_FRAME_SIZE {
-            guard.fail_handshake(u16::from(WsCloseCode::Size), "handshake frame too large");
+            guard.fail_handshake(
+                conn_id,
+                u16::from(WsCloseCode::Size),
+                "handshake frame too large",
+            );
             return;
         }
-        handle_handshake_frame(&mut guard, inner, frame);
+        handle_handshake_frame(&mut guard, inner, conn_id, frame);
         return;
     }
     if let Some(member_id) = guard.member_by_conn(conn_id) {
@@ -734,8 +760,13 @@ fn handle_binary_frame(inner: &Arc<Mutex<HostInner>>, conn_id: u64, frame: &[u8]
     }
 }
 
-fn handle_handshake_frame(guard: &mut HostInner, inner: &Arc<Mutex<HostInner>>, frame: &[u8]) {
-    let step = guard.handshake.as_ref().map(|h| h.step);
+fn handle_handshake_frame(
+    guard: &mut HostInner,
+    inner: &Arc<Mutex<HostInner>>,
+    conn_id: u64,
+    frame: &[u8],
+) {
+    let step = guard.handshakes.get(&conn_id).map(|h| h.step);
     let Some(step) = step else {
         return;
     };
@@ -744,28 +775,32 @@ fn handle_handshake_frame(guard: &mut HostInner, inner: &Arc<Mutex<HostInner>>, 
         .as_ref()
         .is_some_and(|f| f.type_ == step.expected_type())
     {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "unexpected message");
+        guard.fail_handshake(
+            conn_id,
+            CloseCode::HandshakeFailed as u16,
+            "unexpected message",
+        );
         return;
     }
     let body = parsed.expect("checked above").body;
     match step {
-        Step::WaitJoin => handle_join(guard, &body),
-        Step::WaitPake => handle_pake(guard, &body),
-        Step::WaitConfirm => handle_confirm(guard, inner, &body),
+        Step::WaitJoin => handle_join(guard, conn_id, &body),
+        Step::WaitPake => handle_pake(guard, conn_id, &body),
+        Step::WaitConfirm => handle_confirm(guard, inner, conn_id, &body),
     }
 }
 
-fn handle_join(guard: &mut HostInner, body: &[u8]) {
+fn handle_join(guard: &mut HostInner, conn_id: u64, body: &[u8]) {
     let Ok(join) = decode_join(body) else {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad join");
+        guard.fail_handshake(conn_id, CloseCode::HandshakeFailed as u16, "bad join");
         return;
     };
     if join.version.bytes() != PROTOCOL_VERSION {
-        guard.fail_handshake(CloseCode::VersionMismatch as u16, "version mismatch");
+        guard.fail_handshake(conn_id, CloseCode::VersionMismatch as u16, "version mismatch");
         return;
     }
     let Some(sid) = random_bytes(SID_SIZE) else {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "rng failure");
+        guard.fail_handshake(conn_id, CloseCode::HandshakeFailed as u16, "rng failure");
         return;
     };
     let params = Parameters {
@@ -778,7 +813,7 @@ fn handle_join(guard: &mut HostInner, body: &[u8]) {
     };
     let session = CpaceSession::new(params);
     if session.has_failed() {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad join");
+        guard.fail_handshake(conn_id, CloseCode::HandshakeFailed as u16, "bad join");
         return;
     }
     let hello = Hello {
@@ -788,7 +823,7 @@ fn handle_join(guard: &mut HostInner, body: &[u8]) {
         sid: Blob::from(sid),
     };
     let hello_frame = encode_handshake(HandshakeType::Hello, &encode_hello(&hello));
-    if let Some(handshake) = guard.handshake.as_mut() {
+    if let Some(handshake) = guard.handshakes.get_mut(&conn_id) {
         handshake.guest_id = join.guest_id.bytes().to_vec();
         handshake.session = Some(session);
         handshake.step = Step::WaitPake;
@@ -796,68 +831,74 @@ fn handle_join(guard: &mut HostInner, body: &[u8]) {
     }
 }
 
-fn handle_pake(guard: &mut HostInner, body: &[u8]) {
-    let Some(handshake) = guard.handshake.as_mut() else {
-        return;
-    };
-    let Some(session) = handshake.session.as_mut() else {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad key exchange");
-        return;
-    };
-    let Ok(message) = session.create_message() else {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad key exchange");
-        return;
-    };
-    handshake.reached_peer_message = true;
-    if session.process_peer_message(body).is_err() {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad key exchange");
-        return;
+fn handle_pake(guard: &mut HostInner, conn_id: u64, body: &[u8]) {
+    let mut err_reason: Option<&str> = None;
+    if let Some(handshake) = guard.handshakes.get_mut(&conn_id) {
+        if let Some(session) = handshake.session.as_mut() {
+            if let Ok(message) = session.create_message() {
+                handshake.reached_peer_message = true;
+                if session.process_peer_message(body).is_err() {
+                    err_reason = Some("bad key exchange");
+                } else if let Some(local_confirm) = session.local_confirmation() {
+                    handshake.step = Step::WaitConfirm;
+                    let _ = handshake
+                        .out_tx
+                        .send(OutboundCmd::SendBinary(encode_handshake(
+                            HandshakeType::Pake,
+                            &message,
+                        )));
+                    let _ = handshake
+                        .out_tx
+                        .send(OutboundCmd::SendBinary(encode_handshake(
+                            HandshakeType::Confirm,
+                            &local_confirm,
+                        )));
+                } else {
+                    err_reason = Some("bad key exchange");
+                }
+            } else {
+                err_reason = Some("bad key exchange");
+            }
+        } else {
+            err_reason = Some("bad key exchange");
+        }
     }
-    let Some(local_confirm) = session.local_confirmation() else {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "bad key exchange");
-        return;
-    };
-    handshake.step = Step::WaitConfirm;
-    let _ = handshake
-        .out_tx
-        .send(OutboundCmd::SendBinary(encode_handshake(
-            HandshakeType::Pake,
-            &message,
-        )));
-    let _ = handshake
-        .out_tx
-        .send(OutboundCmd::SendBinary(encode_handshake(
-            HandshakeType::Confirm,
-            &local_confirm,
-        )));
+    if let Some(reason) = err_reason {
+        guard.fail_handshake(conn_id, CloseCode::HandshakeFailed as u16, reason);
+    }
 }
 
-fn handle_confirm(guard: &mut HostInner, inner: &Arc<Mutex<HostInner>>, body: &[u8]) {
+fn handle_confirm(
+    guard: &mut HostInner,
+    inner: &Arc<Mutex<HostInner>>,
+    conn_id: u64,
+    body: &[u8],
+) {
     let verify_ok = {
-        let Some(handshake) = guard.handshake.as_mut() else {
+        let Some(handshake) = guard.handshakes.get_mut(&conn_id) else {
             return;
         };
         let Some(session) = handshake.session.as_mut() else {
-            guard.fail_handshake(CloseCode::HandshakeFailed as u16, "wrong key");
+            guard.fail_handshake(conn_id, CloseCode::HandshakeFailed as u16, "wrong key");
             return;
         };
         session.verify_peer_confirmation(body).is_ok()
     };
     if !verify_ok {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "wrong key");
+        guard.fail_handshake(conn_id, CloseCode::HandshakeFailed as u16, "wrong key");
         return;
     }
     let keys = guard
-        .handshake
-        .as_mut()
+        .handshakes
+        .get_mut(&conn_id)
         .and_then(|h| h.session.as_mut())
         .and_then(|s| s.take_session_keys());
     let Some(keys) = keys else {
-        guard.fail_handshake(CloseCode::HandshakeFailed as u16, "no keys");
+        guard.fail_handshake(conn_id, CloseCode::HandshakeFailed as u16, "no keys");
         return;
     };
 
-    let mut handshake = guard.handshake.take().expect("checked above");
+    let mut handshake = guard.handshakes.remove(&conn_id).expect("checked above");
     if let Some(handle) = handshake.timeout_handle.take() {
         handle.abort();
     }
@@ -985,24 +1026,15 @@ fn on_socket_disconnected(
 ) {
     let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
     let code_val = close_code.unwrap_or(0);
-    if guard
-        .handshake
-        .as_ref()
-        .is_some_and(|h| h.conn_id == conn_id)
-    {
-        let stage = guard.handshake.as_ref().map_or("", |h| h.step.stage_name());
+    if let Some(mut handshake) = guard.handshakes.remove(&conn_id) {
+        let stage = handshake.step.stage_name();
         group_warn(&format!(
             "Host: the guest {peer_addr} left at the stage {stage} - close code {code_val}, reason \"{close_reason}\"; socket error: {socket_error}"
         ));
-        let count_attempt = if let Some(mut handshake) = guard.handshake.take() {
-            if let Some(handle) = handshake.timeout_handle.take() {
-                handle.abort();
-            }
-            handshake.reached_peer_message
-        } else {
-            false
-        };
-        if count_attempt {
+        if let Some(handle) = handshake.timeout_handle.take() {
+            handle.abort();
+        }
+        if handshake.reached_peer_message {
             guard.register_failed_attempt();
         }
         return;

@@ -32,8 +32,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -119,17 +121,21 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
     val current = queue.firstOrNull { it.entryId == currentId }
     val shuffle = player?.shuffle == true
     val upNext = remember(queue, upNextIds, currentId, shuffle) { upNextRows(queue, upNextIds, currentId, shuffle) }
-    val positionMs = if (showClockTimes) rememberPositionMs(core).value else 0L
-    val startTimes = remember(showClockTimes, upNext, current, positionMs) {
+    val startTimes by produceState<List<Long>>(emptyList(), showClockTimes, upNext, current) {
         if (!showClockTimes) {
-            emptyList()
-        } else {
-            val remainingMs = if (current != null) (current.song.durationMs - positionMs).coerceAtLeast(0L) else 0L
-            computeQueueStartTimes(
+            value = emptyList()
+            return@produceState
+        }
+        val durations = upNext.map { it.song.durationMs }
+        while (true) {
+            val pos = core.player.value?.positionMs ?: 0L
+            val remainingMs = if (current != null) (current.song.durationMs - pos).coerceAtLeast(0L) else 0L
+            value = computeQueueStartTimes(
                 nowMs = System.currentTimeMillis(),
                 remainingMs = remainingMs,
-                durationsMs = upNext.map { it.song.durationMs },
+                durationsMs = durations,
             )
+            delay(CLOCK_REFRESH_MS)
         }
     }
     var saving by remember { mutableStateOf(false) }
@@ -315,8 +321,15 @@ fun QueueScreen(core: CoreSession, onOpenGroup: () -> Unit = {}) {
                 customItem(
                     buttonGroupContent = {
                         FilledTonalButton(
-                            onClick = { core.library.setShuffle(!shuffle) },
+                            onClick = {
+                                if (!canControl) {
+                                    core.postMessage(hostControlsText)
+                                } else {
+                                    core.library.setShuffle(!shuffle)
+                                }
+                            },
                             shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.alpha(if (canControl) 1f else DIMMED_ALPHA),
                             // The button shows the mode: the primary colour means that the shuffle is on.
                             colors = if (shuffle) {
                                 ButtonDefaults.buttonColors()
@@ -669,6 +682,8 @@ private fun UpNextRow(
         }
     }
 }
+
+private const val CLOCK_REFRESH_MS = 15_000L
 
 /** Compute estimated epoch millisecond start times for each upcoming queue item. */
 internal fun computeQueueStartTimes(nowMs: Long, remainingMs: Long, durationsMs: List<Long>): List<Long> {

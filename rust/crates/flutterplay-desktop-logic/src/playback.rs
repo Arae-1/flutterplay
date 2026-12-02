@@ -9,8 +9,6 @@ use flutterplay_queue::{ShuffleStyle, shuffled_order};
 use flutterplay_types::Song;
 use rand::Rng;
 
-/// The most songs that one action puts into the queue.
-pub const MAX_LIST_SONGS: i32 = 2000;
 /// The most seconds of the crossfade.
 pub const MAX_CROSSFADE_SECONDS: i32 = 12;
 /// The values of maxStreamBitRate, in kilobits per second.
@@ -40,15 +38,10 @@ pub fn start_index(row: i32) -> usize {
     usize::try_from(row).unwrap_or(0)
 }
 
-/// The window of a list that the library gives (C++ `useList`): the first row that is read, and the start row in the read songs.
-/// A list with more songs than the queue holds gives the songs from the row on. Otherwise it gives the songs from the first one.
-pub fn list_window(total: i32, row: i32) -> (i32, i32) {
-    let first = if total > MAX_LIST_SONGS {
-        row.max(0)
-    } else {
-        0
-    };
-    (first, row - first)
+/// The window of a list that the library gives: the first row that is read, and the start row in the read songs.
+/// The full list is kept so no songs before or after `row` are dropped.
+pub fn list_window(_total: i32, row: i32) -> (i32, i32) {
+    (0, row)
 }
 
 /// What a shuffle play sends (C++ `applySongs`, mode `ShufflePlay`).
@@ -78,8 +71,7 @@ pub fn shuffle_plan<R: Rng + ?Sized>(
 }
 
 /// The songs of a song list (C++ `playSongList`). `is_song[i]` tells whether entry `i` is a song; the other entries are not in the queue.
-/// The result holds the indexes of the songs and the start among them. A list with more songs than the queue holds gives the songs from
-/// the row on, and the start is then the first of them.
+/// The result holds the indexes of all songs and the start among them.
 pub fn song_list_window(is_song: &[bool], row: i32) -> (Vec<usize>, usize) {
     let mut kept = Vec::new();
     let mut start = 0;
@@ -91,14 +83,6 @@ pub fn song_list_window(is_song: &[bool], row: i32) -> (Vec<usize>, usize) {
             start = kept.len();
         }
         kept.push(index);
-    }
-    if kept.len() > MAX_LIST_SONGS as usize {
-        let rest: Vec<usize> = kept
-            .into_iter()
-            .skip(start)
-            .take(MAX_LIST_SONGS as usize)
-            .collect();
-        return (rest, 0);
     }
     (kept, start)
 }
@@ -314,8 +298,8 @@ mod tests {
     }
 
     #[test]
-    fn a_long_list_gives_the_songs_from_the_row_on() {
-        assert_eq!(list_window(2100, 2050), (2050, 0));
+    fn a_long_list_keeps_all_songs_and_preserves_the_row() {
+        assert_eq!(list_window(2100, 2050), (0, 2050));
         assert_eq!(list_window(2100, -4), (0, -4));
     }
 
@@ -356,16 +340,13 @@ mod tests {
     }
 
     #[test]
-    fn a_long_song_list_gives_the_songs_from_the_start_on() {
-        // 2100 songs from the row 2050: the 50 songs from the row on are the list (C++ mid).
+    fn a_long_song_list_keeps_all_songs_without_truncating() {
         let flags = vec![true; 2100];
         let (kept, start) = song_list_window(&flags, 2050);
-        assert_eq!(kept.len(), 50);
-        assert_eq!(kept[0], 2050);
-        assert_eq!(start, 0);
-        // 2100 songs from the row 0: the first 2000 songs.
-        let (first, _) = song_list_window(&flags, 0);
-        assert_eq!(first.len(), MAX_LIST_SONGS as usize);
+        assert_eq!(kept.len(), 2100);
+        assert_eq!(kept[0], 0);
+        assert_eq!(kept[2050], 2050);
+        assert_eq!(start, 2050);
     }
 
     #[test]

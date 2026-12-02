@@ -391,22 +391,26 @@ async fn an_error_body_is_not_stored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_file_that_is_too_small_is_refused() {
-    let s = Setup::new(1, 1).await;
-    let id = "s0-0-0";
-    s.f.server
-        .state
-        .lock()
-        .unwrap()
-        .song_files
-        .insert(id.to_owned(), vec![b'a'; 100]);
-    s.f.pin_album(&Fixture::song_ids(1));
+async fn an_empty_file_is_refused_while_a_small_nonempty_file_succeeds() {
+    let s = Setup::new(2, 1).await;
+    let empty_id = "s0-0-0";
+    let small_id = "s0-0-1";
+    {
+        let mut state = s.f.server.state.lock().unwrap();
+        state.song_files.insert(empty_id.to_owned(), Vec::new());
+        state.song_files.insert(small_id.to_owned(), vec![b'a'; 100]);
+    }
+    s.f.pin_album(&Fixture::song_ids(2));
     assert!(s.run_until_idle().await);
 
-    let file = s.f.file(id).unwrap();
-    assert_eq!(file.state, FileState::Failed);
-    assert_eq!(file.error.code(), OfflineErrorCode::TooSmall);
-    assert!(!file.has_file());
+    let empty = s.f.file(empty_id).unwrap();
+    assert_eq!(empty.state, FileState::Failed);
+    assert_eq!(empty.error.code(), OfflineErrorCode::TooSmall);
+    assert!(!empty.has_file());
+
+    let small = s.f.file(small_id).unwrap();
+    assert_eq!(small.state, FileState::Ready);
+    assert!(small.has_file());
 }
 
 #[tokio::test(flavor = "multi_thread")]

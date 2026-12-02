@@ -26,6 +26,7 @@ import kotlinx.coroutines.guava.future
 import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.MainActivity
 import local.arae.flutterplay.R
+import local.arae.flutterplay.core.LibraryException
 
 /**
  * The foreground service of the playback (ANDROID_ARCHITECTURE.md, section 6.2). It owns the `MediaLibrarySession`, which
@@ -96,10 +97,9 @@ class PlaybackService : MediaLibraryService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
 
-    /** Pause, clear the queue (the core then unloads the file and the notification goes), and end the service now. */
+    /** Pause playback and end the foreground service while preserving the user's queue. */
     private fun stopPlayback() {
         app.core.library.pause()
-        app.core.library.queueClear()
         pauseAllPlayersAndStopSelf()
     }
 
@@ -155,9 +155,13 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = lifecycleScope.future {
-            val items = libraryTree.getChildren(parentId, page, pageSize)
-                ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE, params)
-            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            try {
+                val items = libraryTree.getChildren(parentId, page, pageSize)
+                    ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE, params)
+                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            } catch (_: LibraryException) {
+                LibraryResult.ofError(SessionError.ERROR_UNKNOWN, params)
+            }
         }
 
         override fun onGetItem(
@@ -165,9 +169,13 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             mediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> = lifecycleScope.future {
-            val item = libraryTree.getItem(mediaId)
-                ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
-            LibraryResult.ofItem(item, null)
+            try {
+                val item = libraryTree.getItem(mediaId)
+                    ?: return@future LibraryResult.ofError(SessionError.ERROR_BAD_VALUE)
+                LibraryResult.ofItem(item, null)
+            } catch (_: LibraryException) {
+                LibraryResult.ofError(SessionError.ERROR_UNKNOWN)
+            }
         }
 
         override fun onSearch(
@@ -176,9 +184,13 @@ class PlaybackService : MediaLibraryService() {
             query: String,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<Void>> = lifecycleScope.future {
-            val count = libraryTree.search(query)
-            session.notifySearchResultChanged(browser, query, count, params)
-            LibraryResult.ofVoid(params)
+            try {
+                val count = libraryTree.search(query)
+                session.notifySearchResultChanged(browser, query, count, params)
+                LibraryResult.ofVoid(params)
+            } catch (_: LibraryException) {
+                LibraryResult.ofError(SessionError.ERROR_UNKNOWN, params)
+            }
         }
 
         override fun onGetSearchResult(
@@ -189,8 +201,12 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = lifecycleScope.future {
-            val items = libraryTree.getSearchResult(query, page, pageSize)
-            LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            try {
+                val items = libraryTree.getSearchResult(query, page, pageSize)
+                LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
+            } catch (_: LibraryException) {
+                LibraryResult.ofError(SessionError.ERROR_UNKNOWN, params)
+            }
         }
 
         override fun onSetMediaItems(
@@ -202,11 +218,15 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaItemsWithStartPosition> = lifecycleScope.future {
             val first = mediaItems.firstOrNull()
                 ?: throw IllegalArgumentException("No media items provided.")
-            val played = when {
-                first.mediaId.isNotEmpty() -> libraryTree.playMediaItem(first.mediaId)
-                !first.requestMetadata.searchQuery.isNullOrEmpty() ->
-                    libraryTree.playSearch(first.requestMetadata.searchQuery!!)
-                else -> false
+            val played = try {
+                when {
+                    first.mediaId.isNotEmpty() -> libraryTree.playMediaItem(first.mediaId)
+                    !first.requestMetadata.searchQuery.isNullOrEmpty() ->
+                        libraryTree.playSearch(first.requestMetadata.searchQuery!!)
+                    else -> false
+                }
+            } catch (e: LibraryException) {
+                throw IllegalStateException("Library error while starting playback", e)
             }
             if (!played) {
                 throw UnsupportedOperationException("Unsupported media item: ${first.mediaId}")

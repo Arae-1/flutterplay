@@ -161,33 +161,36 @@ private fun LyricsList(found: LyricsState.Found, position: State<Long>, onSeek: 
     val reducedMotion = LocalReducedMotion.current
     val glideOffset = remember { Animatable(0f) }
     val glideHeight = remember { Animatable(0f) }
-    var lastActiveIndex by remember(found) { mutableStateOf<Int?>(null) }
-    var lastActiveTop by remember(found) { mutableFloatStateOf(0f) }
-    var lastActiveHeight by remember(found) { mutableFloatStateOf(0f) }
+    val lastActive = remember(found) { HighlightMemory() }
 
     LaunchedEffect(current, reducedMotion) {
         val targetIndex = current
         if (targetIndex == null) {
-            lastActiveIndex = null
+            lastActive.index = null
             return@LaunchedEffect
         }
-        val newItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
+        val layoutInfo = listState.layoutInfo
+        val padTop = layoutInfo.beforeContentPadding.toFloat()
+        val newItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == targetIndex }
         if (newItem == null) {
             glideOffset.snapTo(0f)
-            lastActiveIndex = targetIndex
+            lastActive.index = targetIndex
             return@LaunchedEffect
         }
-        val newTop = newItem.offset.toFloat()
+        val newTop = newItem.offset.toFloat() + padTop
         val newHeight = newItem.size.toFloat()
-        val prevIndex = lastActiveIndex
-        if (prevIndex != null && prevIndex != targetIndex && !reducedMotion && lastActiveHeight > 0f) {
-            val visualOldTop = lastActiveTop + glideOffset.value
-            val visualOldHeight = if (glideHeight.isRunning) glideHeight.value else lastActiveHeight
+        val prevIndex = lastActive.index
+        val prevItem = if (prevIndex != null) layoutInfo.visibleItemsInfo.firstOrNull { it.index == prevIndex } else null
+        val prevTop = if (prevItem != null) prevItem.offset.toFloat() + padTop else lastActive.top
+        val prevHeight = if (prevItem != null) prevItem.size.toFloat() else lastActive.height
+        if (prevIndex != null && prevIndex != targetIndex && !reducedMotion && prevHeight > 0f) {
+            val visualOldTop = prevTop + glideOffset.value
+            val visualOldHeight = if (glideHeight.isRunning) glideHeight.value else prevHeight
             glideOffset.snapTo(visualOldTop - newTop)
             glideHeight.snapTo(visualOldHeight)
-            lastActiveIndex = targetIndex
-            lastActiveTop = newTop
-            lastActiveHeight = newHeight
+            lastActive.index = targetIndex
+            lastActive.top = newTop
+            lastActive.height = newHeight
             val spec = spring<Float>(
                 dampingRatio = Spring.DampingRatioNoBouncy,
                 stiffness = Spring.StiffnessMediumLow,
@@ -199,9 +202,9 @@ private fun LyricsList(found: LyricsState.Found, position: State<Long>, onSeek: 
         } else {
             glideOffset.snapTo(0f)
             glideHeight.snapTo(newHeight)
-            lastActiveIndex = targetIndex
-            lastActiveTop = newTop
-            lastActiveHeight = newHeight
+            lastActive.index = targetIndex
+            lastActive.top = newTop
+            lastActive.height = newHeight
         }
     }
 
@@ -209,17 +212,15 @@ private fun LyricsList(found: LyricsState.Found, position: State<Long>, onSeek: 
         val highlightColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = ACTIVE_HIGHLIGHT_ALPHA)
         Canvas(Modifier.fillMaxSize()) {
             val activeIndex = current ?: return@Canvas
-            val item = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
+            val layoutInfo = listState.layoutInfo
+            val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == activeIndex }
             val topPx: Float
             val heightPx: Float
-            if (lastActiveIndex != null && lastActiveIndex != activeIndex && lastActiveHeight > 0f) {
-                topPx = lastActiveTop + glideOffset.value
-                heightPx = if (glideHeight.isRunning) glideHeight.value else lastActiveHeight
+            if (lastActive.index != null && lastActive.index != activeIndex && lastActive.height > 0f) {
+                topPx = lastActive.top + glideOffset.value
+                heightPx = if (glideHeight.isRunning) glideHeight.value else lastActive.height
             } else if (item != null) {
-                lastActiveIndex = activeIndex
-                lastActiveTop = item.offset.toFloat()
-                lastActiveHeight = item.size.toFloat()
-                topPx = item.offset.toFloat() + glideOffset.value
+                topPx = item.offset.toFloat() + layoutInfo.beforeContentPadding.toFloat() + glideOffset.value
                 heightPx = if (glideHeight.isRunning) glideHeight.value else item.size.toFloat()
             } else {
                 return@Canvas
@@ -394,6 +395,12 @@ private fun rememberSyncedPositionMs(
         }
     }
     return fastPosition
+}
+
+private class HighlightMemory {
+    var index: Int? = null
+    var top: Float = 0f
+    var height: Float = 0f
 }
 
 private const val LYRICS_TICK_MS = 50L

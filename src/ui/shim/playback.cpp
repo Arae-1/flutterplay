@@ -3,15 +3,12 @@
 
 #include "ui/shim/recordsdata.h"
 #include "ui/shim/sortspec.h"
-#include "ui/shim/starttrace.h"
 
 #include <KLocalizedString>
 
 #include <QCoreApplication>
 #include <QMetaObject>
 #include <QMetaProperty>
-#include <QQuickItem>
-#include <QQuickWindow>
 
 namespace Flutterplay::Shim
 {
@@ -83,30 +80,6 @@ QString notAvailableOfflineText()
 QString similarSongsFailedText(const QString &detail)
 {
     return i18nc("@info:status", "Similar songs could not be loaded: %1", detail);
-}
-
-void traceBarUpdated(const QVariant &bar)
-{
-    if (!StartTrace::enabled() || !StartTrace::step(StartTrace::Step::BarUpdated)) {
-        return;
-    }
-    auto *item = qobject_cast<QQuickItem *>(bar.value<QObject *>());
-    if (item && item->window()) {
-        // The signal can come from the render thread. The context object makes the call run in this thread.
-        QObject::connect(
-            item->window(),
-            &QQuickWindow::frameSwapped,
-            QCoreApplication::instance(),
-            []() {
-                StartTrace::step(StartTrace::Step::FirstFrame);
-            },
-            Qt::SingleShotConnection);
-    }
-}
-
-void traceCoverShown()
-{
-    StartTrace::step(StartTrace::Step::CoverShown);
 }
 
 void quitApplication()

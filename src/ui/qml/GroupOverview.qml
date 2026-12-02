@@ -50,7 +50,7 @@ Item {
             Layout.fillWidth: true
             visible: root.group.displayAddress !== ""
             text: root.group.displayAddress
-            font.family: "monospace"
+            font.family: Kirigami.Theme.fixedWidthFont.family
             elide: Text.ElideRight
             opacity: 0.7
         }

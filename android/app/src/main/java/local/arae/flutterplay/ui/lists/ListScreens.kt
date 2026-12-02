@@ -57,6 +57,7 @@ import local.arae.flutterplay.ui.common.allItemsStarred
 import local.arae.flutterplay.ui.common.batchFavourite
 import local.arae.flutterplay.ui.common.batchPin
 import local.arae.flutterplay.ui.common.emptyText
+import local.arae.flutterplay.ui.common.rememberPagedSelection
 import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import local.arae.flutterplay.ui.player.NameDialog
@@ -147,9 +148,8 @@ fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, on
     val selection = rememberSelectionState<String>()
     SelectionBackHandler(selection)
     val list = model.list
-    val selectedArtists = remember(list.count, selection.selected) {
-        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
-    }
+    val pagedSelection = rememberPagedSelection(list, selection) { _, item -> item.id }
+    val selectedArtists = remember(list.count, selection.selected) { pagedSelection.items }
     val selectedIds = remember(selectedArtists) { selectedArtists.map { it.id } }
     val selectedFilters = remember(selectedIds) { selectedIds.map { ListFilter(artistId = it) } }
     val title = stringResource(R.string.title_artists)
@@ -161,7 +161,7 @@ fun ArtistsScreen(model: LibraryListViewModel<ArtistRow>, onBack: () -> Unit, on
                 SelectionBar(
                     count = selection.count,
                     onClear = selection::clear,
-                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onSelectAll = pagedSelection::selectAll,
                     onPlay = {
                         actions.playFilters(selectedFilters, sourceLabel = title)
                         selection.clear()
@@ -221,9 +221,8 @@ fun SongsScreen(
     val selection = rememberSelectionState<String>()
     SelectionBackHandler(selection)
     val list = model.list
-    val selectedSongs = remember(list.count, selection.selected) {
-        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
-    }
+    val pagedSelection = rememberPagedSelection(list, selection) { _, item -> item.id }
+    val selectedSongs = remember(list.count, selection.selected) { pagedSelection.items }
     val selectedIds = remember(selectedSongs) { selectedSongs.map { it.id } }
     val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
     ListFrame(
@@ -234,7 +233,7 @@ fun SongsScreen(
                 SelectionBar(
                     count = selection.count,
                     onClear = selection::clear,
-                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onSelectAll = pagedSelection::selectAll,
                     onPlay = {
                         actions.playSongs(selectedIds, 0, sourceLabel = title)
                         selection.clear()
@@ -293,9 +292,8 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
     val selection = rememberSelectionState<String>()
     SelectionBackHandler(selection)
     val list = model.list
-    val selectedNames = remember(list.count, selection.selected) {
-        (0 until list.count).mapNotNull { list[it]?.name }.filter { it in selection.selected }
-    }
+    val pagedSelection = rememberPagedSelection(list, selection) { _, item -> item.name }
+    val selectedNames = remember(list.count, selection.selected) { pagedSelection.items.map { it.name } }
     val selectedFilters = remember(selectedNames) { selectedNames.map { ListFilter(genre = it) } }
     val title = stringResource(R.string.title_genres)
     ListFrame(
@@ -306,7 +304,7 @@ fun GenresScreen(model: LibraryListViewModel<GenreRow>, onBack: () -> Unit, onGe
                 SelectionBar(
                     count = selection.count,
                     onClear = selection::clear,
-                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.name }) },
+                    onSelectAll = pagedSelection::selectAll,
                     onPlay = {
                         actions.playFilters(selectedFilters, sourceLabel = title)
                         selection.clear()
@@ -371,15 +369,14 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
     var menuOpen by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    var sharedTab by rememberSaveable { mutableStateOf(false) }
+    val sharedTab = model.baseFilter.sharedPlaylistsOnly
     val offlineGate = rememberOfflineGate()
     val pinMap by core.pinMap.collectAsStateWithLifecycle()
     val selection = rememberSelectionState<String>()
     SelectionBackHandler(selection)
     val list = model.list
-    val selectedPlaylists = remember(list.count, selection.selected) {
-        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
-    }
+    val pagedSelection = rememberPagedSelection(list, selection) { _, item -> item.id }
+    val selectedPlaylists = remember(list.count, selection.selected) { pagedSelection.items }
     val selectedIds = remember(selectedPlaylists) { selectedPlaylists.map { it.id } }
     val selectedFilters = remember(selectedIds) { selectedIds.map { ListFilter(playlistId = it) } }
     val pinnedPlaylistIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.PLAYLIST }.map { it.second }.toSet() }
@@ -410,7 +407,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                 SelectionBar(
                     count = selection.count,
                     onClear = selection::clear,
-                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onSelectAll = pagedSelection::selectAll,
                     onPlay = {
                         actions.playFilters(selectedFilters, sourceLabel = title)
                         selection.clear()
@@ -445,7 +442,6 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                 Tab(
                     selected = !sharedTab,
                     onClick = {
-                        sharedTab = false
                         selection.clear()
                         model.updateBaseFilter(local.arae.flutterplay.core.ListFilter(ownPlaylistsOnly = true))
                     },
@@ -454,7 +450,6 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                 Tab(
                     selected = sharedTab,
                     onClick = {
-                        sharedTab = true
                         selection.clear()
                         model.updateBaseFilter(local.arae.flutterplay.core.ListFilter(sharedPlaylistsOnly = true))
                     },
@@ -532,9 +527,8 @@ fun AlbumsScreen(model: LibraryListViewModel<AlbumRow>, title: String, onBack: (
     val selection = rememberSelectionState<String>()
     SelectionBackHandler(selection)
     val list = model.list
-    val selectedAlbums = remember(list.count, selection.selected) {
-        (0 until list.count).mapNotNull { list[it] }.filter { it.id in selection.selected }
-    }
+    val pagedSelection = rememberPagedSelection(list, selection) { _, item -> item.id }
+    val selectedAlbums = remember(list.count, selection.selected) { pagedSelection.items }
     val selectedIds = remember(selectedAlbums) { selectedAlbums.map { it.id } }
     val selectedFilters = remember(selectedIds) { selectedIds.map { ListFilter(albumId = it) } }
     val pinnedAlbumIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.ALBUM }.map { it.second }.toSet() }
@@ -546,7 +540,7 @@ fun AlbumsScreen(model: LibraryListViewModel<AlbumRow>, title: String, onBack: (
                 SelectionBar(
                     count = selection.count,
                     onClear = selection::clear,
-                    onSelectAll = { selection.selectAll((0 until list.count).mapNotNull { list[it]?.id }) },
+                    onSelectAll = pagedSelection::selectAll,
                     onPlay = {
                         actions.playFilters(selectedFilters, sourceLabel = title)
                         selection.clear()

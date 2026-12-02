@@ -128,8 +128,8 @@ pub enum PinEffect {
     Unpin,
     /// Send `Command::Pin`.
     Pin,
-    /// Send `Command::Pin` (the core keeps the request) and open the folder dialog.
-    AskFolder,
+    /// Open the folder dialog (and keep the request until the folder is chosen).
+    AskFolder { first_request: bool },
 }
 
 /// What the object does after a folder request.
@@ -139,8 +139,11 @@ pub enum FolderEffect {
     Nothing,
     /// The folder is not usable. Show its text.
     Refused(RootProblem),
-    /// Send `Command::ConfirmFolder`. The core stores the folder and starts the pin that waits.
-    Confirm { directory: String },
+    /// Send `Command::ConfirmFolder` and then `Command::Pin` for each queued request.
+    Confirm {
+        directory: String,
+        pins: Vec<Request>,
+    },
     /// Send `Command::ChangeStorageDirectory`.
     Move { directory: String },
 }
@@ -160,7 +163,7 @@ pub struct Controller {
     songs: HashMap<String, NeededSong>,
     pending_pins: HashMap<String, String>,
     pending_unpins: HashSet<String>,
-    pub request: Option<Request>,
+    pub requests: Vec<Request>,
     active: Vec<FileProgress>,
     /// The number of changes of the pins and of the files. The downloads state carries it.
     downloads_revision: u64,
@@ -195,7 +198,7 @@ impl Controller {
             songs: HashMap::new(),
             pending_pins: HashMap::new(),
             pending_unpins: HashSet::new(),
-            request: None,
+            requests: Vec::new(),
             active: Vec::new(),
             downloads_revision: 0,
             revision: 0,
@@ -306,9 +309,8 @@ impl Controller {
         if !pinned {
             self.pending_unpins.insert(key.clone());
             self.pending_pins.remove(&key);
-            if self.request_matches(&key) {
-                self.request = None;
-            }
+            self.requests
+                .retain(|request| key_of(request.kind, &request.item_id) != key);
             self.bump_revision(&mut changes);
             changes.rows = true;
             return (changes, PinEffect::Unpin);
@@ -322,11 +324,13 @@ impl Controller {
             name: name.to_owned(),
         };
         if !self.storage_chosen {
-            // Only the last request is kept. The dialog of the folder opens.
-            self.request = Some(request);
+            let first_request = self.requests.is_empty();
+            if !self.request_matches(&key) {
+                self.requests.push(request);
+            }
             self.bump_revision(&mut changes);
             changes.rows = true;
-            return (changes, PinEffect::AskFolder);
+            return (changes, PinEffect::AskFolder { first_request });
         }
         self.start_pin(&request, &mut changes);
         (changes, PinEffect::Pin)
@@ -341,9 +345,9 @@ impl Controller {
     }
 
     fn request_matches(&self, key: &str) -> bool {
-        self.request
-            .as_ref()
-            .is_some_and(|request| key_of(request.kind, &request.item_id) == key)
+        self.requests
+            .iter()
+            .any(|request| key_of(request.kind, &request.item_id) == key)
     }
 
     /// A pin failed. Return the name of the item and the error when the message shows. Otherwise return `None`.
@@ -484,7 +488,7 @@ impl Controller {
         self.songs.clear();
         self.pending_pins.clear();
         self.pending_unpins.clear();
-        self.request = None;
+        self.requests.clear();
         self.batch.total = 0;
         self.batch.done = 0;
         self.batch.last_pending = 0;
@@ -643,29 +647,41 @@ impl Controller {
             };
             self.storage_chosen = true;
             changes.storage = true;
-            if let Some(request) = self.request.take() {
-                self.start_pin(&request, &mut changes);
+            let pins = std::mem::take(&mut self.requests);
+            for request in &pins {
+                self.start_pin(request, &mut changes);
             }
             self.bump_revision(&mut changes);
-            return (changes, FolderEffect::Confirm { directory: clean });
+            return (
+                changes,
+                FolderEffect::Confirm {
+                    directory: clean,
+                    pins,
+                },
+            );
         }
-        if let Some(request) = self.request.take() {
-            self.start_pin(&request, &mut changes);
+        if !self.requests.is_empty() {
+            let pins = std::mem::take(&mut self.requests);
+            for request in &pins {
+                self.start_pin(request, &mut changes);
+            }
             self.bump_revision(&mut changes);
             return (
                 changes,
                 FolderEffect::Confirm {
                     directory: String::new(),
+                    pins,
                 },
             );
         }
         (changes, FolderEffect::Nothing)
     }
 
-    /// The user closed the folder dialog. The pin that waited is dropped. Return true when a request was dropped.
+    /// The user closed the folder dialog. All waiting pins are dropped. Return true when requests were dropped.
     pub fn cancel_folder_choice(&mut self) -> (Changes, bool) {
         let mut changes = Changes::default();
-        if self.request.take().is_some() {
+        if !self.requests.is_empty() {
+            self.requests.clear();
             self.bump_revision(&mut changes);
             changes.rows = true;
             return (changes, true);
@@ -779,15 +795,40 @@ mod tests {
         let mut controller = Controller::new("/data/offline");
         controller.apply_stored("", "original", false);
         let (changes, effect) = controller.set_pinned(PinKind::Album, "al1", "Blue", true);
-        assert_eq!(effect, PinEffect::AskFolder);
+        assert_eq!(effect, PinEffect::AskFolder { first_request: true });
         assert!(changes.revision);
         assert!(controller.is_pinned(PinKind::Album, "al1"));
         let (_, effect) = controller.set_pinned(PinKind::Album, "al2", "Red", true);
-        assert_eq!(effect, PinEffect::AskFolder);
+        assert_eq!(effect, PinEffect::AskFolder { first_request: false });
         assert_eq!(
-            controller.request.as_ref().map(|r| r.item_id.as_str()),
-            Some("al2")
+            controller
+                .requests
+                .iter()
+                .map(|r| r.item_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["al1", "al2"]
         );
+        let (_, folder_effect) = controller.confirm_folder("/data/offline", no_problem);
+        assert_eq!(
+            folder_effect,
+            FolderEffect::Confirm {
+                directory: "/data/offline".to_owned(),
+                pins: vec![
+                    Request {
+                        kind: PinKind::Album,
+                        item_id: "al1".to_owned(),
+                        name: "Blue".to_owned(),
+                    },
+                    Request {
+                        kind: PinKind::Album,
+                        item_id: "al2".to_owned(),
+                        name: "Red".to_owned(),
+                    },
+                ],
+            }
+        );
+        assert!(controller.is_pinned(PinKind::Album, "al1"));
+        assert!(controller.is_pinned(PinKind::Album, "al2"));
     }
 
     #[test]
@@ -1003,7 +1044,8 @@ mod tests {
         assert_eq!(
             effect,
             FolderEffect::Confirm {
-                directory: "/mnt/music".to_owned()
+                directory: "/mnt/music".to_owned(),
+                pins: Vec::new(),
             }
         );
         assert!(controller.storage_chosen);

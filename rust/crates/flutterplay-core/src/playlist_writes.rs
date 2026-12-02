@@ -83,15 +83,15 @@ pub(crate) async fn create(
     created.owner = user_name;
     if public && !created.is_public {
         let no_songs: &[String] = &[];
-        if let Err(error) = writer
+        match writer
             .client
             .update_playlist(&created.id, None, Some(true), no_songs, &[])
             .await
         {
-            events.push(Err(CoreError::from(error)));
+            Ok(()) => created.is_public = true,
+            Err(error) => events.push(Err(CoreError::from(error))),
         }
     }
-    created.is_public = public;
     let id = created.id.clone();
     writer
         .write(move |store| {
@@ -217,8 +217,8 @@ pub(crate) async fn remove_at(writer: Writer, id: String, row: usize) -> Playlis
     PlaylistAnswer::done(PlaylistEvent::SongRemoved { id: event_id, name })
 }
 
-/// Move a song in a playlist. The cache changes first. Then the server gets the whole list.
-/// A failure gives only the error. The cache keeps the new order (the C++ `moveSong`).
+/// Move a song in a playlist on the server and then in the local cache.
+/// A failure leaves the local cache unchanged and returns the error.
 /// No event is sent for a move that works.
 pub(crate) async fn move_song(
     writer: Writer,
@@ -226,7 +226,7 @@ pub(crate) async fn move_song(
     from: usize,
     to: usize,
 ) -> PlaylistAnswer {
-    let written = writer
+    let planned = writer
         .write(move |store| {
             let mut ids = store.playlist_song_ids(&id)?;
             if from >= ids.len() || to >= ids.len() || from == to {
@@ -234,21 +234,23 @@ pub(crate) async fn move_song(
             }
             let song = ids.remove(from);
             ids.insert(to, song);
-            store.set_playlist_songs(&id, &ids)?;
             Ok((id, ids))
         })
         .await;
-    let Some((id, ids)) = written.filter(|(_, ids)| !ids.is_empty()) else {
+    let Some((id, ids)) = planned.filter(|(_, ids)| !ids.is_empty()) else {
         return PlaylistAnswer::default();
     };
-    let mut answer = PlaylistAnswer {
+    if let Err(error) = writer.client.replace_playlist_songs(&id, &ids).await {
+        return PlaylistAnswer::failed(error);
+    }
+    let id_for_cache = id;
+    writer
+        .write(move |store| store.set_playlist_songs(&id_for_cache, &ids))
+        .await;
+    PlaylistAnswer {
         touched: true,
         events: Vec::new(),
-    };
-    if let Err(error) = writer.client.replace_playlist_songs(&id, &ids).await {
-        answer.events.push(Err(CoreError::from(error)));
     }
-    answer
 }
 
 /// Delete a playlist on the server and in the cache. The event has the stored name. It is empty when the cache has none.

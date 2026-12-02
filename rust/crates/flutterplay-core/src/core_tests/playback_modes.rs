@@ -49,8 +49,8 @@ fn the_play_modes_reach_the_player_state_and_the_repeat_count_is_limited() {
 
     harness.core.send(Command::SetRepeatCount(99));
     harness.until("the count is at most 10", |h| h.player.repeat_count == 10);
-    harness.core.send(Command::SetRepeatCount(0));
-    harness.until("the count is at least 1", |h| h.player.repeat_count == 1);
+    harness.core.send(Command::SetRepeatCount(-1));
+    harness.until("the count is at least 0", |h| h.player.repeat_count == 0);
     harness.core.send(Command::SetRepeatCount(5));
     harness.until("the count is 5", |h| h.player.repeat_count == 5);
 

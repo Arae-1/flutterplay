@@ -15,6 +15,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import local.arae.flutterplay.R
 import local.arae.flutterplay.ui.common.ListTag
@@ -31,6 +32,7 @@ class LibraryViewModel(core: CoreSession) : ViewModel() {
 
     init {
         viewModelScope.launch { newest.load(force = false) }
+        viewModelScope.launch { core.playableOnly.drop(1).collect { newest.load(force = false) } }
     }
 }
 

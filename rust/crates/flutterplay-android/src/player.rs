@@ -3,7 +3,8 @@
 //! The core calls it through the `AudioPlayer` trait of `flutterplay_platform`. This module joins the two.
 //! The events go the other way: Kotlin calls the methods of `PlayerEventSink`, and the sink gives them to the core.
 
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
 use flutterplay_platform::{
     AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
@@ -33,6 +34,8 @@ pub struct LoadSpec {
     pub next: Option<NextTrackSpec>,
     /// The key of the audio cache for this stream. It is empty when the stream shall not be cached (a local file, a stream that starts at an offset).
     pub cache_key: String,
+    /// True when the stream is an internet radio station (may use plain HTTP on a third-party host).
+    pub is_radio: bool,
 }
 
 /// The state of the audio engine that Kotlin reports.
@@ -81,6 +84,7 @@ impl From<LoadRequest> for LoadSpec {
             replaygain_db: request.replaygain_db,
             next: request.next.map(NextTrackSpec::from),
             cache_key: request.cache_key,
+            is_radio: false,
         }
     }
 }
@@ -147,16 +151,28 @@ impl PlayerEventSink {
 }
 
 /// Gives the player of Kotlin to the core.
-pub(crate) struct AudioBridge(Arc<dyn ForeignAudioPlayer>);
+pub(crate) struct AudioBridge {
+    player: Arc<dyn ForeignAudioPlayer>,
+    radio_urls: Arc<Mutex<HashSet<String>>>,
+}
 
 impl AudioBridge {
     /// Attach the sink of the core to the player of Kotlin, and return the player for the core.
+    #[cfg(test)]
     pub(crate) fn attach(
         player: Arc<dyn ForeignAudioPlayer>,
         events: Arc<dyn PlayerEvents>,
     ) -> Arc<dyn AudioPlayer> {
+        Self::attach_with_radio_urls(player, events, Arc::default())
+    }
+
+    pub(crate) fn attach_with_radio_urls(
+        player: Arc<dyn ForeignAudioPlayer>,
+        events: Arc<dyn PlayerEvents>,
+        radio_urls: Arc<Mutex<HashSet<String>>>,
+    ) -> Arc<dyn AudioPlayer> {
         player.attach(Arc::new(PlayerEventSink { events }));
-        Arc::new(Self(player))
+        Arc::new(Self { player, radio_urls })
     }
 }
 
@@ -174,34 +190,40 @@ impl AudioPlayer for AudioBridge {
         }
     }
     fn load(&self, request: LoadRequest) {
-        self.0.load(request.into());
+        let mut spec = LoadSpec::from(request);
+        spec.is_radio = self
+            .radio_urls
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .contains(&spec.url);
+        self.player.load(spec);
     }
     fn set_paused(&self, paused: bool) {
-        self.0.set_paused(paused);
+        self.player.set_paused(paused);
     }
     fn seek(&self, position_ms: u64) {
-        self.0.seek(position_ms);
+        self.player.seek(position_ms);
     }
     fn set_speed(&self, speed: f64) {
-        self.0.set_speed(speed);
+        self.player.set_speed(speed);
     }
     fn set_pitch_correction(&self, enabled: bool) {
-        self.0.set_pitch_correction(enabled);
+        self.player.set_pitch_correction(enabled);
     }
     fn set_volume(&self, volume: f32) {
-        self.0.set_volume(volume);
+        self.player.set_volume(volume);
     }
     fn set_gain(&self, gain_db: f64) {
-        self.0.set_gain(gain_db);
+        self.player.set_gain(gain_db);
     }
     fn set_equalizer(&self, eq: Option<EqSettings>) {
-        self.0.set_equalizer(eq.as_ref().map(EqSettingsView::from));
+        self.player.set_equalizer(eq.as_ref().map(EqSettingsView::from));
     }
     fn set_next(&self, next: Option<NextTrack>) {
-        self.0.set_next(next.map(NextTrackSpec::from));
+        self.player.set_next(next.map(NextTrackSpec::from));
     }
     fn can_seek_to(&self, position_ms: u64) -> bool {
-        self.0.can_seek_to(position_ms)
+        self.player.can_seek_to(position_ms)
     }
 }
 

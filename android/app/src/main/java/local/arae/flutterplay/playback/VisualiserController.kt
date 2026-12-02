@@ -29,7 +29,7 @@ data class VisualiserFrame(
  * Only enables PCM analysis and runs the smoothing ticker while the visualiser is enabled and visible on screen.
  */
 class VisualiserController(
-    private val processor: AnalysisAudioProcessor,
+    private val processors: List<AnalysisAudioProcessor>,
     private val settingsFlow: Flow<VisualiserSettings>,
     private val playingFlow: Flow<Boolean>,
     private val settingsRepo: SettingsRepository,
@@ -43,7 +43,8 @@ class VisualiserController(
     private val barSmoother = BarSmoother()
     private val waveform = WaveformBuffer()
     private val bandDb = FloatArray(SpectrumAnalyzer.BANDS) { SpectrumAnalyzer.SILENCE_DB }
-    private var lastSeq = -1L
+    private val tempBandDb = FloatArray(SpectrumAnalyzer.BANDS) { SpectrumAnalyzer.SILENCE_DB }
+    private val lastSeqs = LongArray(processors.size) { -1L }
     private var tickerJob: Job? = null
 
     fun setWatching(watching: Boolean) {
@@ -69,13 +70,14 @@ class VisualiserController(
                 ActiveConfig(settings, playing, watching, reduced)
             }.collect { cfg ->
                 val active = cfg.settings.enabled && cfg.watching
-                processor.enabled = active && cfg.playing
+                val enableAnalysis = active && cfg.playing
+                processors.forEach { it.enabled = enableAnalysis }
                 tickerJob?.cancel()
                 tickerJob = null
                 if (!active) {
                     barSmoother.reset()
                     waveform.reset()
-                    lastSeq = -1L
+                    lastSeqs.fill(-1L)
                     frameState.value = VisualiserFrame()
                     return@collect
                 }
@@ -88,14 +90,7 @@ class VisualiserController(
                         lastMs = nowMs
 
                         if (cfg.playing) {
-                            val snap = processor.readSnapshot(bandDb)
-                            if (snap.sequence != lastSeq) {
-                                lastSeq = snap.sequence
-                                barSmoother.update(bandDb, dtSeconds, cfg.settings.sensitivityDb)
-                                waveform.push(snap.min, snap.max)
-                            } else {
-                                barSmoother.update(bandDb, dtSeconds, cfg.settings.sensitivityDb)
-                            }
+                            sampleActiveProcessors(dtSeconds, cfg.settings.sensitivityDb)
                             frameState.value = VisualiserFrame(
                                 bars = barSmoother.toList(),
                                 waveformMin = waveform.minList(),
@@ -117,6 +112,34 @@ class VisualiserController(
                     }
                 }
             }
+        }
+    }
+
+    private fun sampleActiveProcessors(dtSeconds: Double, sensitivityDb: Float) {
+        var updatedCount = 0
+        var minPeak = 0f
+        var maxPeak = 0f
+        for (i in processors.indices) {
+            val snap = processors[i].readSnapshot(tempBandDb)
+            if (snap.sequence != lastSeqs[i]) {
+                lastSeqs[i] = snap.sequence
+                if (updatedCount == 0) {
+                    System.arraycopy(tempBandDb, 0, bandDb, 0, SpectrumAnalyzer.BANDS)
+                    minPeak = snap.min
+                    maxPeak = snap.max
+                } else {
+                    for (b in 0 until SpectrumAnalyzer.BANDS) {
+                        bandDb[b] = (bandDb[b] * updatedCount + tempBandDb[b]) / (updatedCount + 1)
+                    }
+                    minPeak = minOf(minPeak, snap.min)
+                    maxPeak = maxOf(maxPeak, snap.max)
+                }
+                updatedCount++
+            }
+        }
+        barSmoother.update(bandDb, dtSeconds, sensitivityDb)
+        if (updatedCount > 0) {
+            waveform.push(minPeak, maxPeak)
         }
     }
 

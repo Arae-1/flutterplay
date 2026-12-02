@@ -226,6 +226,7 @@ impl SharedSender {
         let config = NotifierConfig {
             app_name: "Flutterplay".to_owned(),
             desktop_entry: "local.arae.flutterplay".to_owned(),
+            icon_name: "local.arae.flutterplay".to_owned(),
             image_dir,
         };
         let address = address.map(str::to_owned);

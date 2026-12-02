@@ -59,6 +59,11 @@ Kirigami.Page {
             id: selection
 
             itemCount: list.count
+            model: Radio
+            idForIndex: i => {
+                const s = Radio.item(i);
+                return s ? s.id : "";
+            }
         }
 
         Keys.onPressed: event => {

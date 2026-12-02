@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import local.arae.flutterplay.core.AppPaths
 import local.arae.flutterplay.core.OfflineKindView
+import local.arae.flutterplay.data.AppSettings
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.data.KeystoreSecretStore
 import local.arae.flutterplay.data.SettingsRepository
@@ -45,7 +46,9 @@ import local.arae.flutterplay.group.NsdGroupBrowser
 import local.arae.flutterplay.group.NsdGroupPublisher
 import local.arae.flutterplay.network.NetworkMeter
 import local.arae.flutterplay.network.createHttpClient
+import local.arae.flutterplay.network.createRadioHttpClient
 import local.arae.flutterplay.playback.AudioCache
+import local.arae.flutterplay.playback.AudioFocusController
 import local.arae.flutterplay.ui.common.CoverInterceptor
 import local.arae.flutterplay.playback.CoreSessionPlayer
 import local.arae.flutterplay.playback.ExoAudioPlayer
@@ -122,14 +125,30 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
     private var coverCacheInstance: DiskCache? = null
 
     /**
-     * The disk cache of the covers. Rebuilt immediately when [AppSettings.cacheLimitMib] changes.
+     * The disk cache of the covers. Initialized asynchronously off the main thread in [onCreate]
+     * and rebuilt immediately when [AppSettings.cacheLimitMib] changes.
      */
     val coverCache: DiskCache
         get() = coverCacheInstance ?: synchronized(coverCacheLock) {
             coverCacheInstance ?: buildCoverCache(
-                runBlocking { settings.settings.filterNotNull().first().cacheLimitMib },
+                settings.settings.value?.cacheLimitMib ?: AppSettings.DEFAULT_CACHE_MIB,
             ).also { coverCacheInstance = it }
         }
+
+    private fun ensureCoverCache(limitMib: Int) {
+        val rebuild = synchronized(coverCacheLock) {
+            val current = coverCacheInstance
+            if (current == null) {
+                coverCacheInstance = buildCoverCache(limitMib)
+                false
+            } else {
+                limitMib != AppSettings.DEFAULT_CACHE_MIB
+            }
+        }
+        if (rebuild) {
+            updateCoverCacheLimit(limitMib)
+        }
+    }
 
     private fun buildCoverCache(limitMib: Int): DiskCache =
         DiskCache.Builder()
@@ -161,6 +180,11 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
     /** The OkHttp client of the app, with the rule for plain HTTP. */
     val httpClient by lazy { createHttpClient(core.requestPolicy) }
 
+    /** The OkHttp client for internet radio streams, allowing third-party plain HTTP and redirects. */
+    val radioHttpClient by lazy { createRadioHttpClient() }
+
+    private lateinit var audioFocus: AudioFocusController
+
     override fun onCreate() {
         super.onCreate()
         // The TLS verifier shall be ready before the core starts: the HTTP client of the core creates it at the start.
@@ -171,16 +195,29 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
             configDir = filesDir.resolve("config").path,
             downloadDir = filesDir.resolve("downloads").path,
         )
+        audioFocus = AudioFocusController(
+            context = this,
+            onPause = { core.library.pause() },
+            onResume = { core.library.resume() },
+            onDuck = { ducked ->
+                audio.setDucked(ducked)
+                secondaryAudio.setDucked(ducked)
+            },
+        )
         audio = ExoAudioPlayer(
             context = this,
             callFactory = { httpClient },
+            radioCallFactory = { radioHttpClient },
             audioCache = audioCache,
+            audioFocus = audioFocus,
             onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
         )
         secondaryAudio = ExoAudioPlayer(
             context = this,
             callFactory = { httpClient },
+            radioCallFactory = { radioHttpClient },
             audioCache = audioCache,
+            audioFocus = audioFocus,
             onEngineChoice = { playing -> if (playing) core.library.resume() else core.library.pause() },
         )
         core = CoreSession(
@@ -192,6 +229,9 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
             discoveryBrowser = NsdGroupBrowser(this),
         )
         settings = SettingsRepository(this)
+        scope.launch(Dispatchers.IO) {
+            ensureCoverCache(settings.settings.filterNotNull().first().cacheLimitMib)
+        }
         networkMeter = NetworkMeter(this, scope)
         // The core keeps one limit and one format, and takes both in one call. The app sends the set for the network that is active now, at the start
         // and at each change of the settings or the network. The core applies it to the next stream request, so the song that plays goes on.
@@ -203,7 +243,7 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
         startAudioOptions(scope)
         widgetUpdater = PlaybackWidgetUpdater(this, core, scope).also { it.start() }
         visualiser = VisualiserController(
-            processor = audio.analysisProcessor,
+            processors = listOf(audio.analysisProcessor, secondaryAudio.analysisProcessor),
             settingsFlow = settings.settings.filterNotNull().map { it.visualiser },
             playingFlow = core.player.map { it?.playing == true },
             settingsRepo = settings,
@@ -288,8 +328,14 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
             settingsFlow.map { it.audioCacheLimitMib }.distinctUntilChanged().drop(1)
                 .collect { withContext(Dispatchers.IO) { audioCache.updateLimit(it) } }
         }
-        // The core does not store the manual mode. The value of the start is the saved choice.
-        scope.launch { if (settingsFlow.first().manualOffline) core.library.setOfflineMode(true) }
+        // The core does not store the manual mode. Apply the saved choice at start and whenever settings change (e.g. reset or backup import).
+        scope.launch {
+            settingsFlow.map { it.manualOffline }.distinctUntilChanged().collect { manual ->
+                if (manual || core.offline.value.kind == OfflineKindView.MANUAL) {
+                    core.library.setOfflineMode(manual)
+                }
+            }
+        }
         // A network loss switches immediately to automatic offline mode (unless already offline or in a group).
         scope.launch {
             networkMeter.lost.collect {

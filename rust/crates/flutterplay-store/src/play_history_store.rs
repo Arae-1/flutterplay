@@ -58,11 +58,10 @@ impl<'a> PlayHistoryStore<'a> {
         Self { library }
     }
 
-    /// Add a play and remove plays above `MAX_ENTRIES` in one transaction.
+    /// Add a play to `play_history` without deleting older entries.
     pub fn add(&self, song: &Song, played_at_ms: i64) -> StoreResult<()> {
         let conn = self.library.connection()?;
-        let tx = conn.unchecked_transaction()?;
-        tx.execute(
+        conn.execute(
             "INSERT INTO play_history(played_at, song_id, title, album_id, album_name, artist_id, artist_name, \
              duration_ms, year, cover_art_id, title_key, artist_key, album_key) \
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
@@ -82,11 +81,20 @@ impl<'a> PlayHistoryStore<'a> {
                 sort_text(&song.album_name),
             ],
         )?;
-        tx.execute(
-            "DELETE FROM play_history WHERE id <= (SELECT id FROM play_history ORDER BY id DESC LIMIT 1 OFFSET ?1)",
-            [Self::MAX_ENTRIES],
-        )?;
-        tx.commit()?;
+        Ok(())
+    }
+
+    /// Remove the oldest plays beyond `max_entries`.
+    pub fn trim_to(&self, max_entries: i32) -> StoreResult<()> {
+        let conn = self.library.connection()?;
+        if max_entries <= 0 {
+            conn.execute("DELETE FROM play_history", [])?;
+        } else {
+            conn.execute(
+                "DELETE FROM play_history WHERE id <= (SELECT id FROM play_history ORDER BY id DESC LIMIT 1 OFFSET ?1)",
+                [max_entries],
+            )?;
+        }
         Ok(())
     }
 

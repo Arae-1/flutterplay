@@ -142,6 +142,7 @@ struct State {
     actions: Vec<(String, String)>,
     /// The active trigger of each action that has one.
     triggers: HashMap<String, String>,
+    bind_scheduled: bool,
     change_handler: Option<Arc<dyn Fn(ShortcutBinding) + Send + Sync>>,
     activation_handler: Option<Arc<dyn Fn(ShortcutActivation) + Send + Sync>>,
 }
@@ -532,7 +533,7 @@ impl Shortcuts for PortalShortcuts {
         if !self.is_available() {
             return;
         }
-        {
+        let should_spawn = {
             let mut state = lock(&self.inner.state);
             match state.actions.iter_mut().find(|(id, _)| id == action_id) {
                 Some(entry) => entry.1 = description.to_owned(),
@@ -540,11 +541,21 @@ impl Shortcuts for PortalShortcuts {
                     .actions
                     .push((action_id.to_owned(), description.to_owned())),
             }
+            if state.bind_scheduled {
+                false
+            } else {
+                state.bind_scheduled = true;
+                true
+            }
+        };
+        if should_spawn {
+            let inner = Arc::clone(&self.inner);
+            self.handle.spawn(async move {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                lock(&inner.state).bind_scheduled = false;
+                let _ = inner.bind(None).await;
+            });
         }
-        let inner = Arc::clone(&self.inner);
-        self.handle.spawn(async move {
-            let _ = inner.bind(None).await;
-        });
     }
 
     fn shortcut(&self, action_id: &str) -> String {
@@ -556,12 +567,17 @@ impl Shortcuts for PortalShortcuts {
     }
 
     fn set_shortcut(&self, action_id: &str, sequence: &str) -> bool {
-        let trigger = portal_trigger(sequence);
+        let clearing = sequence.trim().is_empty();
+        let trigger = if clearing {
+            String::new()
+        } else {
+            portal_trigger(sequence)
+        };
         let known = lock(&self.inner.state)
             .actions
             .iter()
             .any(|(id, _)| id == action_id);
-        if !self.is_available() || !known || trigger.is_empty() {
+        if !self.is_available() || !known || (!clearing && trigger.is_empty()) {
             return false;
         }
         let inner = Arc::clone(&self.inner);

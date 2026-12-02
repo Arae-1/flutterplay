@@ -368,12 +368,26 @@ impl SubsonicClient {
         query: &str,
         count: i32,
     ) -> impl Future<Output = ApiResult<SearchResults>> + Send + use<> {
+        self.search_page(query, count, 0)
+    }
+
+    /// Search the artists, albums, and songs on the server with pagination.
+    pub fn search_page(
+        &self,
+        query: &str,
+        count: i32,
+        offset: i32,
+    ) -> impl Future<Output = ApiResult<SearchResults>> + Send + use<> {
         let mut parameters = Query::new();
         parameters.add("query", query);
-        let count = count.to_string();
+        let count = count.max(1).to_string();
+        let offset = offset.max(0).to_string();
         parameters.add("artistCount", count.as_str());
         parameters.add("albumCount", count.as_str());
         parameters.add("songCount", count.as_str());
+        parameters.add("artistOffset", offset.as_str());
+        parameters.add("albumOffset", offset.as_str());
+        parameters.add("songOffset", offset.as_str());
         self.call("search3", &parameters, parser::parse_search_results)
     }
 

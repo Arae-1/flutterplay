@@ -234,7 +234,7 @@ fun DownloadsScreen(
                             when (row.kind) {
                                 PinKindView.ALBUM -> onOpenAlbum(row.id)
                                 PinKindView.PLAYLIST -> onOpenPlaylist(row.id)
-                                PinKindView.SONG -> Unit
+                                PinKindView.SONG -> actions.playSongs(listOf(row.id), 0, sourceLabel = title)
                             }
                         },
                         onLongClick = selection.onLongClick(key),

@@ -26,6 +26,7 @@ import local.arae.flutterplay.ui.common.SelectionBar
 import local.arae.flutterplay.ui.common.allItemsStarred
 import local.arae.flutterplay.ui.common.batchFavourite
 import local.arae.flutterplay.ui.common.batchPin
+import local.arae.flutterplay.ui.common.rememberPagedSelection
 import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import androidx.compose.ui.Modifier
@@ -101,15 +102,13 @@ fun FavouritesScreen(
     val selection = rememberSelectionState<FavKey>()
     SelectionBackHandler(selection)
 
-    val selectedArtists = remember(model.artists.count, selection.selected) {
-        (0 until model.artists.count).mapNotNull { model.artists[it] }.filter { FavKey.Artist(it.id) in selection.selected }
-    }
-    val selectedAlbums = remember(model.albums.count, selection.selected) {
-        (0 until model.albums.count).mapNotNull { model.albums[it] }.filter { FavKey.Album(it.id) in selection.selected }
-    }
-    val selectedSongs = remember(model.songs.count, selection.selected) {
-        (0 until model.songs.count).mapNotNull { model.songs[it] }.filter { FavKey.Song(it.id) in selection.selected }
-    }
+    val artistsSelection = rememberPagedSelection(model.artists, selection) { _, item -> FavKey.Artist(item.id) }
+    val albumsSelection = rememberPagedSelection(model.albums, selection) { _, item -> FavKey.Album(item.id) }
+    val songsSelection = rememberPagedSelection(model.songs, selection) { _, item -> FavKey.Song(item.id) }
+
+    val selectedArtists = remember(model.artists.count, selection.selected) { artistsSelection.items }
+    val selectedAlbums = remember(model.albums.count, selection.selected) { albumsSelection.items }
+    val selectedSongs = remember(model.songs.count, selection.selected) { songsSelection.items }
 
     suspend fun resolveSongIds(): List<String> {
         val artistIds = selectedArtists.flatMap {
@@ -138,12 +137,12 @@ fun FavouritesScreen(
                 count = selection.count,
                 onClear = selection::clear,
                 onSelectAll = {
-                    val keys = buildList {
-                        for (i in 0 until model.artists.count) model.artists[i]?.let { add(FavKey.Artist(it.id)) }
-                        for (i in 0 until model.albums.count) model.albums[i]?.let { add(FavKey.Album(it.id)) }
-                        for (i in 0 until model.songs.count) model.songs[i]?.let { add(FavKey.Song(it.id)) }
+                    scope.launch {
+                        val keys = artistsSelection.cacheItems(model.artists.allItems()) +
+                            albumsSelection.cacheItems(model.albums.allItems()) +
+                            songsSelection.cacheItems(model.songs.allItems())
+                        selection.selectAll(keys)
                     }
-                    selection.selectAll(keys)
                 },
                 onPlay = {
                     scope.launch {

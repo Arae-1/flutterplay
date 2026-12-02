@@ -2,7 +2,6 @@
 //! High-level group playback coordinator (`groupplayback.*` of the C++ code).
 
 use std::collections::HashSet;
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -1657,11 +1656,11 @@ impl<C: Clock + Clone + Send + Sync + 'static> GroupPlayback<C> {
     }
 
     pub fn min_latency_offset_ms() -> i32 {
-        -500
+        -2000
     }
 
     pub fn max_latency_offset_ms() -> i32 {
-        500
+        2000
     }
 
     pub fn latency_offset_ms(&self) -> i32 {
@@ -1756,8 +1755,7 @@ impl<C: Clock + Clone + Send + Sync + 'static> GroupPlayback<C> {
         else {
             return false;
         };
-        let addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), port);
-        if transport.listen(addr).is_err() {
+        if transport.listen_dual_stack(port).is_err() {
             return false;
         }
 
@@ -1989,7 +1987,7 @@ impl<C: Clock + Clone + Send + Sync + 'static> GroupPlayback<C> {
             guard.emit(GroupPlaybackEvent::Suggested(songs.len()));
             return;
         }
-        if placement == Placement::AfterCurrent {
+        if matches!(placement, Placement::AfterCurrent | Placement::Front) {
             for song in songs.iter().rev() {
                 let mut cmd = command_of(CommandKind::Add);
                 cmd.song = to_song_info(song);
@@ -2072,12 +2070,25 @@ fn from_queue_repeat(repeat: QueueRepeatMode) -> RepeatMode {
     }
 }
 
+fn truncate_text(text: &str, max_units: usize) -> Text {
+    let mut units = Vec::new();
+    for ch in text.chars() {
+        let len = ch.len_utf16();
+        if units.len() + len > max_units {
+            break;
+        }
+        let mut buf = [0u16; 2];
+        units.extend_from_slice(ch.encode_utf16(&mut buf));
+    }
+    Text::from_units(units)
+}
+
 fn to_song_info(song: &Song) -> SongInfo {
     SongInfo {
         song_id: Text::from(song.id.as_str()),
-        title: Text::from(song.title.as_str()),
-        artist: Text::from(song.artist_name.as_str()),
-        album: Text::from(song.album_name.as_str()),
+        title: truncate_text(&song.title, limits::MAX_TEXT_CHARS),
+        artist: truncate_text(&song.artist_name, limits::MAX_TEXT_CHARS),
+        album: truncate_text(&song.album_name, limits::MAX_TEXT_CHARS),
         duration_ms: song.duration_ms.clamp(0, limits::MAX_SONG_DURATION_MS),
     }
 }

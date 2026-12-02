@@ -182,8 +182,12 @@ fun OverflowSheet(
             ) {
                 Switch(checked = pin.checked, onCheckedChange = null)
             }
-            SheetRow(icon = R.drawable.ic_album, label = stringResource(R.string.song_go_to_album), onClick = onAlbum)
-            SheetRow(icon = R.drawable.ic_person, label = stringResource(R.string.song_go_to_artist), onClick = onArtist)
+            if (row.song.albumId.isNotEmpty()) {
+                SheetRow(icon = R.drawable.ic_album, label = stringResource(R.string.song_go_to_album), onClick = onAlbum)
+            }
+            if (row.song.artistId.isNotEmpty()) {
+                SheetRow(icon = R.drawable.ic_person, label = stringResource(R.string.song_go_to_artist), onClick = onArtist)
+            }
             SheetRow(
                 icon = R.drawable.ic_equalizer,
                 label = stringResource(R.string.settings_equalizer),

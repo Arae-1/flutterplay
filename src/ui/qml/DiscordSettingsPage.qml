@@ -73,7 +73,8 @@ SettingsPage {
             Layout.minimumWidth: Kirigami.Units.gridUnit * 18
             inputMethodHints: Qt.ImhDigitsOnly | Qt.ImhNoPredictiveText
             text: Discord.applicationId
-            onEditingFinished: Discord.applicationId = text
+            onTextEdited: Discord.applicationId = text.trim()
+            onEditingFinished: Discord.applicationId = text.trim()
         }
 
         QQC2.TextField {

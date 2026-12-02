@@ -111,7 +111,7 @@ class PlaybackTileService : TileService() {
         val playing = app.core.player.value?.playing == true
         if (playing) {
             app.core.library.pause()
-        } else {
+        } else if (app.core.queue.value.isNotEmpty()) {
             if (app.playbackSessionToken == null) {
                 runCatching {
                     startForegroundService(Intent(this, PlaybackService::class.java))

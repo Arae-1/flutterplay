@@ -43,24 +43,24 @@ sealed interface MediaId {
     }
 
     data class Album(val id: String) : MediaId {
-        override fun encode(): String = "$PREFIX_ALBUM$id"
+        override fun encode(): String = "$PREFIX_ALBUM${escapeId(id)}"
     }
 
     data class Artist(val id: String) : MediaId {
-        override fun encode(): String = "$PREFIX_ARTIST$id"
+        override fun encode(): String = "$PREFIX_ARTIST${escapeId(id)}"
     }
 
     data class Playlist(val id: String) : MediaId {
-        override fun encode(): String = "$PREFIX_PLAYLIST$id"
+        override fun encode(): String = "$PREFIX_PLAYLIST${escapeId(id)}"
     }
 
     data class Song(val id: String, val context: SongContext? = null) : MediaId {
         override fun encode(): String = when (context) {
-            null -> "$PREFIX_SONG$id"
-            SongContext.Favourites -> "${PREFIX_SONG}favourites:$id"
-            is SongContext.Album -> "${PREFIX_SONG}album:${context.albumId}:$id"
-            is SongContext.Artist -> "${PREFIX_SONG}artist:${context.artistId}:$id"
-            is SongContext.Playlist -> "${PREFIX_SONG}playlist:${context.playlistId}:$id"
+            null -> "$PREFIX_SONG${escapeId(id)}"
+            SongContext.Favourites -> "${PREFIX_SONG}favourites:${escapeId(id)}"
+            is SongContext.Album -> "${PREFIX_SONG}album:${escapeId(context.albumId)}:${escapeId(id)}"
+            is SongContext.Artist -> "${PREFIX_SONG}artist:${escapeId(context.artistId)}:${escapeId(id)}"
+            is SongContext.Playlist -> "${PREFIX_SONG}playlist:${escapeId(context.playlistId)}:${escapeId(id)}"
         }
     }
 
@@ -74,9 +74,9 @@ sealed interface MediaId {
         fun parse(raw: String): MediaId? = when {
             raw == ROOT_ID -> Root
             raw.startsWith("tab:") -> TabKind.entries.firstOrNull { it.id == raw }?.let(::Tab)
-            raw.startsWith(PREFIX_ALBUM) -> raw.removePrefix(PREFIX_ALBUM).takeIf { it.isNotEmpty() }?.let(::Album)
-            raw.startsWith(PREFIX_ARTIST) -> raw.removePrefix(PREFIX_ARTIST).takeIf { it.isNotEmpty() }?.let(::Artist)
-            raw.startsWith(PREFIX_PLAYLIST) -> raw.removePrefix(PREFIX_PLAYLIST).takeIf { it.isNotEmpty() }?.let(::Playlist)
+            raw.startsWith(PREFIX_ALBUM) -> raw.removePrefix(PREFIX_ALBUM).takeIf { it.isNotEmpty() }?.let { Album(unescapeId(it)) }
+            raw.startsWith(PREFIX_ARTIST) -> raw.removePrefix(PREFIX_ARTIST).takeIf { it.isNotEmpty() }?.let { Artist(unescapeId(it)) }
+            raw.startsWith(PREFIX_PLAYLIST) -> raw.removePrefix(PREFIX_PLAYLIST).takeIf { it.isNotEmpty() }?.let { Playlist(unescapeId(it)) }
             raw.startsWith(PREFIX_SONG) -> parseSong(raw.removePrefix(PREFIX_SONG))
             else -> null
         }
@@ -85,21 +85,47 @@ sealed interface MediaId {
             if (rest.isEmpty()) return null
             if (rest.startsWith("favourites:")) {
                 val songId = rest.removePrefix("favourites:")
-                return songId.takeIf { it.isNotEmpty() }?.let { Song(it, SongContext.Favourites) }
+                return songId.takeIf { it.isNotEmpty() }?.let { Song(unescapeId(it), SongContext.Favourites) }
             }
             for ((prefix, factory) in CONTEXT_PREFIXES) {
                 if (rest.startsWith(prefix)) {
                     val afterPrefix = rest.removePrefix(prefix)
                     val sep = afterPrefix.indexOf(':')
                     if (sep > 0 && sep < afterPrefix.length - 1) {
-                        val containerId = afterPrefix.substring(0, sep)
-                        val songId = afterPrefix.substring(sep + 1)
+                        val containerId = unescapeId(afterPrefix.substring(0, sep))
+                        val songId = unescapeId(afterPrefix.substring(sep + 1))
                         return Song(songId, factory(containerId))
                     }
                     return null
                 }
             }
-            return Song(rest, null)
+            return Song(unescapeId(rest), null)
+        }
+
+        private fun escapeId(value: String): String =
+            value.replace("%", "%25").replace(":", "%3A")
+
+        private fun unescapeId(value: String): String = buildString(value.length) {
+            var i = 0
+            while (i < value.length) {
+                if (value[i] == '%' && i + 2 < value.length) {
+                    val code = value.substring(i + 1, i + 3)
+                    when {
+                        code.equals("3A", ignoreCase = true) -> {
+                            append(':')
+                            i += 3
+                            continue
+                        }
+                        code == "25" -> {
+                            append('%')
+                            i += 3
+                            continue
+                        }
+                    }
+                }
+                append(value[i])
+                i++
+            }
         }
 
         private val CONTEXT_PREFIXES: List<Pair<String, (String) -> SongContext>> = listOf(
@@ -292,10 +318,9 @@ class MediaLibraryTree internal constructor(
         val filter = song.context?.let(::contextFilter)
         if (filter != null) {
             val visibleFilter = source.visible(filter)
-            val rows = source.songs(visibleFilter, 0, MAX_CONTEXT_SONGS)
-            val index = rows.indexOfFirst { it.id == song.id }
-            if (index >= 0) {
-                source.playList(visibleFilter, index)
+            val match = findSongInContext(visibleFilter, song.id)
+            if (match != null) {
+                source.playList(visibleFilter, match.first)
                 return true
             }
         }
@@ -306,10 +331,21 @@ class MediaLibraryTree internal constructor(
     private suspend fun resolveSong(song: MediaId.Song): SongRow? {
         val filter = song.context?.let(::contextFilter)
         if (filter != null) {
-            val rows = source.songs(source.visible(filter), 0, MAX_CONTEXT_SONGS)
-            rows.firstOrNull { it.id == song.id }?.let { return it }
+            findSongInContext(source.visible(filter), song.id)?.let { return it.second }
         }
         return source.currentQueueSong(song.id)
+    }
+
+    private suspend fun findSongInContext(filter: ListFilter, songId: String): Pair<Int, SongRow>? {
+        var offset = 0
+        while (true) {
+            val rows = source.songs(filter, offset, CONTEXT_PAGE_SIZE)
+            if (rows.isEmpty()) return null
+            val localIndex = rows.indexOfFirst { it.id == songId }
+            if (localIndex >= 0) return (offset + localIndex) to rows[localIndex]
+            if (rows.size < CONTEXT_PAGE_SIZE) return null
+            offset += rows.size
+        }
     }
 
     private suspend fun homeAlbumItems(page: Int, pageSize: Int): List<MediaItem> {
@@ -416,7 +452,7 @@ class MediaLibraryTree internal constructor(
     }
 
     private companion object {
-        const val MAX_CONTEXT_SONGS = 1000
+        const val CONTEXT_PAGE_SIZE = 500
     }
 }
 

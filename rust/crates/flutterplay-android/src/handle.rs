@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The handle of the core for Kotlin: the start, the commands that the sign-in screen needs, and the updates.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use flutterplay_core::{
-    Command, Core, CoreConfig, EqualizerPreset, GroupPlatform, Platform, SessionPhase,
+    Command, Core, CoreConfig, EqualizerPreset, GroupPlatform, ListDiff, Platform, SessionPhase,
     SessionState, StreamQuality, Update, system_tracker_clock,
 };
 use flutterplay_platform::Paths;
@@ -77,6 +78,8 @@ pub struct CoreHandle {
     pub(crate) core: Core,
     /// The last state of the session, for the answer of `allows_request`.
     session: Arc<Mutex<SessionState>>,
+    /// Known internet radio stream URLs (allowed over plain HTTP without weakening server origin checks).
+    radio_urls: Arc<Mutex<HashSet<String>>>,
 }
 
 #[uniffi::export]
@@ -94,12 +97,17 @@ impl CoreHandle {
         discovery_publisher: Option<Arc<dyn ForeignDiscoveryPublisher>>,
         discovery_browser: Option<Arc<dyn ForeignDiscoveryBrowser>>,
     ) -> Arc<Self> {
+        let radio_urls: Arc<Mutex<HashSet<String>>> = Arc::default();
+        let primary_radio_urls = Arc::clone(&radio_urls);
+        let secondary_radio_urls = Arc::clone(&radio_urls);
         let platform = Platform {
             paths: Arc::new(paths),
             secrets: Arc::new(SecretBridge(secrets)),
-            player: Box::new(move |events| AudioBridge::attach(player, events)),
+            player: Box::new(move |events| {
+                AudioBridge::attach_with_radio_urls(player, events, primary_radio_urls)
+            }),
             secondary_player: Some(Box::new(move |events| {
-                AudioBridge::attach(secondary_player, events)
+                AudioBridge::attach_with_radio_urls(secondary_player, events, secondary_radio_urls)
             })),
             transport: None,
             group: Some(GroupPlatform {
@@ -113,6 +121,7 @@ impl CoreHandle {
         let (core, mut stream) = Core::start(CoreConfig::default(), platform);
         let session = Arc::new(Mutex::new(SessionState::default()));
         let shared = Arc::clone(&session);
+        let shared_radio_urls = Arc::clone(&radio_urls);
         std::thread::Builder::new()
             .name("flutterplay-updates".to_owned())
             .spawn(move || {
@@ -145,9 +154,12 @@ impl CoreHandle {
                                 listener.on_update(CoreUpdate::Player { player: view });
                             }
                         }
-                        Update::Queue(diff) => listener.on_update(CoreUpdate::Queue {
-                            change: QueueChange::from(diff),
-                        }),
+                        Update::Queue(diff) => {
+                            record_queue_radio_urls(&shared_radio_urls, &diff);
+                            listener.on_update(CoreUpdate::Queue {
+                                change: QueueChange::from(diff),
+                            });
+                        }
                         Update::QueueOrder(entry_ids) => {
                             listener.on_update(CoreUpdate::UpNext { entry_ids });
                         }
@@ -241,7 +253,11 @@ impl CoreHandle {
                 }
             })
             .expect("the operating system starts the update thread");
-        Arc::new(Self { core, session })
+        Arc::new(Self {
+            core,
+            session,
+            radio_urls,
+        })
     }
 
     /// Test the login and save the profile and the password. With the address of a connection without TLS, the core asks
@@ -356,8 +372,10 @@ impl CoreHandle {
     /// True when the app may send a request to the address. An https address is always allowed.
     /// An http address is allowed only when it is the address of the open session: the user confirmed it at the sign in.
     /// The OkHttp client of the player and the image loader call this before each request.
+    /// True when the app may send an HTTP request to `url` (HTTPS anywhere, plain HTTP only for the
+    /// open Subsonic server origin or known internet radio stream URLs).
     pub fn allows_request(&self, url: String) -> bool {
-        allows_request(&lock(&self.session), &url)
+        allows_request(&lock(&self.session), &lock_set(&self.radio_urls), &url)
     }
 
     /// Replace the queue with the songs (ids of the library cache) and play the song at `start`.
@@ -1061,6 +1079,14 @@ impl CoreHandle {
     /// Read the internet radio stations from the server. Fails in offline mode.
     pub async fn radio_stations(&self) -> Result<Vec<RadioStationView>, LibraryError> {
         let list = self.core.radio_stations().await?;
+        {
+            let mut urls = lock_set(&self.radio_urls);
+            for station in &list {
+                if !station.stream_url.is_empty() {
+                    urls.insert(station.stream_url.clone());
+                }
+            }
+        }
         Ok(list.iter().map(RadioStationView::from).collect())
     }
 
@@ -1072,6 +1098,9 @@ impl CoreHandle {
         stream_url: String,
         cover_art_id: String,
     ) {
+        if !stream_url.is_empty() {
+            lock_set(&self.radio_urls).insert(stream_url.clone());
+        }
         self.core.send(Command::PlayRadio {
             station_id,
             name,
@@ -1261,41 +1290,42 @@ impl CoreHandle {
         lock(&self.session).user_name.clone()
     }
 
-    /// The ids of the songs of a list, and the row of the start in them (see `list_window`).
+    /// The ids of the songs of a list, paginated across the full list, and the clamped start row.
     pub(crate) async fn list_song_ids(
         &self,
         filter: ListFilter,
         row: i32,
     ) -> Result<(Vec<String>, i32), LibraryError> {
+        const PAGE_SIZE: i32 = 2000;
         let query: flutterplay_store::LibraryQuery = filter.into();
-        let total = self
+        let first_page = self
             .core
-            .songs(query.clone(), page_request(0, 1))
-            .await?
-            .total_count;
-        let (first, start) = list_window(total, row);
-        let page = self
-            .core
-            .songs(query, page_request(first, MAX_LIST_SONGS))
+            .songs(query.clone(), page_request(0, PAGE_SIZE))
             .await?;
-        Ok((
-            page.items.iter().map(|song| song.id.clone()).collect(),
-            start,
-        ))
+        let total = first_page.total_count.max(0);
+        let mut ids = Vec::with_capacity(usize::try_from(total).unwrap_or(0));
+        ids.extend(first_page.items.into_iter().map(|song| song.id));
+        let mut offset = i32::try_from(ids.len()).unwrap_or(total);
+        while offset < total {
+            let page = self
+                .core
+                .songs(query.clone(), page_request(offset, PAGE_SIZE))
+                .await?;
+            if page.items.is_empty() {
+                break;
+            }
+            offset += i32::try_from(page.items.len()).unwrap_or(0);
+            ids.extend(page.items.into_iter().map(|song| song.id));
+        }
+        let start = clamp_start_row(ids.len(), row);
+        Ok((ids, start))
     }
 }
 
-/// The most songs that one list gives to the queue.
-const MAX_LIST_SONGS: i32 = 5000;
-
-/// The first row to read and the row of the song to start with, for a list of `total` songs.
-fn list_window(total: i32, row: i32) -> (i32, i32) {
-    let row = row.clamp(0, (total - 1).max(0));
-    if total <= MAX_LIST_SONGS {
-        return (0, row);
-    }
-    let first = (row - MAX_LIST_SONGS / 2).clamp(0, total - MAX_LIST_SONGS);
-    (first, row - first)
+/// Clamps `row` to `[0, len - 1]`, or `0` when the list is empty.
+fn clamp_start_row(len: usize, row: i32) -> i32 {
+    let max_index = i32::try_from(len.saturating_sub(1)).unwrap_or(i32::MAX);
+    row.clamp(0, max_index)
 }
 
 /// True when the address of the application text uses a connection without TLS (the core rule: no scheme means https).
@@ -1316,15 +1346,39 @@ fn lock(session: &Mutex<SessionState>) -> MutexGuard<'_, SessionState> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn allows_request(session: &SessionState, url: &str) -> bool {
-    let Ok(url) = Url::parse(url) else {
+fn lock_set(set: &Mutex<HashSet<String>>) -> MutexGuard<'_, HashSet<String>> {
+    set.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn record_queue_radio_urls(
+    radio_urls: &Mutex<HashSet<String>>,
+    diff: &ListDiff<flutterplay_queue::QueueEntry>,
+) {
+    let entries = match diff {
+        ListDiff::Reset(items) => items.as_slice(),
+        ListDiff::Insert { items, .. } => items.as_slice(),
+        ListDiff::Change { item, .. } => std::slice::from_ref(item),
+        ListDiff::Remove { .. } | ListDiff::Move { .. } => return,
+    };
+    let mut urls = lock_set(radio_urls);
+    for entry in entries {
+        if entry.song.is_radio() {
+            urls.insert(entry.song.stream_url.clone());
+        }
+    }
+}
+
+fn allows_request(session: &SessionState, radio_urls: &HashSet<String>, url: &str) -> bool {
+    let Ok(parsed) = Url::parse(url) else {
         return false;
     };
-    match url.scheme() {
+    match parsed.scheme() {
         "https" => true,
         "http" => {
-            session.phase == SessionPhase::Ready
-                && Url::parse(&session.server_url).is_ok_and(|server| same_origin(&server, &url))
+            (session.phase == SessionPhase::Ready
+                && Url::parse(&session.server_url)
+                    .is_ok_and(|server| same_origin(&server, &parsed)))
+                || radio_urls.contains(url)
         }
         _ => false,
     }
@@ -1353,54 +1407,69 @@ mod tests {
     }
 
     #[test]
-    fn a_short_list_starts_at_its_row_and_a_long_list_gives_a_window() {
-        assert_eq!(list_window(10, 4), (0, 4));
-        assert_eq!(list_window(10, 40), (0, 9));
-        assert_eq!(list_window(0, 3), (0, 0));
-        assert_eq!(list_window(9000, 100), (0, 100));
-        assert_eq!(list_window(9000, 4500), (2000, 2500));
-        assert_eq!(list_window(9000, 8999), (4000, 4999));
+    fn start_row_is_clamped_within_list_bounds() {
+        assert_eq!(clamp_start_row(10, 4), 4);
+        assert_eq!(clamp_start_row(10, 40), 9);
+        assert_eq!(clamp_start_row(0, 3), 0);
+        assert_eq!(clamp_start_row(9000, -1), 0);
+        assert_eq!(clamp_start_row(9000, 8999), 8999);
     }
 
     #[test]
     fn https_is_always_allowed_and_other_schemes_never() {
         let session = SessionState::default();
-        assert!(allows_request(&session, "https://music.example/rest/ping"));
-        assert!(!allows_request(&session, "ftp://music.example/file"));
-        assert!(!allows_request(&session, "not a url"));
+        let radio = HashSet::new();
+        assert!(allows_request(&session, &radio, "https://music.example/rest/ping"));
+        assert!(!allows_request(&session, &radio, "ftp://music.example/file"));
+        assert!(!allows_request(&session, &radio, "not a url"));
     }
 
     #[test]
-    fn http_is_allowed_only_for_the_origin_of_the_open_session() {
+    fn http_is_allowed_only_for_the_origin_of_the_open_session_or_known_radio() {
         let session = ready("http://192.0.2.10:4533");
+        let mut radio = HashSet::new();
+        radio.insert("http://radio.example/live".to_owned());
         assert!(allows_request(
             &session,
+            &radio,
             "http://192.0.2.10:4533/rest/stream?id=1"
         ));
         assert!(!allows_request(
             &session,
+            &radio,
             "http://192.0.2.10:4534/rest/stream"
         ));
         assert!(!allows_request(
             &session,
+            &radio,
             "http://192.0.2.11:4533/rest/stream"
         ));
         assert!(allows_request(
             &session,
+            &radio,
             "https://192.0.2.10:4533/rest/stream"
+        ));
+        assert!(allows_request(&session, &radio, "http://radio.example/live"));
+        assert!(!allows_request(
+            &session,
+            &radio,
+            "http://other.example/stream"
         ));
     }
 
     #[test]
     fn http_is_refused_without_an_open_session() {
         let mut session = ready("http://192.0.2.10:4533");
+        let radio = HashSet::new();
         session.phase = SessionPhase::Connecting;
         assert!(!allows_request(
             &session,
+            &radio,
             "http://192.0.2.10:4533/rest/ping"
         ));
         assert!(!allows_request(
             &SessionState::default(),
+            &radio,
             "http://192.0.2.10:4533/rest/ping"
         ));
     }
@@ -1408,13 +1477,16 @@ mod tests {
     #[test]
     fn the_default_port_of_the_scheme_counts() {
         let session = ready("http://music.example");
+        let radio = HashSet::new();
         assert!(allows_request(
             &session,
+            &radio,
             "http://music.example:80/rest/ping"
         ));
-        assert!(allows_request(&session, "http://MUSIC.example/rest/ping"));
+        assert!(allows_request(&session, &radio, "http://MUSIC.example/rest/ping"));
         assert!(!allows_request(
             &session,
+            &radio,
             "http://music.example:8080/rest/ping"
         ));
     }

@@ -36,7 +36,6 @@ use zbus::{Connection, Proxy, Variant};
 const SERVICE: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
 const INTERFACE: &str = "org.freedesktop.Notifications";
-const APP_ICON: &str = "local.arae.flutterplay";
 const ERROR_ICON: &str = "dialog-error";
 
 /// The time in milliseconds that a song notification waits for its cover.
@@ -99,6 +98,8 @@ pub struct NotifierConfig {
     pub app_name: String,
     /// The hint `desktop-entry`: the name of the desktop file without `.desktop`.
     pub desktop_entry: String,
+    /// The icon name of the application.
+    pub icon_name: String,
     /// The directory for the cover files. The notifier makes it when it is not there.
     pub image_dir: PathBuf,
 }
@@ -150,11 +151,13 @@ async fn run(
                 let Some(notification) = item else { break };
                 let markup = match markup {
                     Some(value) => value,
-                    None => {
-                        let value = supports_markup(&proxy).await;
-                        markup = Some(value);
-                        value
-                    }
+                    None => match supports_markup(&proxy).await {
+                        Some(value) => {
+                            markup = Some(value);
+                            value
+                        }
+                        None => false,
+                    },
                 };
                 sequence += 1;
                 send(&proxy, &config, &mut slots, notification, sequence, markup).await;
@@ -172,11 +175,12 @@ async fn run(
     }
 }
 
-async fn supports_markup(proxy: &Proxy<'_>) -> bool {
+async fn supports_markup(proxy: &Proxy<'_>) -> Option<bool> {
     proxy
         .call::<_, _, Vec<String>>("GetCapabilities", &())
         .await
-        .is_ok_and(|caps| caps.iter().any(|c| c == "body-markup"))
+        .ok()
+        .map(|caps| caps.iter().any(|c| c == "body-markup"))
 }
 
 fn forget(slots: &mut [Option<Slot>; 6], id: u32) {
@@ -252,7 +256,7 @@ async fn send(
         ERROR_ICON.to_owned()
     } else {
         let dirs = icon::data_dirs(&|name| std::env::var(name).ok());
-        icon::icon_reference(APP_ICON, &dirs)
+        icon::icon_reference(&config.icon_name, &dirs)
     };
     let actions: Vec<&str> = Vec::new();
     let result = proxy

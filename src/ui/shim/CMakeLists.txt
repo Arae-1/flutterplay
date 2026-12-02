@@ -17,7 +17,6 @@
 #  - enums.h: the enum names that QML sees (header only; used by src/ui/qmltypes.h).
 #  - groupmode.h and groupdata.h: the plain group types and enums (header only; used by group/ headers, ui/shim/groupmeta.h, and src/ui/qmltypes.h).
 #  - recordsdata.h, streaminfo.h, liststatsdata.h: the plain data gadgets and enums (used by core/ headers and the shims).
-#  - starttrace.{h,cpp}: the song start trace.
 #  - groupsynclog.{h,cpp}: the Qt log of the group sync trace (category flutterplay.group.sync). The crate flutterplay_desktop compiles it (build.rs).
 #  - shortcuts.{h,cpp}: the Qt calls of the Rust object AppShortcuts (key sequences, labels, the row map).
 #  - shortcutfile.{h,cpp} and shortcutstore.h: the group "Shortcuts" of the settings file, as the Rust object reads it.
@@ -67,7 +66,6 @@ flutterplay_add_module(shim
         windowactions.cpp
         offlinetexts.cpp
         offlinecontrollerparts.cpp
-        starttrace.cpp
         apierror.h
         writekind.h
         recordsdata.h

@@ -283,18 +283,21 @@ private fun PreviewStrip() {
     }
 }
 
-private const val PICKER_SATURATION = 0.75f
-private const val PICKER_VALUE = 0.72f
-
-/** The picker of the custom colour: a hue slider and a field for the hex value. */
+/** The picker of the custom colour: HSV sliders and a field for the hex value. */
 @Composable
 private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -> Unit) {
-    val hsv = FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) }
+    val hsv = remember(initial) { FloatArray(3).also { android.graphics.Color.colorToHSV(initial, it) } }
     var hue by remember { mutableFloatStateOf(hsv[0]) }
+    var saturation by remember { mutableFloatStateOf(hsv[1]) }
+    var brightness by remember { mutableFloatStateOf(hsv[2]) }
     var text by remember { mutableStateOf(hexOf(initial)) }
     val parsed = parseHex(text)
-    val hueLabel = stringResource(R.string.settings_seed_hue)
-    val hueInteraction = remember { MutableInteractionSource() }
+    fun updateFromHsv(h: Float = hue, s: Float = saturation, v: Float = brightness) {
+        hue = h
+        saturation = s
+        brightness = v
+        text = hexOf(android.graphics.Color.HSVToColor(floatArrayOf(h, s, v)))
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_seed_custom)) },
@@ -302,15 +305,26 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
             Column {
                 Box(Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(12.dp)).background(Color(parsed ?: initial)))
                 Spacer(Modifier.height(16.dp))
-                Slider(
+                HsvSlider(
                     value = hue,
-                    onValueChange = { newHue ->
-                        hue = newHue
-                        text = hexOf(android.graphics.Color.HSVToColor(floatArrayOf(newHue, PICKER_SATURATION, PICKER_VALUE)))
-                    },
-                    valueRange = 0f..HUE_MAX,
-                    modifier = Modifier.testTag("hue").semantics { contentDescription = hueLabel },
-                    interactionSource = hueInteraction,
+                    range = 0f..HUE_MAX,
+                    label = stringResource(R.string.settings_seed_hue),
+                    tag = "hue",
+                    onValueChange = { updateFromHsv(h = it) },
+                )
+                HsvSlider(
+                    value = saturation,
+                    range = 0f..1f,
+                    label = stringResource(R.string.settings_seed_saturation),
+                    tag = "saturation",
+                    onValueChange = { updateFromHsv(s = it) },
+                )
+                HsvSlider(
+                    value = brightness,
+                    range = 0f..1f,
+                    label = stringResource(R.string.settings_seed_value),
+                    tag = "value",
+                    onValueChange = { updateFromHsv(v = it) },
                 )
                 OutlinedTextField(
                     value = text,
@@ -319,6 +333,8 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
                         parseHex(text)?.let { argb ->
                             val parts = FloatArray(3).also { android.graphics.Color.colorToHSV(argb, it) }
                             hue = parts[0]
+                            saturation = parts[1]
+                            brightness = parts[2]
                         }
                     },
                     label = { Text(stringResource(R.string.settings_seed_hex)) },
@@ -333,6 +349,24 @@ private fun ColourDialog(initial: Int, onDismiss: () -> Unit, onConfirm: (Int) -
             TextButton(onClick = { parsed?.let(onConfirm) }, enabled = parsed != null, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_ok)) }
         },
         dismissButton = { TextButton(onClick = onDismiss, shapes = ButtonDefaults.shapes()) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun HsvSlider(
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    label: String,
+    tag: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = range,
+        modifier = Modifier.testTag(tag).semantics { contentDescription = label },
+        interactionSource = interaction,
     )
 }
 

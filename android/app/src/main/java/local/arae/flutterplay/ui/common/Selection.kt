@@ -23,7 +23,10 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -96,6 +99,69 @@ class SelectionState<K> {
 
 @Composable
 fun <K> rememberSelectionState(): SelectionState<K> = remember { SelectionState() }
+
+/**
+ * Retains selected items from a [PagedList] across page evictions and supports selecting all items
+ * across unloaded pages.
+ */
+@Stable
+class PagedSelection<K, T>(
+    private val list: PagedList<T>,
+    private val selection: SelectionState<K>,
+    private val scope: CoroutineScope,
+    private val keyOf: (index: Int, item: T) -> K,
+) {
+    private val cache = HashMap<K, T>()
+
+    /** Syncs [cache] with [selection.selected] and currently loaded rows in [list]. */
+    fun sync() {
+        val selected = selection.selected
+        if (selected.isEmpty()) {
+            cache.clear()
+            return
+        }
+        cache.keys.retainAll(selected)
+        if (cache.size < selected.size) {
+            for (i in 0 until list.count) {
+                val item = list[i] ?: continue
+                val key = keyOf(i, item)
+                if (key in selected) cache[key] = item
+            }
+        }
+    }
+
+    /** Currently selected items, including those whose pages were evicted from [list]. */
+    val items: List<T>
+        get() = selection.selected.mapNotNull { cache[it] }
+
+    /** Loads all pages if needed and selects every item in [list]. */
+    fun selectAll() {
+        scope.launch {
+            val all = list.allItems()
+            val keys = cacheItems(all)
+            selection.selectAll(keys)
+        }
+    }
+
+    /** Caches [all] items and returns their keys (used when multiple lists share one selection). */
+    fun cacheItems(all: List<T>): List<K> = all.mapIndexed { index, item ->
+        val key = keyOf(index, item)
+        cache[key] = item
+        key
+    }
+}
+
+@Composable
+fun <K, T> rememberPagedSelection(
+    list: PagedList<T>,
+    selection: SelectionState<K>,
+    keyOf: (index: Int, item: T) -> K,
+): PagedSelection<K, T> {
+    val scope = rememberCoroutineScope()
+    val holder = remember(list, selection) { PagedSelection(list, selection, scope, keyOf) }
+    holder.sync()
+    return holder
+}
 
 /** Clears [selection] on system back while selection mode is active. */
 @Composable

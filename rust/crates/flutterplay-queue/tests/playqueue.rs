@@ -773,7 +773,7 @@ fn playback_modes_defaults_and_clamping() {
     assert!(!modes.stop_after_current());
     assert_eq!(modes.shuffle_style(), ShuffleStyle::Random);
     assert!(!modes.auto_continue());
-    assert_eq!(modes.repeat_count(), MIN_REPEAT_COUNT);
+    assert_eq!(modes.repeat_count(), flutterplay_queue::DEFAULT_REPEAT_COUNT);
 
     assert!(modes.set_repeat_count(5));
     assert_eq!(modes.repeat_count(), 5);
@@ -793,7 +793,7 @@ fn queue_mode_setters_emit_an_event_only_when_the_value_changes() {
     queue.take_events();
 
     queue.set_auto_continue(false);
-    queue.set_repeat_count(MIN_REPEAT_COUNT);
+    queue.set_repeat_count(flutterplay_queue::DEFAULT_REPEAT_COUNT);
     queue.set_shuffle_style(ShuffleStyle::Random);
     assert!(queue.take_events().is_empty());
 

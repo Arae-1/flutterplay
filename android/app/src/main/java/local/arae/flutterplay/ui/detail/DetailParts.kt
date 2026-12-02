@@ -206,8 +206,8 @@ fun PlayListButton(filter: ListFilter, modifier: Modifier = Modifier, sourceLabe
     val scope = rememberCoroutineScope()
     PlaySplitButton(
         onPlay = { actions.playList(filter, sourceLabel = sourceLabel) },
-        onPlayNext = { scope.launch { runCatching { core.library.queueListNext(filter) } } },
-        onAddToQueue = { scope.launch { runCatching { core.library.queueListEnd(filter) } } },
+        onPlayNext = { scope.launch { runCatching { core.library.queueListNext(core.visible(filter)) } } },
+        onAddToQueue = { scope.launch { runCatching { core.library.queueListEnd(core.visible(filter)) } } },
         modifier = modifier,
     )
 }

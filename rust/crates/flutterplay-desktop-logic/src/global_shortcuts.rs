@@ -394,7 +394,7 @@ mod tests {
                 "Volume Down",
                 "Speed Up",
                 "Speed Down",
-                "Show flutterplay",
+                "Show Flutterplay",
                 "Show Mini Player",
                 "Sleep Timer",
             ]

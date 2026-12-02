@@ -28,10 +28,12 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.collectAsState
@@ -325,7 +327,11 @@ fun ListRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            trailing?.invoke(this)
+            if (trailing != null) {
+                CompositionLocalProvider(LocalContentColor provides effectiveOnContainerVariant) {
+                    trailing()
+                }
+            }
         }
     }
 }
@@ -374,16 +380,23 @@ fun SongListRow(
         onContainerVariant = if (current) colors.onPrimaryContainer else colors.onSurfaceVariant,
         startPadding = if (handle != null) HandleRowStart else ScreenMargin,
         leading = {
-            handle?.invoke()
-            RowCover(song.coverArtId)
+            if (handle != null) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    handle()
+                    RowCover(song.coverArtId)
+                }
+            } else {
+                RowCover(song.coverArtId)
+            }
         },
         trailing = {
+            val contentVariant = LocalContentColor.current
             rememberSongMark(song.id)?.let { OfflineStateIcon(it, modifier = Modifier.padding(start = 8.dp)) }
             if (song.rating > 0) {
                 Text(
                     text = "★ ${song.rating}",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = if (selected || current) contentVariant else MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
@@ -391,14 +404,14 @@ fun SongListRow(
                 Text(
                     text = "${song.playCount}×",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = contentVariant,
                     modifier = Modifier.padding(start = 6.dp),
                 )
             }
             Text(
                 text = formatDuration(song.durationMs),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = contentVariant,
                 modifier = Modifier.padding(horizontal = 8.dp),
             )
             SongMenu(song = song, onGoToArtist = onGoToArtist, extraEntries = menuEntries)
@@ -420,7 +433,7 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
             Icon(
                 painterResource(R.drawable.ic_more_vert),
                 contentDescription = stringResource(R.string.action_more_options),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = LocalContentColor.current,
             )
         }
         if (expanded) {

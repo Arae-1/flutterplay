@@ -70,6 +70,11 @@ Kirigami.Page {
             id: selection
 
             itemCount: list.count
+            model: Bookmarks
+            idForIndex: i => {
+                const b = Bookmarks.item(i);
+                return b ? b.id : "";
+            }
         }
 
         Keys.onPressed: event => {

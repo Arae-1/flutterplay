@@ -66,7 +66,7 @@ impl QueueCode {
     /// Maximum bytes of a file that the file decoder reads.
     pub const MAX_FILE_BYTES: usize = 2 * 1024 * 1024;
     /// Maximum length of one song id.
-    pub const MAX_ID_LENGTH: usize = 64;
+    pub const MAX_ID_LENGTH: usize = 512;
     /// Maximum length of a playlist name.
     pub const MAX_NAME_LENGTH: usize = 256;
     /// Maximum character count of code text after cleaning.
@@ -98,13 +98,16 @@ impl QueueCode {
         crc ^ 0xFFFF_FFFFu32
     }
 
-    /// True when the id has 1 to `MAX_ID_LENGTH` characters from `A-Z`, `a-z`, `0-9`, `-`, and `_`.
+    /// True when the id has 1 to `MAX_ID_LENGTH` non-whitespace printable ASCII bytes
+    /// without query/path-separator characters (`/`, `\`, `?`, `&`, `=`, `#`, `%`) or `..`.
     pub fn is_safe_id(id: &str) -> bool {
-        if id.is_empty() || id.len() > Self::MAX_ID_LENGTH {
+        if id.is_empty() || id.len() > Self::MAX_ID_LENGTH || id.contains("..") {
             return false;
         }
-        id.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+        id.bytes().all(|b| {
+            (0x21..=0x7E).contains(&b)
+                && !matches!(b, b'/' | b'\\' | b'?' | b'&' | b'=' | b'#' | b'%')
+        })
     }
 
     /// Make the code of a list of song ids.

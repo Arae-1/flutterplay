@@ -26,6 +26,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.R
 import local.arae.flutterplay.core.PlayerView
@@ -102,19 +103,25 @@ internal fun repeatCountText(count: Int): String = pluralStringResource(R.plural
 @Composable
 internal fun PlayModeRows(core: CoreSession, player: PlayerView) {
     val controls = rememberPlayModeControls(core)
+    val groupState by core.group.collectAsStateWithLifecycle()
+    val inGroup = groupState?.inGroup == true
+    val canControl = !inGroup || (groupState?.canControl == true)
+    val hostControlsText = stringResource(R.string.group_refused_not_allowed)
     val colors = MaterialTheme.colorScheme
     SheetRow(
         icon = R.drawable.ic_shuffle,
         label = stringResource(R.string.overflow_shuffle),
-        onClick = { core.library.setShuffle(!player.shuffle) },
+        onClick = { if (canControl) core.library.setShuffle(!player.shuffle) else core.postMessage(hostControlsText) },
         toggle = Toggle(player.shuffle, Role.Switch),
+        dimmed = !canControl,
     ) {
         Switch(checked = player.shuffle, onCheckedChange = null)
     }
     SheetRow(
         icon = if (player.repeat == RepeatView.ONE) R.drawable.ic_repeat_one else R.drawable.ic_repeat,
         label = stringResource(R.string.overflow_repeat),
-        onClick = { core.library.setRepeat(player.repeat.next()) },
+        onClick = { if (canControl) core.library.setRepeat(player.repeat.next()) else core.postMessage(hostControlsText) },
+        dimmed = !canControl,
     ) {
         Text(
             text = stringResource(
@@ -135,8 +142,9 @@ internal fun PlayModeRows(core: CoreSession, player: PlayerView) {
         selected = player.shuffleStyle.toApp(),
         text = { shuffleStyleText(it) },
         onSelect = controls::setShuffleStyle,
-        dimmed = !player.shuffle,
+        dimmed = !canControl || !player.shuffle,
         tag = PlayModeTags.ShuffleStyle,
+        onBlocked = if (!canControl) { { core.postMessage(hostControlsText) } } else null,
     )
     ChoiceSheetRow(
         icon = R.drawable.ic_repeat_one,
@@ -145,14 +153,16 @@ internal fun PlayModeRows(core: CoreSession, player: PlayerView) {
         selected = player.repeatCount,
         text = { repeatCountText(it) },
         onSelect = controls::setRepeatCount,
-        dimmed = player.repeat != RepeatView.ONE,
+        dimmed = !canControl || player.repeat != RepeatView.ONE,
         tag = PlayModeTags.RepeatCount,
+        onBlocked = if (!canControl) { { core.postMessage(hostControlsText) } } else null,
     )
     SheetRow(
         icon = R.drawable.ic_stop_circle,
         label = stringResource(R.string.mode_stop_after_song),
-        onClick = { controls.setStopAfterSong(!player.stopAfterCurrent) },
+        onClick = { if (canControl) controls.setStopAfterSong(!player.stopAfterCurrent) else core.postMessage(hostControlsText) },
         toggle = Toggle(player.stopAfterCurrent, Role.Switch),
+        dimmed = !canControl,
         modifier = Modifier.testTag(PlayModeTags.StopAfterSong),
     ) {
         Switch(checked = player.stopAfterCurrent, onCheckedChange = null)
@@ -160,8 +170,9 @@ internal fun PlayModeRows(core: CoreSession, player: PlayerView) {
     SheetRow(
         icon = R.drawable.ic_auto_awesome,
         label = stringResource(R.string.mode_auto_continue),
-        onClick = { controls.setAutoContinue(!player.autoContinue) },
+        onClick = { if (canControl) controls.setAutoContinue(!player.autoContinue) else core.postMessage(hostControlsText) },
         toggle = Toggle(player.autoContinue, Role.Switch),
+        dimmed = !canControl,
         modifier = Modifier.testTag(PlayModeTags.AutoContinue),
     ) {
         Switch(checked = player.autoContinue, onCheckedChange = null)
@@ -179,10 +190,17 @@ private fun <T> ChoiceSheetRow(
     onSelect: (T) -> Unit,
     dimmed: Boolean,
     tag: String,
+    onBlocked: (() -> Unit)? = null,
 ) {
     var open by remember { mutableStateOf(false) }
     Box {
-        SheetRow(icon = icon, label = label, onClick = { open = true }, dimmed = dimmed, modifier = Modifier.testTag(tag)) {
+        SheetRow(
+            icon = icon,
+            label = label,
+            onClick = { if (onBlocked != null) onBlocked() else open = true },
+            dimmed = dimmed,
+            modifier = Modifier.testTag(tag),
+        ) {
             Text(text = text(selected), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         AppMenu(

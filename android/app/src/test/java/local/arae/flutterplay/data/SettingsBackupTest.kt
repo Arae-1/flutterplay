@@ -6,6 +6,7 @@ import local.arae.flutterplay.core.SortScope
 import local.arae.flutterplay.ui.home.HomeSection
 import local.arae.flutterplay.ui.theme.ThemeMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -74,9 +75,14 @@ class SettingsBackupTest {
         )
 
         val json = original.toBackupJson()
+        assertFalse(json.contains("\"notificationAsked\""))
+        assertFalse(json.contains("\"offlineStorageDir\""))
         val parsed = parseSettingsBackup(json)
         assertTrue(parsed is SettingsRestoreResult.Success)
-        assertEquals(original, (parsed as SettingsRestoreResult.Success).settings)
+        assertEquals(
+            original.copy(notificationAsked = false, offlineStorageDir = ""),
+            (parsed as SettingsRestoreResult.Success).settings,
+        )
     }
 
     @Test

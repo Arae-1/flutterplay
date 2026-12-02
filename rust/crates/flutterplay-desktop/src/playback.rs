@@ -25,10 +25,10 @@ use flutterplay_core::{
 use flutterplay_desktop_logic::backend::message_of;
 use flutterplay_desktop_logic::dispatcher::{Delta, Registration};
 use flutterplay_desktop_logic::playback::{
-    FieldIn, MAX_CROSSFADE_SECONDS, MAX_LIST_SONGS, NoticeAction, PlayerMirror,
-    QUEUE_WRITE_INTERVALS, STREAM_BIT_RATES, ShufflePlan, clamp_crossfade_seconds, error_detail,
-    is_queue_write_interval, is_stream_bit_rate, list_window, notice_action, shuffle_plan,
-    song_from_fields, song_list_window, start_index,
+    FieldIn, MAX_CROSSFADE_SECONDS, NoticeAction, PlayerMirror, QUEUE_WRITE_INTERVALS,
+    STREAM_BIT_RATES, ShufflePlan, clamp_crossfade_seconds, error_detail, is_queue_write_interval,
+    is_stream_bit_rate, notice_action, shuffle_plan, song_from_fields, song_list_window,
+    start_index,
 };
 use flutterplay_desktop_logic::song_query::{ListKeys, SortValue, song_query_from_list};
 use flutterplay_queue::ShuffleStyle;
@@ -155,10 +155,6 @@ pub(crate) mod ffi {
         #[rust_name = "similar_songs_failed_text"]
         fn similarSongsFailedText(detail: &QString) -> QString;
 
-        #[rust_name = "trace_bar_updated"]
-        fn traceBarUpdated(bar: &QVariant);
-        #[rust_name = "trace_cover_shown"]
-        fn traceCoverShown();
         #[rust_name = "quit_application"]
         fn quitApplication();
     }
@@ -271,10 +267,6 @@ pub(crate) mod ffi {
         fn add_ids_to_queue(self: Pin<&mut Playback>, kind: &QString, ids: &QList_QString);
         #[qinvokable]
         fn dismiss_error(self: Pin<&mut Playback>);
-        #[qinvokable]
-        fn trace_bar_updated(self: Pin<&mut Playback>, bar: &QVariant);
-        #[qinvokable]
-        fn trace_cover_shown(self: Pin<&mut Playback>);
         #[qinvokable]
         fn request_quit(self: Pin<&mut Playback>);
     }
@@ -448,6 +440,7 @@ pub(crate) enum CommandSender {
     /// Send the commands to the core.
     Core,
     /// Keep the commands in a channel instead of the core. The tests read the commands this way.
+    #[cfg(any(test, feature = "test-hooks"))]
     Recorder(Sender<Command>),
 }
 
@@ -455,6 +448,7 @@ impl CommandSender {
     pub(crate) fn send(&self, command: Command) -> Option<CommandId> {
         match self {
             CommandSender::Core => send(command),
+            #[cfg(any(test, feature = "test-hooks"))]
             CommandSender::Recorder(sender) => {
                 // A closed receiver means that nobody reads the commands any more.
                 let _ = sender.send(command);
@@ -543,28 +537,33 @@ fn ids_of(songs: &[Song]) -> Vec<String> {
     songs.iter().map(|song| song.id.clone()).collect()
 }
 
-/// The count and the songs of a list: the count first (C++ `count`), then the songs from the first row of the window (C++ `fetch`).
+/// All songs of a list, paged from the core so large lists are never truncated.
 /// Returns None when the core cannot read the library (no server, or an error).
 fn read_list(core: &Core, keys: &ListKeys, offline: bool, row: i32) -> Option<(Vec<Song>, i32)> {
+    const PAGE_LIMIT: i32 = 1000;
     let query = song_query_from_list(keys, offline);
-    let counted = block_on_core(core.songs(
-        query.clone(),
-        PageRequest {
-            offset: 0,
-            limit: 1,
-        },
-    ))
-    .ok()?;
-    let (first, start) = list_window(counted.total_count, row);
-    let page = block_on_core(core.songs(
-        query,
-        PageRequest {
-            offset: first,
-            limit: MAX_LIST_SONGS,
-        },
-    ))
-    .ok()?;
-    Some((page.items, start))
+    let mut songs = Vec::new();
+    let mut offset = 0;
+    loop {
+        let page = block_on_core(core.songs(
+            query.clone(),
+            PageRequest {
+                offset,
+                limit: PAGE_LIMIT,
+            },
+        ))
+        .ok()?;
+        if page.items.is_empty() {
+            break;
+        }
+        let fetched = i32::try_from(page.items.len()).unwrap_or(i32::MAX);
+        songs.extend(page.items);
+        offset = offset.saturating_add(fetched);
+        if offset >= page.total_count {
+            break;
+        }
+    }
+    Some((songs, row.max(0)))
 }
 
 /// Send the command of a list action with the songs that the library gave (C++ `applySongs`).
@@ -985,14 +984,6 @@ impl Playback {
     fn dismiss_error(mut self: Pin<&mut Self>) {
         set_error_text(self.as_mut(), QString::default());
         send(Command::DismissPlayerError);
-    }
-
-    fn trace_bar_updated(self: Pin<&mut Self>, bar: &QVariant) {
-        ffi::trace_bar_updated(bar);
-    }
-
-    fn trace_cover_shown(self: Pin<&mut Self>) {
-        ffi::trace_cover_shown();
     }
 
     /// The quit. The host of a group asks for a confirmation first, because the group ends with the host (the signal

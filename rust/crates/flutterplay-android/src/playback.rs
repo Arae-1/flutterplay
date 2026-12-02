@@ -76,6 +76,7 @@ pub enum StreamFormatView {
     ServerDefault,
     Mp3,
     Opus,
+    Aac,
 }
 
 impl From<StreamFormatView> for StreamFormat {
@@ -84,6 +85,7 @@ impl From<StreamFormatView> for StreamFormat {
             StreamFormatView::ServerDefault => Self::ServerDefault,
             StreamFormatView::Mp3 => Self::Mp3,
             StreamFormatView::Opus => Self::Opus,
+            StreamFormatView::Aac => Self::Aac,
         }
     }
 }

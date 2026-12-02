@@ -53,12 +53,12 @@ fn each_play_mode_reaches_the_state_of_the_player() {
 }
 
 #[test]
-fn the_core_limits_the_repeat_count_from_1_to_10() {
+fn the_core_limits_the_repeat_count_from_0_to_10() {
     let fixture = Fixture::start(FakeServerOptions::default());
     fixture.handle.set_repeat_count(99);
     wait_for("the upper limit", || player(&fixture).repeat_count == 10);
-    fixture.handle.set_repeat_count(0);
-    wait_for("the lower limit", || player(&fixture).repeat_count == 1);
+    fixture.handle.set_repeat_count(-1);
+    wait_for("the lower limit", || player(&fixture).repeat_count == 0);
 }
 
 #[test]

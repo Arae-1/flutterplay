@@ -35,7 +35,8 @@ class LibraryListViewModel<T>(
     private val onSortSaved: (SortScope, SortOrder) -> Unit = { _, _ -> },
     private val fetch: suspend (filter: ListFilter, offset: Int, limit: Int) -> ListPage<T>,
 ) : ViewModel() {
-    private var baseFilter: ListFilter = initialBaseFilter
+    var baseFilter: ListFilter by mutableStateOf(initialBaseFilter)
+        private set
 
     /** The order that the user chose. `null` when the list has no sort order. */
     var sort: SortOrder? by mutableStateOf(

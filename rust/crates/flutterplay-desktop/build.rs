@@ -31,7 +31,6 @@ fn main() {
         .file("src/sleep_timer.rs")
         .file("src/discord.rs")
         .file("src/visualiser.rs")
-        .file("src/visualiser_cost.rs")
         .file("src/visualiser_geometry.rs")
         .file("src/visualiser_item.rs")
         .file("src/app_entry.rs")
@@ -55,9 +54,14 @@ fn main() {
         .file("src/playback_modes.rs")
         .file("src/play_queue_model.rs")
         .file("src/playback_controller.rs")
-        .file("src/playback.rs")
-        .file("src/probe.rs")
-        .file("src/testing.rs")
+        .file("src/playback.rs");
+    if std::env::var_os("CARGO_FEATURE_TEST_HOOKS").is_some() {
+        builder = builder
+            .file("src/visualiser_cost.rs")
+            .file("src/probe.rs")
+            .file("src/testing.rs");
+    }
+    builder = builder
         .cpp_file(source_root.join("ui/shim/backendparts.cpp"))
         .cpp_file(source_root.join("ui/shim/playbackparts.cpp"))
         .cpp_file(source_root.join("ui/shim/groupparts.cpp"))

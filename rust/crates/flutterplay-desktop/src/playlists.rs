@@ -764,24 +764,36 @@ fn read_list_ids(
     keys: &flutterplay_desktop_logic::song_query::ListKeys,
     offline: bool,
 ) -> Vec<String> {
+    const PAGE_LIMIT: i32 = 1000;
     let Some(core) = runtime::core() else {
         return Vec::new();
     };
     let query = song_query_from_list(keys, offline);
-    let page = PageRequest {
-        offset: 0,
-        limit: MAX_PLAYLIST_SONGS,
-    };
-    match block_on_core(core.songs(query, page)) {
-        Ok(answer) => answer
-            .items
-            .into_iter()
-            .map(|song| song.id)
-            .filter(|id| !id.is_empty())
-            .collect(),
-        Err(_) => Vec::new(),
+    let mut ids = Vec::new();
+    let mut offset = 0;
+    loop {
+        let page = PageRequest {
+            offset,
+            limit: PAGE_LIMIT,
+        };
+        let Ok(answer) = block_on_core(core.songs(query.clone(), page)) else {
+            return ids;
+        };
+        if answer.items.is_empty() {
+            break;
+        }
+        let fetched = i32::try_from(answer.items.len()).unwrap_or(i32::MAX);
+        ids.extend(
+            answer
+                .items
+                .into_iter()
+                .map(|song| song.id)
+                .filter(|id| !id.is_empty()),
+        );
+        offset = offset.saturating_add(fetched);
+        if offset >= answer.total_count {
+            break;
+        }
     }
+    ids
 }
-
-/// The most songs that one playlist call takes from a list (C++ `QueueCode::kMaxSongs`).
-const MAX_PLAYLIST_SONGS: i32 = 5000;

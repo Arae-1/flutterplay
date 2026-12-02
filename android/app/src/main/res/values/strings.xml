@@ -265,6 +265,8 @@
     <string name="settings_seed_preset">Colour %d</string>
     <string name="settings_seed_custom">Custom colour</string>
     <string name="settings_seed_hue">Hue</string>
+    <string name="settings_seed_saturation">Saturation</string>
+    <string name="settings_seed_value">Brightness</string>
     <string name="settings_seed_hex">Hex colour</string>
     <string name="settings_preview">Preview</string>
     <string name="settings_pure_black">Pure black background</string>
@@ -448,6 +450,16 @@
     <string name="eq_auto_headroom">Auto headroom</string>
     <string name="eq_headroom_reduction">Headroom reduction: %1$s dB</string>
     <string name="eq_bands">Bands</string>
+    <string name="eq_preset_flat">Flat</string>
+    <string name="eq_preset_bass_boost">Bass boost</string>
+    <string name="eq_preset_treble_boost">Treble boost</string>
+    <string name="eq_preset_loudness">Loudness</string>
+    <string name="eq_preset_vocal">Vocal</string>
+    <string name="eq_preset_rock">Rock</string>
+    <string name="eq_preset_pop">Pop</string>
+    <string name="eq_preset_jazz">Jazz</string>
+    <string name="eq_preset_classical">Classical</string>
+    <string name="eq_preset_electronic">Electronic</string>
     <string name="settings_scrobbling">Scrobbling</string>
     <string name="settings_scrobble_plays">Scrobble plays</string>
     <string name="settings_private_mode">Private mode</string>
@@ -629,6 +641,8 @@
     <string name="group_audio_offset">Audio offset</string>
     <string name="group_audio_offset_ms">%1$+d ms</string>
     <string name="group_audio_offset_zero">0 ms</string>
+    <string name="group_audio_offset_decrease">Decrease audio offset</string>
+    <string name="group_audio_offset_increase">Increase audio offset</string>
     <string name="group_leave_button">Leave group</string>
     <string name="group_end_button">End group</string>
     <string name="group_remove_action">Remove</string>

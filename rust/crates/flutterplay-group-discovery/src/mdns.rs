@@ -528,7 +528,7 @@ mod tests {
             assert_eq!(browser.len(), 1);
             let entry = browser.get(0).expect("entry present");
             assert_eq!(entry.record.version, RECORD_VERSION);
-            assert_eq!(entry.record.member_count, 0);
+            assert_eq!(entry.record.member_count, 1);
             assert!(!entry.record.locked);
         }
 

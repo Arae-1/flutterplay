@@ -92,11 +92,11 @@ impl TrayTexts for EnglishTrayTexts {
     }
 
     fn show_window(&self) -> String {
-        "Show flutterplay".to_owned()
+        "Show Flutterplay".to_owned()
     }
 
     fn hide_window(&self) -> String {
-        "Hide flutterplay".to_owned()
+        "Hide Flutterplay".to_owned()
     }
 
     fn mini_player(&self) -> String {
@@ -691,7 +691,7 @@ mod tests {
         tray.set_window(true, false);
         let entries = tray.menu_entries(&EnglishTrayTexts);
         assert!(item(&entries, MENU_TOGGLE_WINDOW).enabled);
-        assert_eq!(item(&entries, MENU_TOGGLE_WINDOW).label, "Show flutterplay");
+        assert_eq!(item(&entries, MENU_TOGGLE_WINDOW).label, "Show Flutterplay");
         assert_eq!(
             tray.handle_event(TrayEvent::ActivateRequested),
             vec![TrayReaction::ShowWindow]
@@ -699,7 +699,7 @@ mod tests {
 
         tray.set_window_shown(true);
         let entries = tray.menu_entries(&EnglishTrayTexts);
-        assert_eq!(item(&entries, MENU_TOGGLE_WINDOW).label, "Hide flutterplay");
+        assert_eq!(item(&entries, MENU_TOGGLE_WINDOW).label, "Hide Flutterplay");
         assert_eq!(
             tray.handle_event(TrayEvent::ActivateRequested),
             vec![TrayReaction::HideWindow]
@@ -707,7 +707,7 @@ mod tests {
 
         tray.set_window_shown(false);
         let entries = tray.menu_entries(&EnglishTrayTexts);
-        assert_eq!(item(&entries, MENU_TOGGLE_WINDOW).label, "Show flutterplay");
+        assert_eq!(item(&entries, MENU_TOGGLE_WINDOW).label, "Show Flutterplay");
 
         assert_eq!(
             tray.handle_event(TrayEvent::MenuTriggered(MENU_TOGGLE_WINDOW.to_owned())),

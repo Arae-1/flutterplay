@@ -89,6 +89,7 @@ pub(crate) enum ScrobbleAction {
     Record {
         song: Song,
         started_at_ms: i64,
+        scrobble: bool,
     },
     StartTimer {
         interval_ms: u64,
@@ -187,13 +188,14 @@ impl<C: TrackerClock> Scrobbler<C> {
     }
 
     fn collect(&mut self) {
-        let recording = self.is_recording();
+        let scrobbling = self.is_recording();
+        let record_history = !self.private_mode;
         for event in self.tracker.take_events() {
             match event {
                 PlayTrackerEvent::PlayStarted {
                     song,
                     started_at_ms,
-                } if recording && !song.is_radio() => {
+                } if scrobbling && !song.is_radio() => {
                     self.actions.push(ScrobbleAction::NowPlaying {
                         song,
                         started_at_ms,
@@ -202,10 +204,11 @@ impl<C: TrackerClock> Scrobbler<C> {
                 PlayTrackerEvent::PlayCounted {
                     song,
                     started_at_ms,
-                } if recording && !song.is_radio() => {
+                } if record_history && !song.is_radio() => {
                     self.actions.push(ScrobbleAction::Record {
                         song,
                         started_at_ms,
+                        scrobble: scrobbling,
                     });
                 }
                 PlayTrackerEvent::StartCheckTimer { interval_ms } => {
@@ -243,8 +246,8 @@ impl ScrobbleTarget {
         });
     }
 
-    /// Write the play to the history, and send it or queue it.
-    pub(crate) fn record(&self, song: &Song, started_at_ms: i64) {
+    /// Write the play to the history, and send it or queue it when `scrobble` is true.
+    pub(crate) fn record(&self, song: &Song, started_at_ms: i64, scrobble: bool) {
         let (library, touched, song_copy) = (
             Arc::clone(&self.library),
             Arc::clone(&self.touched),
@@ -256,7 +259,10 @@ impl ScrobbleTarget {
                 .await;
             touched();
         });
-        self.writes.scrobble(song.id.clone(), started_at_ms, |_| {});
+        if scrobble {
+            self.writes
+                .scrobble(song.id.clone(), started_at_ms, |_| {});
+        }
     }
 
     /// The server took a play. Count it in the library cache, so that the weighted shuffle sees it.
@@ -486,6 +492,16 @@ mod tests {
                 .iter()
                 .any(|a| matches!(a, ScrobbleAction::NowPlaying { .. }))
         );
+        clock.advance(31_000);
+        scrobbler.check();
+        let actions = scrobbler.take_actions();
+        assert!(actions.iter().any(|a| matches!(
+            a,
+            ScrobbleAction::Record {
+                scrobble: false,
+                ..
+            }
+        )));
     }
 
     struct Target {
@@ -577,7 +593,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_counted_play_goes_to_the_history_and_to_the_server() {
         let t = target();
-        t.target.record(&song("s1", 60_000), 5_678);
+        t.target.record(&song("s1", 60_000), 5_678, true);
         until("the server call", || {
             t.transport.queries_of("scrobble").len() == 1
         })
@@ -613,7 +629,7 @@ mod tests {
     async fn a_play_while_offline_waits_in_the_write_queue() {
         let t = target();
         assert!(t.target.offline.set_manual_offline(true));
-        t.target.record(&song("s1", 60_000), 5_678);
+        t.target.record(&song("s1", 60_000), 5_678, true);
         until("the stored play", || {
             t.target.writes.pending_scrobble_count() == 1
         })

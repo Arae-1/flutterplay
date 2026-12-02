@@ -7,14 +7,14 @@ package local.arae.flutterplay.data
  */
 object LogRedactor {
     private val URL_QUERY_REGEX = Regex("""(?i)(https?://[^\s"'?#]*)\?[^\s"']*""")
-    private val AUTH_PARAM_REGEX = Regex("""(?i)\b(p|t|s|password|token|salt|authorization)=([^\s&"']+)""")
-    private val BEARER_REGEX = Regex("""(?i)\bBearer\s+[A-Za-z0-9\-._~+/]+=*""")
+    private val AUTH_PARAM_REGEX = Regex("""(?i)\b(p|t|s|password|token|salt|authorization|apiKey|api_key)=([^\s&"']+)""")
+    private val AUTH_SCHEME_REGEX = Regex("""(?i)\b(Bearer|Basic)\s+[A-Za-z0-9\-._~+/]+=*""")
 
-    /** Returns [text] with HTTP/HTTPS query strings, auth parameters, and bearer tokens redacted. */
+    /** Returns [text] with HTTP/HTTPS query strings, auth parameters, and Bearer/Basic credentials redacted. */
     fun redact(text: String): String {
         var out = URL_QUERY_REGEX.replace(text) { "${it.groupValues[1]}?<redacted>" }
         out = AUTH_PARAM_REGEX.replace(out) { "${it.groupValues[1]}=<redacted>" }
-        out = BEARER_REGEX.replace(out, "Bearer <redacted>")
+        out = AUTH_SCHEME_REGEX.replace(out) { "${it.groupValues[1]} <redacted>" }
         return out
     }
 }

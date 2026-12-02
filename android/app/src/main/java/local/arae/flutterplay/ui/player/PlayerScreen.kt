@@ -5,6 +5,7 @@ import local.arae.flutterplay.ui.common.itemMotion
 import androidx.compose.foundation.shape.CircleShape
 import local.arae.flutterplay.ui.common.PressShapes
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import local.arae.flutterplay.ui.common.MenuEntry
 import local.arae.flutterplay.ui.common.AppMenu
 import local.arae.flutterplay.ui.common.nowPlayingState
@@ -179,6 +180,13 @@ private const val PanelBackScaleDrop = 0.08f
 private val Speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private val SleepMinutes = listOf(15, 30, 45, 60, 90)
 
+private fun formatSpeed(speed: Float): String {
+    val hundredths = (speed * 100f).roundToInt()
+    val whole = hundredths / 100
+    val frac = hundredths % 100
+    return if (frac % 10 == 0) "$whole.${frac / 10}" else "$whole.%02d".format(frac)
+}
+
 /**
  * The full-screen player (ANDROID_DESIGN.md, section 7.8). It is a layer over the app, not a destination.
  * The panel has two states: normal, and expanded with the queue list ([expanded]). [PlayerLayer] owns the state and the back gesture.
@@ -264,8 +272,8 @@ fun PlayerScreen(
                         row = current,
                         modifier = Modifier.weight(1f),
                         onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
-                        onAlbum = { onAlbum(current.song.albumId); onClose() },
-                        onArtist = { onArtist(current.song.artistId); onClose() },
+                        onAlbum = { if (current.song.albumId.isNotEmpty()) { onAlbum(current.song.albumId); onClose() } },
+                        onArtist = { if (current.song.artistId.isNotEmpty()) { onArtist(current.song.artistId); onClose() } },
                     )
                 }
             }
@@ -335,8 +343,8 @@ fun PlayerScreen(
                                 row = current,
                                 modifier = Modifier.fillMaxWidth(),
                                 onFavourite = { core.library.setFavourite(MarkKind.SONG, current.song.id, !current.song.starred) },
-                                onAlbum = { onAlbum(current.song.albumId); onClose() },
-                                onArtist = { onArtist(current.song.artistId); onClose() },
+                                onAlbum = { if (current.song.albumId.isNotEmpty()) { onAlbum(current.song.albumId); onClose() } },
+                                onArtist = { if (current.song.artistId.isNotEmpty()) { onArtist(current.song.artistId); onClose() } },
                             )
                             val visualiserSettings = LocalSettings.current.visualiser
                             if (visualiserSettings.enabled) {
@@ -397,8 +405,12 @@ fun PlayerScreen(
                             queue = shown,
                             currentEntryId = entryId,
                             onPlay = { index ->
-                                val at = queue.indexOfFirst { it.entryId == shown.getOrNull(index)?.entryId }
-                                if (at >= 0) core.library.playIndex(at.toUInt())
+                                if (!canControl) {
+                                    core.postMessage(hostControlsText)
+                                } else {
+                                    val at = queue.indexOfFirst { it.entryId == shown.getOrNull(index)?.entryId }
+                                    if (at >= 0) core.library.playIndex(at.toUInt())
+                                }
                             },
                             modifier = Modifier.weight(1f),
                         )
@@ -414,8 +426,8 @@ fun PlayerScreen(
             player = state,
             onDismiss = { overflowOpen = false },
             onPickPlaylist = { overflowOpen = false; onPickPlaylist(listOf(current.song.id)) },
-            onAlbum = { overflowOpen = false; onAlbum(current.song.albumId); onClose() },
-            onArtist = { overflowOpen = false; onArtist(current.song.artistId); onClose() },
+            onAlbum = { if (current.song.albumId.isNotEmpty()) { overflowOpen = false; onAlbum(current.song.albumId); onClose() } },
+            onArtist = { if (current.song.artistId.isNotEmpty()) { overflowOpen = false; onArtist(current.song.artistId); onClose() } },
             onEqualizer = { overflowOpen = false; onEqualizer(); onClose() },
             onBookmark = { overflowOpen = false; bookmarkDialogOpen = true },
             onGroup = { overflowOpen = false; onGroup(); onClose() },
@@ -550,30 +562,36 @@ private fun Heading(
         if (row.song.artistName.isNotEmpty() || row.song.albumName.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (row.song.artistName.isNotEmpty()) {
+                    val hasArtist = row.song.artistId.isNotEmpty()
                     Text(
                         text = row.song.artistName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (hasArtist) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).linkTarget(onArtist),
+                        modifier = Modifier.weight(1f, fill = false).then(if (hasArtist) Modifier.linkTarget(onArtist) else Modifier),
                     )
                 }
                 if (row.song.artistName.isNotEmpty() && row.song.albumName.isNotEmpty()) {
                     Text(
                         text = " · ",
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (row.song.artistId.isNotEmpty() || row.song.albumId.isNotEmpty()) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
                 if (row.song.albumName.isNotEmpty()) {
+                    val hasAlbum = row.song.albumId.isNotEmpty()
                     Text(
                         text = row.song.albumName,
                         style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = if (hasAlbum) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).linkTarget(onAlbum),
+                        modifier = Modifier.weight(1f, fill = false).then(if (hasAlbum) Modifier.linkTarget(onAlbum) else Modifier),
                     )
                 }
             }
@@ -929,7 +947,7 @@ private fun Chips(
             val groupSpeedText = stringResource(R.string.group_speed_disabled)
             PlayerChip(
                 icon = R.drawable.ic_speed,
-                text = stringResource(R.string.player_speed, "%.1f".format(speed)),
+                text = stringResource(R.string.player_speed, formatSpeed(speed)),
                 onClick = {
                     if (inGroup) {
                         core.postMessage(groupSpeedText)
@@ -944,7 +962,7 @@ private fun Chips(
                 onDismiss = { speedOpen = false },
                 entries = Speeds.map { value ->
                     MenuEntry(
-                        text = stringResource(R.string.player_speed, "%.1f".format(value)),
+                        text = stringResource(R.string.player_speed, formatSpeed(value)),
                         selected = abs(value - speed) < SPEED_MATCH,
                         onClick = { core.library.setSpeed(value.toDouble()) },
                     )

@@ -520,7 +520,11 @@ async fn five_failures_rotate_the_key() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn ninth_member_is_refused() {
-    let host = GroupHostTransport::new(HostTransportConfig::default()).expect("host");
+    let host = GroupHostTransport::new(HostTransportConfig {
+        max_members: 8,
+        ..HostTransportConfig::default()
+    })
+    .expect("host");
     host.listen(localhost_addr(0)).expect("listen");
     let mut guests = Vec::new();
     for _ in 0..8 {

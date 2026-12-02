@@ -35,24 +35,25 @@ object LogExporter {
     }
 
     /** Writes redacted logs into `cacheDir/logs/flutterplay-logs.txt` and returns the file. */
-    fun writeRedactedLogFile(context: Context, maxLines: Int = DEFAULT_MAX_LINES): File {
-        val dir = context.cacheDir.resolve("logs").apply { mkdirs() }
-        val file = dir.resolve("flutterplay-logs.txt")
-        file.writeText(collectRedactedLogs(context, maxLines))
-        return file
-    }
+    fun writeRedactedLogFile(context: Context, maxLines: Int = DEFAULT_MAX_LINES): File =
+        writeCacheLogFile(context, collectRedactedLogs(context, maxLines))
 
     /** Writes redacted logs to [uri] via [Context.getContentResolver]. */
     fun exportLogsToUri(context: Context, uri: Uri, maxLines: Int = DEFAULT_MAX_LINES): Boolean =
         runCatching {
             val content = collectRedactedLogs(context, maxLines)
-            writeRedactedLogFile(context, maxLines)
+            writeCacheLogFile(context, content)
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(content.toByteArray(Charsets.UTF_8))
                 out.flush()
             } ?: error("Cannot open output stream for $uri")
             true
         }.getOrDefault(false)
+
+    private fun writeCacheLogFile(context: Context, content: String): File {
+        val dir = context.cacheDir.resolve("logs").apply { mkdirs() }
+        return dir.resolve("flutterplay-logs.txt").apply { writeText(content) }
+    }
 
     private fun readLogcat(maxLines: Int): String = runCatching {
         val process = ProcessBuilder("logcat", "-d", "-t", maxLines.toString())

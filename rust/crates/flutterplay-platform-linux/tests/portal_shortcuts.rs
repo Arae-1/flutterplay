@@ -450,8 +450,8 @@ async fn set_shortcut_does_not_wait_and_reports_by_the_change_handler() {
     );
     shortcuts.register("playPause", "Play/Pause").await.unwrap();
     assert!(
-        !shortcuts.set_shortcut("playPause", ""),
-        "the portal cannot clear a trigger"
+        shortcuts.set_shortcut("playPause", ""),
+        "clearing a trigger is accepted"
     );
     assert!(!shortcuts.set_shortcut("unknown", "Meta+P"));
     assert!(shortcuts.set_shortcut("playPause", "Meta+P"));

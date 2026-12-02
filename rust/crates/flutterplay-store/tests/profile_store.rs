@@ -225,13 +225,13 @@ fn upgrade_from_schema_three_adds_the_scrobble_queue() {
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].name, "Home");
     }
-    assert_eq!(scalar_i64(&path, "PRAGMA user_version"), 4);
+    assert_eq!(scalar_i64(&path, "PRAGMA user_version"), 5);
     assert_eq!(scalar_i64(&path, "SELECT COUNT(*) FROM scrobble"), 0);
     {
         let mut store = ProfileStore::new();
         store.open(&path).expect("reopen");
     }
-    assert_eq!(scalar_i64(&path, "PRAGMA user_version"), 4);
+    assert_eq!(scalar_i64(&path, "PRAGMA user_version"), 5);
 }
 
 #[test]
@@ -259,9 +259,9 @@ fn database_table_has_no_password_column() {
 }
 
 #[test]
-fn migrates_from_every_prior_version_0_to_4_to_newest() {
+fn migrates_from_every_prior_version_0_to_newest() {
     let newest = PROFILE_MIGRATIONS.len();
-    assert_eq!(newest, 4);
+    assert_eq!(newest, 5);
     for version in 0..=newest {
         let dir = TempDir::new().expect("tempdir");
         let path = dir.path().join(format!("app-v{version}.sqlite"));
@@ -296,4 +296,23 @@ fn migrates_from_every_prior_version_0_to_4_to_newest() {
             assert!(profiles.is_empty());
         }
     }
+}
+
+#[test]
+fn profiles_returns_most_recently_saved_first() {
+    let mut store = ProfileStore::new();
+    store.open_in_memory().expect("open");
+    let mut first = ServerProfile::new("https://a.example.org", "ann");
+    let mut second = ServerProfile::new("https://b.example.org", "bob");
+    store.save(&mut first).expect("save first");
+    store.save(&mut second).expect("save second");
+    let profiles = store.profiles().expect("profiles");
+    assert_eq!(profiles[0].id, second.id);
+    assert_eq!(profiles[1].id, first.id);
+
+    // Re-saving first makes it the active/most-recent profile again.
+    store.save(&mut first).expect("resave first");
+    let profiles = store.profiles().expect("profiles");
+    assert_eq!(profiles[0].id, first.id);
+    assert_eq!(profiles[1].id, second.id);
 }

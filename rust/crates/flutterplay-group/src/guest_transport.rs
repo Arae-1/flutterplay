@@ -404,6 +404,35 @@ impl GroupGuestTransport {
     }
 }
 
+fn parse_host_port(host: &str, default_port: u16) -> (&str, u16) {
+    if let Some(rest) = host.strip_prefix('[')
+        && let Some(end) = rest.find(']')
+    {
+        let bare = &rest[..end];
+        let port = rest[end + 1..]
+            .strip_prefix(':')
+            .and_then(|p| p.parse::<u16>().ok())
+            .unwrap_or(default_port);
+        return (bare, port);
+    }
+    if host.matches(':').count() == 1
+        && let Some((bare, port_str)) = host.split_once(':')
+        && let Ok(parsed_port) = port_str.parse::<u16>()
+    {
+        return (bare, parsed_port);
+    }
+    (host, default_port)
+}
+
+fn websocket_url(bare_host: &str, port: u16) -> String {
+    if bare_host.contains(':') {
+        let addr = bare_host.split('%').next().unwrap_or(bare_host);
+        format!("ws://[{addr}]:{port}")
+    } else {
+        format!("ws://{bare_host}:{port}")
+    }
+}
+
 async fn run_guest_connection(
     inner: Arc<Mutex<GuestInner>>,
     attempt_id: u64,
@@ -411,7 +440,8 @@ async fn run_guest_connection(
     port: u16,
     guest_id: Vec<u8>,
 ) {
-    let tcp = match TcpStream::connect((host.as_str(), port)).await {
+    let (connect_host, connect_port) = parse_host_port(&host, port);
+    let tcp = match TcpStream::connect((connect_host, connect_port)).await {
         Ok(stream) => stream,
         Err(err) => {
             let mut guard = inner.lock().unwrap_or_else(|e| e.into_inner());
@@ -437,11 +467,7 @@ async fn run_guest_connection(
         return;
     }
 
-    let url = if host.contains(':') && !host.starts_with('[') {
-        format!("ws://[{host}]:{port}")
-    } else {
-        format!("ws://{host}:{port}")
-    };
+    let url = websocket_url(connect_host, connect_port);
     let ws_config = WebSocketConfig::default()
         .max_frame_size(Some(MAX_FRAME_SIZE))
         .max_message_size(Some(MAX_FRAME_SIZE));

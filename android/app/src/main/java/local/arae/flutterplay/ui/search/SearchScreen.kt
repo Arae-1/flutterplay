@@ -36,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
@@ -226,6 +227,8 @@ fun SearchScreen(
             selectedSongs.all { it.starred }
     }
 
+    var initialFocusDone by rememberSaveable { mutableStateOf(false) }
+
     Column(modifier = Modifier.fillMaxSize()) {
         if (selection.active) {
             SelectionBar(
@@ -285,7 +288,13 @@ fun SearchScreen(
             )
         } else {
             Column(modifier = Modifier.fillMaxWidth().statusBarsPadding()) {
-                SearchField(text = model.query, onChange = model::changeQuery, onBack = onBack)
+                SearchField(
+                    text = model.query,
+                    onChange = model::changeQuery,
+                    onBack = onBack,
+                    autoFocus = !initialFocusDone,
+                    onAutoFocused = { initialFocusDone = true },
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = ScreenMargin, end = 8.dp, top = 12.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -340,9 +349,20 @@ private val FilterLabels = listOf(
 
 /** The search bar: a pill with the back arrow, the text, and the button that clears the text. The keyboard opens with the screen. */
 @Composable
-private fun SearchField(text: String, onChange: (String) -> Unit, onBack: () -> Unit) {
+private fun SearchField(
+    text: String,
+    onChange: (String) -> Unit,
+    onBack: () -> Unit,
+    autoFocus: Boolean,
+    onAutoFocused: () -> Unit,
+) {
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) {
+            focus.requestFocus()
+            onAutoFocused()
+        }
+    }
     TextField(
         value = text,
         onValueChange = onChange,

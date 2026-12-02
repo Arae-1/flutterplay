@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -70,9 +71,9 @@ fun OfflineStateIcon(mark: OfflineMark, modifier: Modifier = Modifier, size: Dp 
         PinState.Ready -> Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null, tint = colors.primary, modifier = described)
         PinState.Failed -> Icon(painterResource(R.drawable.ic_error_circle), contentDescription = null, tint = colors.error, modifier = described)
         PinState.WaitingForWifi ->
-            Icon(painterResource(R.drawable.ic_download_wifi), contentDescription = null, tint = colors.onSurfaceVariant, modifier = described)
+            Icon(painterResource(R.drawable.ic_download_wifi), contentDescription = null, tint = LocalContentColor.current, modifier = described)
         PinState.Waiting, PinState.None ->
-            Icon(painterResource(R.drawable.ic_download), contentDescription = null, tint = colors.onSurfaceVariant, modifier = described)
+            Icon(painterResource(R.drawable.ic_download), contentDescription = null, tint = LocalContentColor.current, modifier = described)
     }
 }
 

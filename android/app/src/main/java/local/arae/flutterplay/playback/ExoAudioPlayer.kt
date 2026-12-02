@@ -14,8 +14,12 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import java.util.concurrent.ConcurrentHashMap
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.PlayerMessage
@@ -46,13 +50,17 @@ import okhttp3.Call
 class ExoAudioPlayer(
     private val context: Context,
     private val callFactory: () -> Call.Factory,
+    private val radioCallFactory: () -> Call.Factory = callFactory,
     private val audioCache: AudioCache,
+    private val audioFocus: AudioFocusController? = null,
     private val onEngineChoice: (playing: Boolean) -> Unit,
 ) : ForeignAudioPlayer {
     private val handler = Handler(Looper.getMainLooper())
 
     @Volatile
     private var sink: PlayerEventSink? = null
+
+    private val radioUrls = ConcurrentHashMap.newKeySet<String>()
 
     // The processors of the audio sink: 10-band EQ, ReplayGain, and real-time spectrum analysis.
     private val eqProcessor = EqAudioProcessor()
@@ -70,6 +78,8 @@ class ExoAudioPlayer(
     private var awaitingReady = false
     private var speed = 1f
     private var pitchCorrection = true
+    private var requestedVolume = 1f
+    private var ducked = false
     private var lastStream: Triple<String, Int, Int>? = null
 
     /** The ReplayGain of each file that the player holds, by token (the current file and the next file). The core gives the value with the file. */
@@ -107,18 +117,31 @@ class ExoAudioPlayer(
         gains[request.token.toLong()] = request.replaygainDb ?: 0.0
         request.next?.let { gains[it.token.toLong()] = it.replaygainDb ?: 0.0 }
         gainProcessor.gainDb = request.replaygainDb ?: 0.0
+        if (request.isRadio) {
+            radioUrls.add(request.url)
+        }
         val items = listOfNotNull(
             item(request.token, request.url, request.cacheKey),
             request.next?.let { item(it.token, it.url, it.cacheKey) },
         )
         player.setMediaItems(items, 0, request.startPositionMs.toLong())
         request.next?.let { scheduleNextGainMessage(player, 1, it.replaygainDb ?: 0.0) }
+        if (request.startPaused) {
+            audioFocus?.onDeckStopped(this)
+        } else {
+            audioFocus?.onDeckPlaying(this)
+        }
         player.playWhenReady = !request.startPaused
         player.prepare()
     }
 
     override fun setPaused(paused: Boolean) = post {
         holdPaused = paused
+        if (paused) {
+            audioFocus?.onDeckStopped(this)
+        } else if (currentToken != 0L) {
+            audioFocus?.onDeckPlaying(this)
+        }
         exo?.playWhenReady = !paused
         sendPosition()
     }
@@ -141,7 +164,17 @@ class ExoAudioPlayer(
     }
 
     override fun setVolume(volume: Float) = post {
-        exo?.volume = volume.coerceIn(0f, 1f)
+        requestedVolume = volume.coerceIn(0f, 1f)
+        applyVolume()
+    }
+
+    fun setDucked(ducked: Boolean) = post {
+        this.ducked = ducked
+        applyVolume()
+    }
+
+    private fun applyVolume() {
+        exo?.volume = if (ducked) requestedVolume * DUCK_VOLUME else requestedVolume
     }
 
     override fun setGain(gainDb: Double) = post {
@@ -211,6 +244,7 @@ class ExoAudioPlayer(
         currentToken = 0L
         seekable = false
         awaitingReady = false
+        audioFocus?.onDeckStopped(this)
         cancelNextGainMessage()
         gains.clear()
         exo?.let {
@@ -223,7 +257,16 @@ class ExoAudioPlayer(
     private fun createPlayer(): ExoPlayer {
         // A file from the downloads has no `http` scheme: `DefaultDataSource` reads it from the disk and never asks the cache.
         // The streams go to the audio cache and then to the OkHttp client. Only a stream with a key from the core is cached.
-        val upstream = audioCache.wrap(OkHttpDataSource.Factory(callFactory()))
+        // Radio streams use `radioCallFactory` directly so third-party plain-HTTP streams and redirects are not blocked.
+        val cachedUpstream = audioCache.wrap(OkHttpDataSource.Factory(callFactory()))
+        val radioUpstream = OkHttpDataSource.Factory(radioCallFactory())
+        val upstream = DataSource.Factory {
+            RoutingDataSource(
+                standard = cachedUpstream.createDataSource(),
+                radio = radioUpstream.createDataSource(),
+                isRadio = { uri -> uri.toString() in radioUrls },
+            )
+        }
         val sources = DefaultMediaSourceFactory(context)
             .setDataSourceFactory(DefaultDataSource.Factory(context, upstream))
         val audio = AudioAttributes.Builder()
@@ -241,7 +284,7 @@ class ExoAudioPlayer(
         val player = ExoPlayer.Builder(context, renderers)
             .setLooper(Looper.getMainLooper())
             .setMediaSourceFactory(sources)
-            .setAudioAttributes(audio, /* handleAudioFocus = */ true)
+            .setAudioAttributes(audio, /* handleAudioFocus = */ audioFocus == null)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
@@ -281,6 +324,7 @@ class ExoAudioPlayer(
                     }
                 }
                 Player.STATE_ENDED -> if (currentToken != 0L) {
+                    audioFocus?.onDeckStopped(this@ExoAudioPlayer)
                     sendPosition()
                     sink?.state(EngineStateView.Ended)
                 }
@@ -360,8 +404,39 @@ class ExoAudioPlayer(
         }
     }
 
+    private class RoutingDataSource(
+        private val standard: DataSource,
+        private val radio: DataSource,
+        private val isRadio: (android.net.Uri) -> Boolean,
+    ) : DataSource {
+        private var active: DataSource? = null
+
+        override fun addTransferListener(transferListener: TransferListener) {
+            standard.addTransferListener(transferListener)
+            radio.addTransferListener(transferListener)
+        }
+
+        override fun open(dataSpec: DataSpec): Long {
+            val delegate = if (isRadio(dataSpec.uri)) radio else standard
+            active = delegate
+            return delegate.open(dataSpec)
+        }
+
+        override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
+            active?.read(buffer, offset, length) ?: C.RESULT_END_OF_INPUT
+
+        override fun getUri(): android.net.Uri? = active?.uri
+
+        override fun close() {
+            val current = active ?: return
+            active = null
+            current.close()
+        }
+    }
+
     private companion object {
         const val POSITION_INTERVAL_MS = 250L
         const val MICROSECONDS_PER_MILLISECOND = 1000L
+        const val DUCK_VOLUME = 0.2f
     }
 }

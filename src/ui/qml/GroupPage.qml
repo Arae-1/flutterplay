@@ -165,7 +165,7 @@ Kirigami.ScrollablePage {
                 TextEdit {
                     objectName: "addressLabel"
                     text: page.group.displayAddress
-                    font.family: "monospace"
+                    font.family: Kirigami.Theme.fixedWidthFont.family
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize
                     color: Kirigami.Theme.textColor
                     readOnly: true
@@ -201,7 +201,7 @@ Kirigami.ScrollablePage {
                 QQC2.Label {
                     objectName: "joinKeyLabel"
                     text: page.group.joinKey
-                    font.family: "monospace"
+                    font.family: Kirigami.Theme.fixedWidthFont.family
                     font.pointSize: Kirigami.Theme.defaultFont.pointSize * 1.3
                     textFormat: Text.PlainText
                 }

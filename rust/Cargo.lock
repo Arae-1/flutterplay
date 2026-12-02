@@ -946,6 +946,7 @@ dependencies = [
  "flutterplay_types",
  "futures-util",
  "getrandom 0.4.3",
+ "socket2",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",

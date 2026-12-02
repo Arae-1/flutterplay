@@ -113,6 +113,7 @@ class AudioCache(
         private val lru = TreeSet(
             compareBy<CacheSpan>({ it.lastTouchTimestamp }, { it.key }, { it.position }),
         )
+        @Volatile
         private var maxBytes: Long = initialMaxBytes.coerceAtLeast(0L)
         private var currentSize: Long = 0L
 
@@ -146,11 +147,24 @@ class AudioCache(
             onSpanAdded(cache, newSpan)
         }
 
-        @Synchronized
+        /**
+         * Updates [maxBytes] and evicts excess spans without holding the evictor monitor across
+         * [Cache.removeSpan], avoiding an AB-BA deadlock with [SimpleCache]'s internal lock.
+         */
         fun setMaxBytes(newMaxBytes: Long, cache: Cache?) {
-            maxBytes = newMaxBytes.coerceAtLeast(0L)
-            if (cache != null) {
-                evictCache(cache, 0L)
+            val target = newMaxBytes.coerceAtLeast(0L)
+            synchronized(this) {
+                maxBytes = target
+            }
+            if (cache == null) return
+            var previous: CacheSpan? = null
+            while (true) {
+                val span = synchronized(this) {
+                    if (currentSize > maxBytes && lru.isNotEmpty()) lru.first() else null
+                } ?: break
+                if (span === previous) break
+                previous = span
+                cache.removeSpan(span)
             }
         }
 

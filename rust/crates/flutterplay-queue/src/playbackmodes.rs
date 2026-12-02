@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The play modes of the queue (`playbackmodes.*` of the C++ code).
 
-/// The minimum repeat count for the single-song repeat mode.
-pub const MIN_REPEAT_COUNT: i32 = 1;
-/// The maximum repeat count for the single-song repeat mode.
+/// The minimum repeat count for the single-song repeat mode. `0` means loop indefinitely.
+pub const MIN_REPEAT_COUNT: i32 = 0;
+/// The default repeat count for the single-song repeat mode.
+pub const DEFAULT_REPEAT_COUNT: i32 = 1;
+/// The maximum finite repeat count for the single-song repeat mode.
 pub const MAX_REPEAT_COUNT: i32 = 10;
 
 /// The way that the shuffle puts the songs in order.
@@ -35,7 +37,7 @@ impl Default for PlaybackModes {
             stop_after_current: false,
             shuffle_style: ShuffleStyle::Random,
             auto_continue: false,
-            repeat_count: MIN_REPEAT_COUNT,
+            repeat_count: DEFAULT_REPEAT_COUNT,
         }
     }
 }

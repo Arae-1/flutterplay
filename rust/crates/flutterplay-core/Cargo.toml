@@ -11,6 +11,7 @@ crate-type = ["rlib"]
 
 [features]
 bundled = ["flutterplay_offline/bundled", "flutterplay_store/bundled"]
+test-hooks = []
 
 [dependencies]
 flutterplay_api = { path = "../flutterplay-api", features = ["reqwest-transport"] }

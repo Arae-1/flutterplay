@@ -39,6 +39,7 @@ import local.arae.flutterplay.ui.common.allItemsStarred
 import local.arae.flutterplay.ui.common.batchFavourite
 import local.arae.flutterplay.ui.common.batchPin
 import local.arae.flutterplay.ui.common.indicesToRemoveDescending
+import local.arae.flutterplay.ui.common.rememberPagedSelection
 import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.common.emptyText
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
@@ -151,20 +152,23 @@ fun PlaylistDetailScreen(
     val pinMap by core.pinMap.collectAsStateWithLifecycle()
     val selection = rememberSelectionState<Int>()
     SelectionBackHandler(selection)
-    val selectedEntries = remember(songs.count, selection.selected) {
-        (0 until songs.count).mapNotNull { i -> if (i in selection.selected) songs[i]?.let { i to it } else null }
-    }
-    val selectedSongs = remember(selectedEntries) { selectedEntries.map { it.second } }
+    val pagedSelection = rememberPagedSelection(songs, selection) { index, _ -> index }
+    val selectedSongs = remember(songs.count, selection.selected) { pagedSelection.items }
     val selectedSongIds = remember(selectedSongs) { selectedSongs.map { it.id } }
     val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
 
-    LaunchedEffect(awaitingExport) {
-        if (!awaitingExport) return@LaunchedEffect
+    LaunchedEffect(core) {
         core.playlistExports.collect { export ->
-            awaitingExport = false
+            if (!awaitingExport) return@collect
             when (export) {
-                is PlaylistExportView.Copied -> exportedShare = export.name to export.code
-                is PlaylistExportView.Failed -> Toast.makeText(context, exportFailedText, Toast.LENGTH_SHORT).show()
+                is PlaylistExportView.Copied -> {
+                    awaitingExport = false
+                    exportedShare = export.name to export.code
+                }
+                is PlaylistExportView.Failed -> {
+                    awaitingExport = false
+                    Toast.makeText(context, exportFailedText, Toast.LENGTH_SHORT).show()
+                }
                 is PlaylistExportView.Saved -> Unit
             }
         }
@@ -246,7 +250,7 @@ fun PlaylistDetailScreen(
         SelectionBar(
             count = selection.count,
             onClear = selection::clear,
-            onSelectAll = { selection.selectAll((0 until songs.count).filter { songs[it] != null }) },
+            onSelectAll = pagedSelection::selectAll,
             onPlay = {
                 actions.playSongs(selectedSongIds, 0, sourceLabel = playlist?.name)
                 selection.clear()

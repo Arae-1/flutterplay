@@ -50,8 +50,6 @@ fun AppSettings.toBackupJson(): String = buildString {
         "mobile" to encodeQualityJson(mobile),
         "cacheLimitMib" to cacheLimitMib.toString(),
         "audioCacheLimitMib" to audioCacheLimitMib.toString(),
-        "notificationAsked" to notificationAsked.toString(),
-        "offlineStorageDir" to jsonString(offlineStorageDir),
         "offlineProbeIntervalSeconds" to offlineProbeIntervalSeconds.toString(),
         "downloadWifiOnly" to downloadWifiOnly.toString(),
         "downloadLimitGib" to downloadLimitGib.toString(),
@@ -151,8 +149,6 @@ fun parseSettingsBackup(json: String): SettingsRestoreResult {
             ?: defaults.cacheLimitMib,
         audioCacheLimitMib = obj.intOrNull("audioCacheLimitMib")?.takeIf { it in AppSettings.AUDIO_CACHE_CHOICES_MIB }
             ?: defaults.audioCacheLimitMib,
-        notificationAsked = obj.boolOrDefault("notificationAsked", defaults.notificationAsked),
-        offlineStorageDir = (obj["offlineStorageDir"] as? String) ?: defaults.offlineStorageDir,
         offlineProbeIntervalSeconds = obj.intOrNull("offlineProbeIntervalSeconds")
             ?.takeIf { it in AppSettings.OFFLINE_PROBE_INTERVAL_CHOICES }
             ?: defaults.offlineProbeIntervalSeconds,

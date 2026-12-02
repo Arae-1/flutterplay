@@ -23,13 +23,27 @@ message(STATUS "Rust toolchain of rust-toolchain.toml: ${Rust_TOOLCHAIN}")
 
 FetchContent_MakeAvailable(Corrosion CxxQt)
 
-set(_flutterplay_crates flutterplay_hello flutterplay_theme flutterplay_lyrics flutterplay_desktop)
+set(_flutterplay_crates flutterplay_hello flutterplay_theme flutterplay_lyrics)
 cxx_qt_import_crate(
     MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
     CRATES ${_flutterplay_crates}
     LOCKED
     # Qt Gui and Qt Quick: the bridge of flutterplay_desktop uses QWindow, QColor, QQuickItem, and QSGNode.
     QT_MODULES Qt6::Core Qt6::Gui Qt6::Quick)
+if(BUILD_TESTING)
+    cxx_qt_import_crate(
+        MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
+        CRATES flutterplay_desktop
+        FEATURES test-hooks
+        LOCKED
+        QT_MODULES Qt6::Core Qt6::Gui Qt6::Quick)
+else()
+    cxx_qt_import_crate(
+        MANIFEST_PATH ${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml
+        CRATES flutterplay_desktop
+        LOCKED
+        QT_MODULES Qt6::Core Qt6::Gui Qt6::Quick)
+endif()
 
 # The desktop crate reads the library database with the SQLite of the system, the copy that the Qt SQL driver uses. One process shall hold
 # one copy of SQLite only (RUST_PLAN.md, section 6.2), so the crate does not use the bundled SQLite. The link needs libsqlite3.so, the file

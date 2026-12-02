@@ -265,7 +265,7 @@ fn advertiser_publishes() {
         txt.get("name").map(Vec::as_slice),
         Some(b"Kitchen".as_slice())
     );
-    assert_eq!(txt.get("n").map(Vec::as_slice), Some(b"0".as_slice()));
+    assert_eq!(txt.get("n").map(Vec::as_slice), Some(b"1".as_slice()));
     // Only these keys exist. No key can hold a join key.
     let keys: Vec<&str> = txt.keys().map(String::as_str).collect();
     assert_eq!(keys, vec!["id", "locked", "n", "name", "v"]);

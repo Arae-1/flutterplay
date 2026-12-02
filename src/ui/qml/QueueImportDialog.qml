@@ -108,7 +108,7 @@ Kirigami.Dialog {
                     objectName: "queueCodeField"
                     placeholderText: i18nc("@info:placeholder", "Paste a queue code")
                     wrapMode: TextEdit.WrapAnywhere
-                    font.family: "monospace"
+                    font.family: Kirigami.Theme.fixedWidthFont.family
                     selectByMouse: true
                 }
             }

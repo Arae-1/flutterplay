@@ -254,8 +254,20 @@ impl Core {
         kind: String,
         force: bool,
     ) -> Result<Option<HomeAlbums>, CoreError> {
+        self.refresh_home_albums_with_limit(kind, force, HOME_LIST_SIZE)
+            .await
+    }
+
+    /// Ask the server for up to `limit` albums of a kind. Keep the list in the cache.
+    pub async fn refresh_home_albums_with_limit(
+        &self,
+        kind: String,
+        force: bool,
+        limit: i32,
+    ) -> Result<Option<HomeAlbums>, CoreError> {
         let server = self.server()?;
         let offline = is_offline(&server);
+        let limit = limit.max(1);
         self.on_runtime(async move {
             if kind.is_empty() || offline {
                 return Ok(None);
@@ -271,10 +283,7 @@ impl Core {
             if !force && stored > 0 && now - stored < home_list_lifetime_ms(&kind) {
                 return Ok(None);
             }
-            let albums = server
-                .subsonic
-                .get_album_list(&kind, HOME_LIST_SIZE, 0)
-                .await?;
+            let albums = server.subsonic.get_album_list(&kind, limit, 0).await?;
             let saved = albums.clone();
             server
                 .library
@@ -325,9 +334,14 @@ impl Core {
     ) -> Result<Option<ArtistInfoView>, CoreError> {
         let server = self.server()?;
         let offline = is_offline(&server);
+        let private_mode = self.shared_handle().private_mode();
         let config = self.metadata_config();
         self.on_runtime(async move {
-            if artist_id.is_empty() || offline {
+            if artist_id.is_empty()
+                || offline
+                || private_mode
+                || config.enabled_providers.is_empty()
+            {
                 return Ok(None);
             }
             let (stored, artist_name) = {
@@ -358,11 +372,13 @@ impl Core {
                         &server.library,
                     )
                     .await?
-            } else {
+            } else if config.is_enabled(MetadataProvider::Subsonic) {
                 server
                     .subsonic
                     .get_artist_info(&artist_id, ARTIST_INFO_SIMILAR_COUNT)
                     .await?
+            } else {
+                return Ok(None);
             };
             // The page shows what the cache holds after the write. So an old answer and a new answer show in the same way.
             let view = server
@@ -498,25 +514,41 @@ impl Core {
         .await
     }
 
-    /// Search for artists, albums, and songs. Each kind gives at most 30 results. An empty text gives an empty result.
+    /// Search for artists, albums, and songs. Each kind gives at most `RESULTS_PER_KIND` results. An empty text gives an empty result.
     /// Online, the server answers. The songs keep the order of the server.
     /// The caller sorts them with `flutterplay_store::sort_songs` when the sort changes. No new request is needed for that.
     /// In offline mode, the library cache answers. It has only the items that are ready offline.
-    /// `song_sort` decides which 30 songs come first.
+    /// `song_sort` decides which songs come first.
     pub async fn search(
         &self,
         text: String,
         song_sort: SortSpec,
     ) -> Result<SearchResults, CoreError> {
+        self.search_page(text, song_sort, RESULTS_PER_KIND, 0).await
+    }
+
+    /// Search for artists, albums, and songs with explicit `limit` and `offset` pagination.
+    pub async fn search_page(
+        &self,
+        text: String,
+        song_sort: SortSpec,
+        limit: i32,
+        offset: i32,
+    ) -> Result<SearchResults, CoreError> {
         let server = self.server()?;
         let offline = is_offline(&server);
+        let limit = limit.max(1);
+        let offset = offset.max(0);
         self.on_runtime(async move {
             let text = text.trim().to_owned();
             if text.is_empty() {
                 return Ok(SearchResults::default());
             }
             if !offline {
-                return Ok(server.subsonic.search(&text, RESULTS_PER_KIND).await?);
+                return Ok(server
+                    .subsonic
+                    .search_page(&text, limit, offset)
+                    .await?);
             }
             server
                 .library
@@ -531,18 +563,18 @@ impl Core {
                     Ok(SearchResults {
                         artists: store.fetch_artists(
                             &filter(LibraryEntity::Artist, SortSpec::default()),
-                            0,
-                            RESULTS_PER_KIND,
+                            offset,
+                            limit,
                         )?,
                         albums: store.fetch_albums(
                             &filter(LibraryEntity::Album, SortSpec::default()),
-                            0,
-                            RESULTS_PER_KIND,
+                            offset,
+                            limit,
                         )?,
                         songs: store.fetch_songs(
                             &filter(LibraryEntity::Song, song_sort),
-                            0,
-                            RESULTS_PER_KIND,
+                            offset,
+                            limit,
                         )?,
                     })
                 })
@@ -784,6 +816,9 @@ impl Core {
     /// The address holds the login token. The caller gives it to an image loader and nowhere else: it shall not log it.
     pub fn cover_url(&self, cover_art_id: &str, size: i32) -> Option<String> {
         let server = self.current_server()?;
+        if is_offline(&server) {
+            return None;
+        }
         server
             .subsonic
             .cover_art_url(cover_art_id, size)
@@ -954,8 +989,8 @@ fn read_artist_view(
     })
 }
 
-/// The most server requests of one share lookup (`Core::share_lookup`). The ids beyond this number are not asked.
-pub const SHARE_MAX_LOOKUPS: usize = 500;
+/// The most server requests of one share lookup (`Core::share_lookup`), matching `QueueCode::MAX_SONGS`.
+pub const SHARE_MAX_LOOKUPS: usize = 5000;
 /// The most server requests of one share lookup that run at the same time.
 pub const SHARE_MAX_PARALLEL: usize = 6;
 /// The number of answers in a row that say "not found" (an API error) after which a share lookup stops asking.

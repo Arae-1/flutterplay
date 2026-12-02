@@ -32,13 +32,38 @@ struct Section {
     lines: Vec<Line>,
 }
 
-/// The content of one KConfig file.
 #[derive(Debug, Clone, PartialEq)]
+enum Mutation {
+    SetEncoded {
+        group: Vec<String>,
+        key: String,
+        value: String,
+    },
+    DeleteKey {
+        group: Vec<String>,
+        key: String,
+    },
+    DeleteGroup {
+        group: Vec<String>,
+    },
+}
+
+/// The content of one KConfig file.
+#[derive(Debug, Clone)]
 pub struct SettingsFile {
     sections: Vec<Section>,
     final_newline: bool,
     /// True after a change. KConfig writes the whole file again after a change, so the text then has no comments.
     changed: bool,
+    pending_mutations: Vec<Mutation>,
+}
+
+impl PartialEq for SettingsFile {
+    fn eq(&self, other: &Self) -> bool {
+        self.sections == other.sections
+            && self.final_newline == other.final_newline
+            && self.changed == other.changed
+    }
 }
 
 impl Default for SettingsFile {
@@ -109,6 +134,7 @@ impl SettingsFile {
             sections: Vec::new(),
             final_newline: true,
             changed: false,
+            pending_mutations: Vec::new(),
         }
     }
 
@@ -148,6 +174,7 @@ impl SettingsFile {
             sections,
             final_newline,
             changed: false,
+            pending_mutations: Vec::new(),
         }
     }
 
@@ -198,6 +225,36 @@ impl SettingsFile {
             let _ = fs::remove_file(&temporary);
         }
         result
+    }
+
+    /// Merge pending mutations onto the current file on disk and write it atomically, preserving any external sections.
+    pub fn sync_to(&mut self, path: &Path) -> io::Result<()> {
+        if self.pending_mutations.is_empty() && path.exists() {
+            return Ok(());
+        }
+        let mut disk = Self::read(path)?;
+        for mutation in &self.pending_mutations {
+            match mutation {
+                Mutation::SetEncoded { group, key, value } => {
+                    let group_refs: Vec<&str> = group.iter().map(String::as_str).collect();
+                    disk.set_encoded(&group_refs, key, value.clone());
+                }
+                Mutation::DeleteKey { group, key } => {
+                    let group_refs: Vec<&str> = group.iter().map(String::as_str).collect();
+                    disk.delete_key(&group_refs, key);
+                }
+                Mutation::DeleteGroup { group } => {
+                    let group_refs: Vec<&str> = group.iter().map(String::as_str).collect();
+                    disk.delete_group(&group_refs);
+                }
+            }
+        }
+        disk.write(path)?;
+        self.sections = disk.sections;
+        self.final_newline = disk.final_newline;
+        self.changed = disk.changed;
+        self.pending_mutations.clear();
+        Ok(())
     }
 
     /// The text of the file. A file without a change keeps its text. A changed file has the form that KConfig writes:
@@ -342,6 +399,11 @@ impl SettingsFile {
 
     /// `value` is the text as the file has it.
     fn set_encoded(&mut self, group: &[&str], key: &str, value: String) {
+        self.pending_mutations.push(Mutation::SetEncoded {
+            group: group.iter().map(|name| (*name).to_owned()).collect(),
+            key: key.to_owned(),
+            value: value.clone(),
+        });
         if let Some(entry) = self.find_entry_mut(group, key) {
             if entry.value != value {
                 entry.line = format!("{}={}", escape_key(key), value);
@@ -421,6 +483,10 @@ impl SettingsFile {
 
     /// Remove every line of the key. A missing key is not an error.
     pub fn delete_key(&mut self, group: &[&str], key: &str) {
+        self.pending_mutations.push(Mutation::DeleteKey {
+            group: group.iter().map(|name| (*name).to_owned()).collect(),
+            key: key.to_owned(),
+        });
         if self.has_key(group, key) {
             self.changed = true;
         }
@@ -437,6 +503,9 @@ impl SettingsFile {
 
     /// Remove the group and all its child groups, with their comments.
     pub fn delete_group(&mut self, group: &[&str]) {
+        self.pending_mutations.push(Mutation::DeleteGroup {
+            group: group.iter().map(|name| (*name).to_owned()).collect(),
+        });
         let removes_something = self.sections.iter().any(|section| {
             starts_with_path(&section.path, group)
                 && (section.header.is_some()

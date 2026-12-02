@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.flutterplay.ui.settings
 
+import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -26,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -81,13 +83,14 @@ fun EqualizerPage(settings: AppSettings, model: SettingsModel, onBack: () -> Uni
             model.change { it.copy(equalizer = committed) }
         }
     }
+    val context = LocalContext.current
     val eqState by core.equalizer.collectAsStateWithLifecycle()
     val builtIn = remember(core) { core.library.builtInEqualizerPresets() }
-    val choices = remember(builtIn, settings.equalizerUserPresets) {
+    val choices = remember(builtIn, settings.equalizerUserPresets, context) {
         builtIn.map { preset ->
             PresetChoice(
                 id = preset.id,
-                label = builtInPresetName(preset),
+                label = builtInPresetName(context, preset),
                 preampDb = preset.preampDb.toFloat(),
                 gainsDb = preset.gainsDb.map { it.toFloat() },
                 isUser = false,
@@ -318,16 +321,16 @@ private fun bandFrequencyLabel(hz: Float): String =
         "${kotlin.math.round(hz).toInt()} Hz"
     }
 
-private fun builtInPresetName(preset: EqualizerPresetView): String = when (preset.id) {
-    "flat" -> "Flat"
-    "bass-boost" -> "Bass boost"
-    "treble-boost" -> "Treble boost"
-    "loudness" -> "Loudness"
-    "vocal" -> "Vocal"
-    "rock" -> "Rock"
-    "pop" -> "Pop"
-    "jazz" -> "Jazz"
-    "classical" -> "Classical"
-    "electronic" -> "Electronic"
+private fun builtInPresetName(context: Context, preset: EqualizerPresetView): String = when (preset.id) {
+    "flat" -> context.getString(R.string.eq_preset_flat)
+    "bass-boost" -> context.getString(R.string.eq_preset_bass_boost)
+    "treble-boost" -> context.getString(R.string.eq_preset_treble_boost)
+    "loudness" -> context.getString(R.string.eq_preset_loudness)
+    "vocal" -> context.getString(R.string.eq_preset_vocal)
+    "rock" -> context.getString(R.string.eq_preset_rock)
+    "pop" -> context.getString(R.string.eq_preset_pop)
+    "jazz" -> context.getString(R.string.eq_preset_jazz)
+    "classical" -> context.getString(R.string.eq_preset_classical)
+    "electronic" -> context.getString(R.string.eq_preset_electronic)
     else -> preset.name.ifBlank { preset.id }
 }

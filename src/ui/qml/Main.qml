@@ -212,7 +212,7 @@ Kirigami.ApplicationWindow {
         // Disable the shortcut of the page row so that backShortcut handles the Back key.
         for (let index = 0; index < pageStack.data.length; ++index) {
             const child = pageStack.data[index];
-            if (child.sequences !== undefined && child.nativeText === "Alt+Left") {
+            if (child.sequences !== undefined && (child.portableText === "Alt+Left" || child.sequences.indexOf(StandardKey.Back) !== -1)) {
                 child.enabled = false;
             }
         }

@@ -22,7 +22,7 @@ use crate::offline_error::{OfflineError, OfflineErrorCode};
 use crate::offline_storage::{OfflineStorage, StorageIoError, is_disk_full};
 
 const MAX_BAD_BODY_BYTES: usize = 64 * 1024;
-const MINIMUM_FILE_BYTES: u64 = 1024;
+const MINIMUM_FILE_BYTES: u64 = 1;
 const WRITER_QUEUE_DEPTH: usize = 8;
 
 fn looks_like_text(content_type: &str) -> bool {
@@ -101,7 +101,6 @@ impl ReqwestDownloader {
             .redirect(Policy::custom(move |attempt| {
                 redirect_policy(attempt, &confirmed)
             }))
-            .no_proxy()
             .build()
             .map_err(|err| format!("The HTTP client cannot start: {err}"))?;
         Ok(Self {

@@ -443,9 +443,10 @@ impl PlayerInterface {
             else {
                 return;
             };
+            let length_us = inner.length_us();
             if track_id.as_str() != self.0.config.track_path(&meta.track_id)
                 || position < 0
-                || position > inner.length_us()
+                || (length_us > 0 && position > length_us)
             {
                 return;
             }

@@ -30,7 +30,7 @@ QQC2.ToolBar {
             icon.name: "edit-select-all"
             display: root.width > Kirigami.Units.gridUnit * 28 ? QQC2.AbstractButton.TextBesideIcon : QQC2.AbstractButton.IconOnly
             text: i18nc("@action:button", "Select all")
-            enabled: root.selection.count < root.selection.itemCount
+            enabled: root.selection.count < root.selection.totalItemCount
             QQC2.ToolTip.text: text
             QQC2.ToolTip.visible: hovered
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay

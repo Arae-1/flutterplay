@@ -139,7 +139,12 @@ class SettingsModel(private val app: FlutterplayApplication) : ViewModel() {
             }
             when (result) {
                 is SettingsRestoreResult.Success -> {
-                    app.settings.update { result.settings }.join()
+                    app.settings.update { current ->
+                        result.settings.copy(
+                            notificationAsked = current.notificationAsked,
+                            offlineStorageDir = current.offlineStorageDir,
+                        )
+                    }.join()
                     app.core.postMessage(app.getString(R.string.settings_backup_imported))
                 }
                 else -> app.core.postMessage(app.getString(R.string.settings_backup_import_invalid))

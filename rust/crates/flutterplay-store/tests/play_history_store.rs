@@ -263,7 +263,7 @@ fn every_field_sorts_with_the_sort_keys_and_the_newest_play_first_on_a_tie() {
 }
 
 #[test]
-fn the_table_keeps_the_newest_plays_only() {
+fn add_retains_entries_beyond_max_entries_and_trim_to_caps() {
     let mut library = LibraryStore::new();
     library.open_in_memory().expect("open");
     let store = PlayHistoryStore::new(&library);
@@ -280,6 +280,12 @@ fn the_table_keeps_the_newest_plays_only() {
     store
         .add(&make_simple_song("new2", "T"), 100_001)
         .expect("add");
+    assert_eq!(
+        store.count().expect("count"),
+        PlayHistoryStore::MAX_ENTRIES + 2
+    );
+
+    store.trim_to(PlayHistoryStore::MAX_ENTRIES).expect("trim");
     assert_eq!(store.count().expect("count"), PlayHistoryStore::MAX_ENTRIES);
 
     let entries = store

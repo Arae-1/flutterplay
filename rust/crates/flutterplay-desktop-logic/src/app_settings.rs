@@ -564,12 +564,12 @@ impl AppSettings {
         self.last_write_error.as_deref()
     }
 
-    /// Write the file to disk when the code sets a path.
+    /// Write the file to disk when the code sets a path, preserving unmanaged sections written externally.
     pub fn sync(&mut self) -> io::Result<()> {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        let result = self.file.write(path);
+        let result = self.file.sync_to(path);
         match &result {
             Ok(()) => self.last_write_error = None,
             Err(error) => self.last_write_error = Some(error.to_string()),
@@ -2486,7 +2486,7 @@ mod tests {
         ini.set_i32(&[keys::GROUP_GROUP], keys::LATENCY_OFFSET, -9999);
         ini.write(&file).unwrap();
         let mut settings = AppSettings::open(&file).unwrap();
-        assert_eq!(settings.bind_group().latency_offset_ms, -500);
+        assert_eq!(settings.bind_group().latency_offset_ms, -2000);
     }
 
     #[test]
@@ -2588,5 +2588,37 @@ mod tests {
             MetadataProvider::ALL.len()
         );
         assert!(settings.metadata().enabled_providers.is_empty());
+    }
+
+    #[test]
+    fn sync_preserves_external_sections_written_after_open() {
+        let dir = TempDir::new().unwrap();
+        let file = dir.path().join("flutterplayrc");
+
+        let mut settings = AppSettings::open(&file).unwrap();
+        settings.set_side_panel_visible(false);
+
+        let mut external = SettingsFile::read(&file).unwrap();
+        external.set_bool(&["Discord"], "enabled", true);
+        external.set_string(&["Visualiser"], "style", "bars");
+        external.set_string(&["Shortcuts"], "playPause", "Space");
+        external.write(&file).unwrap();
+
+        settings.set_dynamic_theme(true);
+
+        let reread = SettingsFile::read(&file).unwrap();
+        assert_eq!(reread.get_bool(&["Discord"], "enabled"), Some(true));
+        assert_eq!(
+            reread.get_string(&["Visualiser"], "style").as_deref(),
+            Some("bars")
+        );
+        assert_eq!(
+            reread.get_string(&["Shortcuts"], "playPause").as_deref(),
+            Some("Space")
+        );
+        assert_eq!(
+            reread.get_bool(&[keys::GENERAL_GROUP], keys::DYNAMIC_THEME),
+            Some(true)
+        );
     }
 }

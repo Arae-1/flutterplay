@@ -848,7 +848,7 @@ private fun ThisDeviceSection(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_remove),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.group_audio_offset_decrease),
                     tint = colors.onSurface,
                 )
             }
@@ -870,7 +870,7 @@ private fun ThisDeviceSection(
             ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_add),
-                    contentDescription = null,
+                    contentDescription = stringResource(R.string.group_audio_offset_increase),
                     tint = colors.onSurface,
                 )
             }

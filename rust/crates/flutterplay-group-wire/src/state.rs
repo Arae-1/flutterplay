@@ -7,14 +7,14 @@ use crate::qt::Text;
 
 /// The limits of the session. The host and the codec both enforce them.
 pub mod limits {
-    pub const MAX_QUEUE_ITEMS: usize = 400;
-    /// 8 guests and the host.
-    pub const MAX_MEMBERS: usize = 9;
-    pub const MAX_SUGGESTIONS_PER_MEMBER: usize = 20;
-    pub const MAX_SUGGESTIONS: usize = 100;
-    pub const MAX_SONG_ID_CHARS: usize = 64;
+    pub const MAX_QUEUE_ITEMS: usize = 2_000;
+    /// 64 guests and the host.
+    pub const MAX_MEMBERS: usize = 65;
+    pub const MAX_SUGGESTIONS_PER_MEMBER: usize = 100;
+    pub const MAX_SUGGESTIONS: usize = 500;
+    pub const MAX_SONG_ID_CHARS: usize = 512;
     /// Title, artist, album.
-    pub const MAX_TEXT_CHARS: usize = 200;
+    pub const MAX_TEXT_CHARS: usize = 1000;
     pub const MAX_NAME_CHARS: usize = 32;
     /// The name of the group in UTF-16 units. The sanitizer also limits it to 250 bytes of UTF-8.
     pub const MAX_GROUP_NAME_UNITS: usize = 250;

@@ -36,11 +36,14 @@ pub struct CoreConfig {
     /// The number of threads of the runtime that the core owns.
     pub worker_threads: usize,
     /// The timings of the write queue of the server (the scrobbles and the other writes). The product uses the defaults.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub write_timings: WriteTimings,
     /// The address of lrclib.net. `None` is the service on the internet.
     /// A test sets a local address with plain http. The product keeps `None`.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub lrclib_address: Option<String>,
     /// Test hooks of the offline downloads. The product keeps the defaults.
+    #[cfg(any(test, feature = "test-hooks"))]
     pub offline_hooks: OfflineHooks,
 }
 
@@ -48,8 +51,11 @@ impl Default for CoreConfig {
     fn default() -> Self {
         Self {
             worker_threads: 2,
+            #[cfg(any(test, feature = "test-hooks"))]
             write_timings: WriteTimings::default(),
+            #[cfg(any(test, feature = "test-hooks"))]
             lrclib_address: None,
+            #[cfg(any(test, feature = "test-hooks"))]
             offline_hooks: OfflineHooks::default(),
         }
     }
@@ -57,6 +63,7 @@ impl Default for CoreConfig {
 
 /// Test hooks of the offline downloads: the wait between two retries, the interval of the server probe, and the free space of the folder.
 /// `None` keeps the value of the product.
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Clone, Default)]
 pub struct OfflineHooks {
     pub retry_delays_ms: Option<Vec<i32>>,
@@ -66,6 +73,7 @@ pub struct OfflineHooks {
     pub sync_starts: Option<std::sync::Arc<std::sync::atomic::AtomicUsize>>,
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl std::fmt::Debug for OfflineHooks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("OfflineHooks")
@@ -77,6 +85,7 @@ impl std::fmt::Debug for OfflineHooks {
     }
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl PartialEq for OfflineHooks {
     fn eq(&self, other: &Self) -> bool {
         self.retry_delays_ms == other.retry_delays_ms
@@ -94,15 +103,18 @@ impl PartialEq for OfflineHooks {
     }
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl Eq for OfflineHooks {}
 
 /// The timings of the write queue: the wait after a connection failure, and the pause between two sent writes.
+#[cfg(any(test, feature = "test-hooks"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WriteTimings {
     pub retry_delay_ms: u64,
     pub gap_ms: u64,
 }
 
+#[cfg(any(test, feature = "test-hooks"))]
 impl Default for WriteTimings {
     fn default() -> Self {
         Self {

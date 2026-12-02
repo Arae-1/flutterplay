@@ -275,5 +275,5 @@ fn profile_v4_opens_and_keeps_profiles_and_scrobbles() {
     assert_eq!(pending[1].played_at_ms, 1768120500000);
     scrobble_store.close();
 
-    assert_eq!(user_version(&path), 4);
+    assert_eq!(user_version(&path), PROFILE_MIGRATIONS.len() as i64);
 }

@@ -234,7 +234,7 @@ impl OfflineDownloader {
     pub const DEFAULT_PARALLEL_DOWNLOADS: i32 = 2;
     pub const MAX_PARALLEL_DOWNLOADS: i32 = 3;
     pub const COVER_SIZE: i32 = COVER_SIZE;
-    pub const MINIMUM_FILE_BYTES: i64 = 1024;
+    pub const MINIMUM_FILE_BYTES: i64 = 1;
     pub const FREE_SPACE_MARGIN: i64 = 100 * 1024 * 1024;
     pub const MAX_ATTEMPTS: i32 = 4;
 

@@ -76,6 +76,18 @@ Kirigami.ScrollablePage {
         id: songSelection
 
         itemCount: Search.songs.length
+        idForIndex: i => {
+            const s = Search.songs[i];
+            return s ? s.id : "";
+        }
+    }
+
+    Connections {
+        target: Search
+
+        function onQueryChanged(): void {
+            songSelection.clear();
+        }
     }
 
     Keys.onPressed: event => {

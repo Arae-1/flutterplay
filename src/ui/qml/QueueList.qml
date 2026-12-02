@@ -76,18 +76,28 @@ ListView {
         }
         return result;
     }
-    function selectedSongIds(): var {
+    function selectedNonRadioSongs(): var {
         const list = selectedSongs();
         const result = [];
         for (let i = 0; i < list.length; ++i) {
-            if (list[i].id && list[i].radio !== true) {
+            if (list[i].radio !== true) {
+                result.push(list[i]);
+            }
+        }
+        return result;
+    }
+    function selectedSongIds(): var {
+        const list = selectedNonRadioSongs();
+        const result = [];
+        for (let i = 0; i < list.length; ++i) {
+            if (list[i].id) {
                 result.push(list[i].id);
             }
         }
         return result;
     }
     function allSelectedStarred(): bool {
-        const list = selectedSongs();
+        const list = selectedNonRadioSongs();
         if (list.length === 0) {
             return false;
         }
@@ -124,6 +134,14 @@ ListView {
         id: selection
 
         itemCount: root.count
+        model: root.model
+        idForIndex: i => {
+            if (root.grouped) {
+                return String(root.itemIdAt(i));
+            }
+            const s = Player.queue.item(i);
+            return s ? s.id : "";
+        }
     }
 
     Keys.onPressed: event => {
@@ -439,11 +457,11 @@ ListView {
             icon.name: selection.revision >= 0 && root.allSelectedStarred() ? "favorite" : "non-starred"
             text: selection.revision >= 0 && root.allSelectedStarred() ? i18nc("@action:button", "Unfavorite") : i18nc("@action:button", "Favorite")
             display: QQC2.AbstractButton.IconOnly
-            enabled: !Backend.offlineMode.offline
+            enabled: !Backend.offlineMode.offline && (selection.revision >= 0 && root.selectedNonRadioSongs().length > 0)
             QQC2.ToolTip.text: text
             QQC2.ToolTip.visible: hovered
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-            onClicked: Annotations.setStarredMany(root.selectedSongs(), !root.allSelectedStarred())
+            onClicked: Annotations.setStarredMany(root.selectedNonRadioSongs(), !root.allSelectedStarred())
         }
         QQC2.ToolButton {
             icon.name: "list-add"
@@ -459,6 +477,7 @@ ListView {
             icon.name: "media-playback-start"
             text: i18nc("@action:button", "Play")
             display: QQC2.AbstractButton.IconOnly
+            enabled: root.canEdit
             QQC2.ToolTip.text: text
             QQC2.ToolTip.visible: hovered
             QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay

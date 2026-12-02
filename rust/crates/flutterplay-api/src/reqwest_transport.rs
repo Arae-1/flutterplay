@@ -139,7 +139,6 @@ impl ReqwestTransport {
         let build = |policy: Policy| {
             reqwest::Client::builder()
                 .redirect(policy)
-                .no_proxy()
                 .build()
                 .map_err(|error| {
                     ApiError::new(

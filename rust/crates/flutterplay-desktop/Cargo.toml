@@ -13,6 +13,9 @@ crate-type = ["staticlib", "rlib"]
 test = false
 doctest = false
 
+[features]
+test-hooks = ["flutterplay_core/test-hooks"]
+
 [dependencies]
 flutterplay_cxx_unify = { path = "../flutterplay-cxx-unify" }
 flutterplay_core = { path = "../flutterplay-core" }

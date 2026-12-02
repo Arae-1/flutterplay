@@ -70,10 +70,6 @@ QString notAvailableOfflineText();
 /// The message when a request for similar songs fails. "detail" is the text of the error.
 QString similarSongsFailedText(const QString &detail);
 
-/// The step of the trace of the start when the bar shows the new song. "bar" holds the item of the bar (a QObject; another value does nothing).
-void traceBarUpdated(const QVariant &bar);
-/// The step of the trace of the start when the cover of the bar is shown.
-void traceCoverShown();
 /// Quit the application (QCoreApplication::quit).
 void quitApplication();
 } // namespace Shim

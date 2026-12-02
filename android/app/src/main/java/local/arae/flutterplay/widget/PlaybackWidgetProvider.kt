@@ -27,17 +27,27 @@ class PlaybackWidgetProvider : AppWidgetProvider() {
                 val playing = app.core.player.value?.playing == true
                 if (playing) {
                     app.core.library.pause()
-                } else {
-                    if (app.playbackSessionToken == null) {
-                        runCatching {
-                            context.startForegroundService(Intent(context, PlaybackService::class.java))
-                        }
-                    }
+                } else if (app.core.queue.value.isNotEmpty()) {
+                    ensurePlaybackService(context, app)
                     app.core.library.resume()
                 }
             }
-            ACTION_PREVIOUS -> app.core.library.previous()
-            ACTION_NEXT -> app.core.library.next()
+            ACTION_PREVIOUS -> if (app.core.queue.value.isNotEmpty()) {
+                ensurePlaybackService(context, app)
+                app.core.library.previous()
+            }
+            ACTION_NEXT -> if (app.core.queue.value.isNotEmpty()) {
+                ensurePlaybackService(context, app)
+                app.core.library.next()
+            }
+        }
+    }
+
+    private fun ensurePlaybackService(context: Context, app: FlutterplayApplication) {
+        if (app.playbackSessionToken == null) {
+            runCatching {
+                context.startForegroundService(Intent(context, PlaybackService::class.java))
+            }
         }
     }
 

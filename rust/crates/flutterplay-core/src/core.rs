@@ -73,8 +73,9 @@ use crate::types::{
     OfflineKind, OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
     PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
     SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, TrackerClockHandle, Update,
-    WriteTimings,
 };
+#[cfg(any(test, feature = "test-hooks"))]
+use crate::types::WriteTimings;
 use crate::types::{PlaylistEvent, PlaylistExport, PlaylistExportError};
 
 /// The seconds between two writes of the queue to the server while a song plays, if the user sets none.
@@ -181,6 +182,8 @@ pub(crate) struct Shared {
     metadata_config: RwLock<MetadataConfig>,
     /// Look up lyrics on lrclib.net when the server has none. Off by default.
     lookup_on_lrclib: AtomicBool,
+    /// Private mode: suppresses remote scrobbling, local play history, and external lookups.
+    private_mode: AtomicBool,
     /// The device is in a group. The stream providers of the controller read it.
     pub(crate) in_group: AtomicBool,
     /// The measurement of the levels is on. The actor sets it with the command SetAnalysisEnabled. The handle of the core reads it.
@@ -229,6 +232,18 @@ impl Shared {
         }
     }
 
+    pub(crate) fn private_mode(&self) -> bool {
+        self.private_mode.load(Ordering::Relaxed)
+    }
+
+    fn set_private_mode(&self, private_mode: bool) {
+        if self.private_mode.swap(private_mode, Ordering::Relaxed) != private_mode
+            && let Some(server) = self.get()
+        {
+            server.lyrics.clear();
+        }
+    }
+
     fn set(&self, server: Option<Arc<ServerHandles>>) {
         *self
             .server
@@ -253,8 +268,11 @@ impl Core {
     /// # Panics
     /// Panics when the operating system cannot start the threads of the runtime.
     pub fn start(config: CoreConfig, platform: Platform) -> (Core, UpdateStream) {
+        #[cfg(any(test, feature = "test-hooks"))]
         let write_timings = config.write_timings;
+        #[cfg(any(test, feature = "test-hooks"))]
         let lrclib_address = config.lrclib_address.clone();
+        #[cfg(any(test, feature = "test-hooks"))]
         let offline_hooks = config.offline_hooks.clone();
         let runtime = Builder::new_multi_thread()
             .worker_threads(config.worker_threads.max(1))
@@ -310,10 +328,14 @@ impl Core {
         };
         // The client of lrclib.net has its own transport wrapper. It shares nothing with the API of the server.
         let lrclib = raw_transport.as_ref().ok().map(|transport| {
-            Arc::new(LrclibClient::with_address(
+            #[cfg(any(test, feature = "test-hooks"))]
+            let client = LrclibClient::with_address(
                 Arc::clone(transport),
                 lrclib_address.as_deref(),
-            ))
+            );
+            #[cfg(not(any(test, feature = "test-hooks")))]
+            let client = LrclibClient::new(Arc::clone(transport));
+            Arc::new(client)
         });
         // Multi-provider metadata resolver also uses isolated transport wrappers.
         let metadata = raw_transport.as_ref().ok().map(|transport| {
@@ -327,6 +349,7 @@ impl Core {
         let async_runtime: Arc<dyn AsyncRuntime> = Arc::new(TokioRuntime::new(handle.clone()));
         let offline = transport.as_ref().ok().map(|transport| {
             let offline = OfflineMode::new(Arc::clone(transport), Arc::clone(&async_runtime));
+            #[cfg(any(test, feature = "test-hooks"))]
             if let Some(ms) = offline_hooks.probe_interval_ms {
                 offline.set_probe_interval_ms(ms);
             }
@@ -357,10 +380,13 @@ impl Core {
                 Arc::clone(&platform.paths),
                 Arc::clone(&async_runtime),
             );
+            #[cfg(any(test, feature = "test-hooks"))]
             if let Some(delays) = &offline_hooks.retry_delays_ms {
                 manager.downloader().set_retry_delays(delays.clone());
             }
+            #[cfg(any(test, feature = "test-hooks"))]
             let sync_starts = offline_hooks.sync_starts.clone();
+            #[cfg(any(test, feature = "test-hooks"))]
             if let Some(free_bytes) = &offline_hooks.free_bytes {
                 manager
                     .downloader()
@@ -403,6 +429,7 @@ impl Core {
                     },
                     OfflineManagerEvent::RedownloadQueued(count) => Msg::RedownloadQueued(count),
                     OfflineManagerEvent::SyncStarted => {
+                        #[cfg(any(test, feature = "test-hooks"))]
                         if let Some(counter) = &sync_starts {
                             counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                         }
@@ -554,6 +581,7 @@ impl Core {
             sleep: SleepTimer::new(),
             sleep_sent: None,
             sleep_clock: platform.sleep_clock.clone(),
+            #[cfg(any(test, feature = "test-hooks"))]
             write_timings,
             stop_flag_seen: false,
             sleep_tick: None,
@@ -1279,6 +1307,7 @@ struct Actor {
     /// The clock of the sleep timer. The platform gives it (`Platform::sleep_clock`).
     sleep_clock: TrackerClockHandle,
     /// The timings of each write queue of a server (`CoreConfig::write_timings`).
+    #[cfg(any(test, feature = "test-hooks"))]
     write_timings: WriteTimings,
     /// The value of the flag "stop after the current song" that the actor knows. A change that it did not make came from outside.
     stop_flag_seen: bool,
@@ -2212,9 +2241,10 @@ impl Actor {
                 ScrobbleAction::Record {
                     song,
                     started_at_ms,
+                    scrobble,
                 } => {
                     if let Some(target) = self.scrobble_target() {
-                        target.record(&song, started_at_ms);
+                        target.record(&song, started_at_ms, scrobble);
                     }
                 }
                 ScrobbleAction::StartTimer { interval_ms } => {
@@ -3080,7 +3110,10 @@ impl Actor {
             }),
             Command::QueueClear => self.controller.lock().mutate_queue(PlayQueue::clear),
             Command::SetScrobbleEnabled(enabled) => self.scrobbler.set_enabled(enabled),
-            Command::SetPrivateMode(private_mode) => self.scrobbler.set_private_mode(private_mode),
+            Command::SetPrivateMode(private_mode) => {
+                self.scrobbler.set_private_mode(private_mode);
+                self.shared.set_private_mode(private_mode);
+            }
             Command::Star { kind, id } => self.set_starred(kind, id, true),
             Command::Unstar { kind, id } => self.set_starred(kind, id, false),
             Command::SetRating { song_id, rating } => self.set_rating(song_id, rating),
@@ -3214,8 +3247,8 @@ impl Actor {
                     .queue()
                     .songs()
                     .into_iter()
+                    .filter(|song| !song.is_radio() && !song.id.is_empty())
                     .map(|song| song.id)
-                    .filter(|id| !id.is_empty())
                     .collect();
                 self.playlist_create(&name, public, song_ids);
             }
@@ -3795,6 +3828,7 @@ impl Actor {
             Arc::clone(&offline),
             Arc::clone(&self.async_runtime),
         );
+        #[cfg(any(test, feature = "test-hooks"))]
         writes.set_timings(self.write_timings.retry_delay_ms, self.write_timings.gap_ms);
         let (epoch, commands) = (self.epoch, self.commands.clone());
         let sender = commands.clone();

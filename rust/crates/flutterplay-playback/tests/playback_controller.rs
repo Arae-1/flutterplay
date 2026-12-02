@@ -651,6 +651,23 @@ fn repeat_one_uses_the_count_of_the_modes() {
 }
 
 #[test]
+fn repeat_one_with_zero_count_loops_indefinitely() {
+    let mut rig = FakeControllerRig::new(false);
+    rig.controller.mutate_queue(|q| q.set_repeat_count(0));
+    rig.controller.set_repeat(RepeatMode::One);
+    rig.controller
+        .mutate_queue(|q| q.append(make_songs(&["a", "b"], 1000)));
+    rig.play_and_load();
+    for _ in 0..5 {
+        rig.finish_active_track();
+    }
+    assert_eq!(rig.controller.queue().current_index(), Some(0));
+    assert_eq!(rig.controller.queue().repeat(), RepeatMode::One);
+    assert_eq!(rig.primary.loaded_urls().len(), 6);
+    assert!(rig.controller.is_playing());
+}
+
+#[test]
 fn stop_after_current_stops_at_the_next_song_and_clears_itself() {
     let mut rig = FakeControllerRig::new(false);
     rig.controller

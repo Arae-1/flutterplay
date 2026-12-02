@@ -90,6 +90,11 @@ ListView {
         id: selection
 
         itemCount: root.count
+        model: root.model
+        idForIndex: i => {
+            const s = root.model.item(i);
+            return s ? s.id : "";
+        }
     }
 
     Keys.onPressed: event => {

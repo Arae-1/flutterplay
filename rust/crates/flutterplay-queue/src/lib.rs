@@ -10,7 +10,9 @@ pub mod playqueuesync;
 pub mod queuecode;
 pub mod shuffle;
 
-pub use playbackmodes::{MAX_REPEAT_COUNT, MIN_REPEAT_COUNT, PlaybackModes, ShuffleStyle};
+pub use playbackmodes::{
+    DEFAULT_REPEAT_COUNT, MAX_REPEAT_COUNT, MIN_REPEAT_COUNT, PlaybackModes, ShuffleStyle,
+};
 pub use playqueue::{
     PlayOrderEntry, PlayQueue, PlayableFilter, QueueDiff, QueueEntry, QueueEvent, RepeatMode,
     step_in_order,

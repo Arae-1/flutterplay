@@ -213,7 +213,7 @@ Kirigami.Dialog {
                 validator: RegularExpressionValidator {
                     regularExpression: /[0-9A-Za-z]*/
                 }
-                font.family: "monospace"
+                font.family: Kirigami.Theme.fixedWidthFont.family
                 onAccepted: root.join()
             }
             QQC2.TextField {

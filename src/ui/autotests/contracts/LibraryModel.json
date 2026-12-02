@@ -5,6 +5,10 @@
         {
             "returns": "QVariant",
             "signature": "item(int)"
+        },
+        {
+            "returns": "void",
+            "signature": "loadAll()"
         }
     ],
     "properties": [

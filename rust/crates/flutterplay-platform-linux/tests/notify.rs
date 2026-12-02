@@ -151,6 +151,7 @@ fn config(dir: &Path) -> NotifierConfig {
     NotifierConfig {
         app_name: "testapp".to_owned(),
         desktop_entry: "org.example.testapp".to_owned(),
+        icon_name: "local.arae.flutterplay".to_owned(),
         image_dir: dir.join("covers"),
     }
 }

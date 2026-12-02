@@ -63,6 +63,13 @@ ListView {
         id: selection
 
         itemCount: root.count
+        totalItemCount: root.model ? root.model.totalCount : root.count
+        model: root.model
+        idForIndex: i => {
+            const a = root.model.item(i);
+            return a ? a.id : "";
+        }
+        loadAll: () => root.model.loadAll()
     }
 
     Keys.onPressed: event => {

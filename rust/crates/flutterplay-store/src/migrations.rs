@@ -30,6 +30,7 @@ pub const PROFILE_MIGRATIONS: &[&str] = &[
     include_str!("../profile_migrations/0002_plain_http_confirmation.sql"),
     include_str!("../profile_migrations/0003_profile_name.sql"),
     include_str!("../profile_migrations/0004_scrobble_queue.sql"),
+    include_str!("../profile_migrations/0005_profile_last_used.sql"),
 ];
 
 /// Drop the lines whose trimmed text starts with `--`. Split on `;`. Drop the empty items.

@@ -7,6 +7,7 @@
 //! `Flutterplay::Rust`. The enum `ListeningStatsPeriod` has the bare name `Period` in QML through the shim `ListeningStatsEnums`.
 
 use std::pin::Pin;
+#[cfg(any(test, feature = "test-hooks"))]
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -34,9 +35,11 @@ use crate::runtime;
 const TOP_LIMIT: i32 = 10;
 
 /// A test clock: when it holds a time, the object uses it for the bounds of the period. The test platform sets it (testing.rs).
+#[cfg(any(test, feature = "test-hooks"))]
 static CLOCK: Mutex<Option<i64>> = Mutex::new(None);
 
 /// Set the time that the bounds of the period use (test only). `None` returns to the system clock.
+#[cfg(any(test, feature = "test-hooks"))]
 pub fn set_test_clock(now_ms: Option<i64>) {
     *CLOCK
         .lock()
@@ -44,6 +47,7 @@ pub fn set_test_clock(now_ms: Option<i64>) {
 }
 
 fn now_ms() -> i64 {
+    #[cfg(any(test, feature = "test-hooks"))]
     if let Some(now) = *CLOCK
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())

@@ -129,20 +129,6 @@ SettingsPage {
                     QQC2.ToolTip.visible: hovered
                     QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
                 }
-
-                QQC2.ToolButton {
-                    objectName: "globalShortcutReset_" + globalRow.id
-                    icon.name: "edit-reset"
-                    display: QQC2.AbstractButton.IconOnly
-                    enabled: Shortcuts.available && globalRow.sequence.length > 0
-                    text: i18nc("@info:tooltip", "Reset to default")
-                    Accessible.name: text
-                    onClicked: Shortcuts.setGlobalShortcut(globalRow.id, "")
-
-                    QQC2.ToolTip.text: text
-                    QQC2.ToolTip.visible: hovered
-                    QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
-                }
             }
         }
     }

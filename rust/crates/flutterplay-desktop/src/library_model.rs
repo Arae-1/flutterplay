@@ -140,6 +140,8 @@ mod ffi {
         /// The item in a row as a record gadget (Album, Song, and so on). Invalid for a wrong row.
         #[qinvokable]
         fn item(self: &LibraryModel, row: i32) -> QVariant;
+        #[qinvokable]
+        fn load_all(self: Pin<&mut LibraryModel>);
 
         #[cxx_override]
         fn data(self: &LibraryModel, index: &QModelIndex, role: i32) -> QVariant;
@@ -670,6 +672,63 @@ impl LibraryModel {
             unsafe { self.as_mut().end_insert_rows() };
         }
         self.as_mut().set_pending(false);
+    }
+
+    fn load_all(mut self: Pin<&mut Self>) {
+        const BATCH_LIMIT: i32 = 1000;
+        let Some(core) = runtime::core() else {
+            return;
+        };
+        let (mut offset, total_count, query, kind) = {
+            let state = self.rust();
+            (
+                state.rows.len() as i32,
+                state.total_count,
+                query_of(state),
+                state.kind,
+            )
+        };
+        if offset >= total_count {
+            return;
+        }
+        let mut extra = Vec::new();
+        let mut latest_total = total_count;
+        while offset < latest_total {
+            match core.runtime_handle().block_on(read_page(
+                core.clone(),
+                kind,
+                query.clone(),
+                offset,
+                BATCH_LIMIT,
+            )) {
+                Ok((rows, total)) => {
+                    latest_total = total;
+                    if rows.is_empty() {
+                        latest_total = offset;
+                        break;
+                    }
+                    offset += rows.len() as i32;
+                    extra.extend(rows);
+                }
+                Err(error) => {
+                    eprintln!("flutterplay_desktop: the library list cannot be read: {error}");
+                    break;
+                }
+            }
+        }
+        self.as_mut().set_total(latest_total);
+        if !extra.is_empty() {
+            let loaded = self.rust().rows.len() as i32;
+            let count = extra.len() as i32;
+            // SAFETY: the rows are inserted after the last row, and the parent is the invalid index of the list.
+            unsafe {
+                self.as_mut()
+                    .begin_insert_rows(&QModelIndex::default(), loaded, loaded + count - 1);
+            }
+            self.as_mut().rust_mut().get_mut().rows.extend(extra);
+            // SAFETY: the matching call of begin_insert_rows.
+            unsafe { self.as_mut().end_insert_rows() };
+        }
     }
 
     fn item(&self, row: i32) -> QVariant {

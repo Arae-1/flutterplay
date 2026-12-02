@@ -85,6 +85,27 @@ class PagedList<T>(
             while (true) addAll(pages[page++] ?: break)
         }
 
+    /** Returns all rows across every page, fetching any pages not currently in memory. */
+    suspend fun allItems(): List<T> {
+        val n = total ?: return emptyList()
+        if (n == 0) return emptyList()
+        val pageCount = (n + pageSize - 1) / pageSize
+        val snapshot = pages
+        val missing = (0 until pageCount).filter { it !in snapshot }
+        val fetched = if (missing.isEmpty()) {
+            emptyMap()
+        } else {
+            withContext(loadDispatcher) {
+                missing.associateWith { page -> load(page * pageSize, pageSize).rows }
+            }
+        }
+        return buildList(n) {
+            for (page in 0 until pageCount) {
+                addAll(snapshot[page] ?: fetched[page].orEmpty())
+            }
+        }
+    }
+
     /** True when the screen shall call [request] for the row at [index]: the row is not loaded, or it is near the edge of a page that is not. */
     fun needs(index: Int): Boolean {
         val page = index / pageSize
