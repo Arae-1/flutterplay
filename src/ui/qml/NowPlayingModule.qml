@@ -38,6 +38,15 @@ PanelModule {
                     Layout.preferredHeight: width - 2 * Kirigami.Units.largeSpacing
                     coverArtId: view.hasSong ? view.song.coverArtKey : ""
                 }
+                VisualiserView {
+                    objectName: "nowPlayingVisualiser"
+                    visible: Visualiser.enabled && Visualiser.showInNowPlaying
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.largeSpacing
+                    Layout.rightMargin: Kirigami.Units.largeSpacing
+                    Layout.preferredHeight: Math.min(Math.max(Visualiser.stripHeight, Kirigami.Units.gridUnit * 2.5), Kirigami.Units.gridUnit * 5)
+                    interactive: true
+                }
                 // The names are links. A song of a group has no ids until the library or the server has given them.
                 NameLink {
                     objectName: "moduleTitle"

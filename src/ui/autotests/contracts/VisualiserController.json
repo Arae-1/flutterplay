@@ -3,14 +3,67 @@
         {
             "flag": false,
             "keys": {
+                "AlbumPalette": 3,
                 "CustomColour": 1,
+                "CustomGradient": 2,
+                "EnergyReactive": 5,
+                "Spectrum": 4,
                 "ThemeColour": 0
             },
             "name": "ColourMode",
             "scoped": false
+        },
+        {
+            "flag": false,
+            "keys": {
+                "Horizontal": 3,
+                "NoGradient": 0,
+                "PerBar": 2,
+                "Radial": 4,
+                "Vertical": 1
+            },
+            "name": "GradientMode",
+            "scoped": false
+        },
+        {
+            "flag": false,
+            "keys": {
+                "Baseline": 1,
+                "Dots": 2,
+                "Hidden": 0
+            },
+            "name": "IdleStyle",
+            "scoped": false
+        },
+        {
+            "flag": false,
+            "keys": {
+                "CenterOut": 1,
+                "EdgesIn": 2,
+                "NoSymmetry": 0,
+                "Reversed": 3
+            },
+            "name": "Symmetry",
+            "scoped": false
         }
     ],
     "methods": [
+        {
+            "returns": "void",
+            "signature": "addPreviewWatcher()"
+        },
+        {
+            "returns": "void",
+            "signature": "addWatcher()"
+        },
+        {
+            "returns": "void",
+            "signature": "applyPreset(QString)"
+        },
+        {
+            "returns": "void",
+            "signature": "deleteCustomPreset(QString)"
+        },
         {
             "returns": "void",
             "signature": "nextStyle()"
@@ -21,7 +74,19 @@
         },
         {
             "returns": "void",
+            "signature": "removePreviewWatcher()"
+        },
+        {
+            "returns": "void",
+            "signature": "removeWatcher()"
+        },
+        {
+            "returns": "void",
             "signature": "resetToDefaults()"
+        },
+        {
+            "returns": "void",
+            "signature": "saveCustomPreset(QString)"
         }
     ],
     "properties": [
@@ -84,6 +149,192 @@
             "notify": "reducedMotionChanged()",
             "type": "bool",
             "writable": true
+        },
+        {
+            "name": "showInSidePanel",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "showInBottomBarBackdrop",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "showInBottomBarStrip",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "showInNowPlaying",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "showInMiniPlayer",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "backdropOpacity",
+            "notify": "changed()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "barCount",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "barGap",
+            "notify": "changed()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "cornerRadius",
+            "notify": "changed()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "peakHold",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "peakHoldMs",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "peakFallSpeed",
+            "notify": "changed()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "symmetry",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "idleStyle",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "waveformSmooth",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "glow",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "opacity",
+            "notify": "changed()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "stripHeight",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "gradientMode",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "midColour",
+            "notify": "changed()",
+            "type": "QColor",
+            "writable": true
+        },
+        {
+            "name": "useThreeStop",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "verticalFade",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "enforceContrast",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "sensitivityDb",
+            "notify": "changed()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "frequencyTiltDb",
+            "notify": "changed()",
+            "type": "double",
+            "writable": true
+        },
+        {
+            "name": "attackMs",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "releaseMs",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "syncOffsetMs",
+            "notify": "changed()",
+            "type": "int",
+            "writable": true
+        },
+        {
+            "name": "highRefresh",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "presetNames",
+            "notify": "changed()",
+            "type": "QStringList",
+            "writable": false
+        },
+        {
+            "name": "customPresetNames",
+            "notify": "changed()",
+            "type": "QStringList",
+            "writable": false
         }
     ],
     "qml": {

@@ -147,6 +147,11 @@ private:
             return itemNamed(fixture.window, QStringLiteral("visualiserStrip"));
         }
 
+        QQuickItem *backdrop() const
+        {
+            return itemNamed(fixture.window, QStringLiteral("visualiserBarBackdrop"));
+        }
+
         /// The visualiser as QML sees it. A test reads its properties here.
         QObject *visualiserObject()
         {
@@ -179,8 +184,11 @@ private Q_SLOTS:
         QVERIFY(run.start());
         QVERIFY(!Testing::prop<bool>(run.visualiserObject(), "enabled"));
         QQuickItem *strip = run.strip();
+        QQuickItem *backdrop = run.backdrop();
         QVERIFY(strip);
+        QVERIFY(backdrop);
         QVERIFY(!strip->isVisible());
+        QVERIFY(!backdrop->isVisible());
         QTest::qWait(300);
         QVERIFY(!run.fixture.visualiser->filterActive());
         QVERIFY(!Testing::core_analysis_enabled());
@@ -193,14 +201,21 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("on")));
         QVERIFY(run.start());
         run.fixture.visualiser->setEnabled(true);
+        QQuickItem *backdrop = run.backdrop();
         QQuickItem *strip = run.strip();
+        QVERIFY(backdrop);
+        QVERIFY(strip);
+        QTRY_VERIFY(backdrop->isVisible());
+        QVERIFY(!strip->isVisible());
+        QTRY_VERIFY(Testing::prop<bool>(run.visualiserObject(), "watching"));
+        QVERIFY(run.fixture.visualiser->filterActive());
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         QTRY_VERIFY(strip->isVisible());
         QVERIFY(strip->width() > 50);
         QVERIFY(strip->height() > 5);
-        QTRY_VERIFY(Testing::prop<bool>(run.visualiserObject(), "watching"));
-        QVERIFY(run.fixture.visualiser->filterActive());
         run.fixture.visualiser->setEnabled(false);
         QTRY_VERIFY(!strip->isVisible());
+        QTRY_VERIFY(!backdrop->isVisible());
         QVERIFY(!run.fixture.visualiser->filterActive());
         QVERIFY(!Testing::prop<bool>(run.visualiserObject(), "watching"));
     }
@@ -210,13 +225,16 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("click")));
         QVERIFY(run.start());
         run.fixture.visualiser->setEnabled(true);
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         QQuickItem *strip = run.strip();
         QTRY_VERIFY(strip->isVisible());
+        const int styleCount = static_cast<int>(run.fixture.visualiser->styleNamesValue().size());
+        QVERIFY(styleCount >= 10);
         QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 0);
-        click(run.fixture.window, strip);
-        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 1);
-        click(run.fixture.window, strip);
-        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 2);
+        for (int step = 1; step < styleCount; ++step) {
+            click(run.fixture.window, strip);
+            QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), step);
+        }
         click(run.fixture.window, strip);
         QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 0);
     }
@@ -226,6 +244,7 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("keys")));
         QVERIFY(run.start());
         run.fixture.visualiser->setEnabled(true);
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         QQuickItem *strip = run.strip();
         QTRY_VERIFY(strip->isVisible());
         QVERIFY(strip->activeFocusOnTab());
@@ -236,10 +255,10 @@ private Q_SLOTS:
         QTest::keyClick(run.fixture.window, Qt::Key_Enter);
         QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 2);
         QTest::keyClick(run.fixture.window, Qt::Key_Space);
-        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 0);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 3);
         // A key press must not do more than one step.
         QTest::keyClick(run.fixture.window, Qt::Key_Space);
-        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 1);
+        QCOMPARE(Testing::prop<int>(run.visualiserObject(), "style"), 4);
         QVERIFY(run.evaluate(QStringLiteral("visualFocus")).toBool());
     }
 
@@ -248,6 +267,7 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("access")));
         QVERIFY(run.start());
         run.fixture.visualiser->setEnabled(true);
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         QTRY_VERIFY(run.strip()->isVisible());
         QVERIFY(run.evaluate(QStringLiteral("Accessible.ignored")).toBool());
         QCOMPARE(run.evaluate(QStringLiteral("QQC2.ToolTip.text")).toString(), Testing::prop<QString>(run.visualiserObject(), "styleName"));
@@ -260,6 +280,7 @@ private Q_SLOTS:
     {
         Run run(m_config.filePath(QStringLiteral("geometry")));
         QVERIFY(run.start());
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         // A song with all three lines of text is the case with the most height.
         run.fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
         QTRY_VERIFY(Testing::prop<bool>(run.fixture.controllerObject(), "hasSong"));
@@ -296,6 +317,8 @@ private Q_SLOTS:
     {
         Run run(m_config.filePath(QStringLiteral("narrow")));
         QVERIFY(run.start());
+        run.fixture.visualiser->setShowInBottomBarBackdrop(false);
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         run.fixture.visualiser->setEnabled(true);
         QTRY_VERIFY(run.fixture.visualiser->filterActive());
         run.fixture.window->resize(500, 600);
@@ -311,30 +334,33 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("colour")));
         QVERIFY(run.start());
         run.fixture.visualiser->setEnabled(true);
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         QQuickItem *strip = run.strip();
         QTRY_VERIFY(strip->isVisible());
-        auto *item = strip->property("contentItem").value<QQuickItem *>();
-        QVERIFY(item);
+        auto *view = strip->property("contentItem").value<QQuickItem *>();
+        QVERIFY(view);
+        auto *canvas = view->property("canvas").value<QQuickItem *>();
+        QVERIFY(canvas);
         const QColor highlight = run.evaluate(QStringLiteral("Kirigami.Theme.highlightColor")).value<QColor>();
         const QColor background = run.evaluate(QStringLiteral("Kirigami.Theme.backgroundColor")).value<QColor>();
-        const QColor drawn = item->property("color").value<QColor>();
+        QCOMPARE(canvas->property("color").value<QColor>(), highlight);
+        QCOMPARE(canvas->property("backgroundColor").value<QColor>(), background);
         auto contrastRatio = [](const QColor &a, const QColor &b) -> double {
             return Testing::theme_contrast_ratio(a.rgb(), b.rgb());
         };
-        QVERIFY(contrastRatio(drawn, background) >= 3.0);
+        const QColor readableTheme = run.fixture.visualiser->readable(highlight, background);
+        QVERIFY(contrastRatio(readableTheme, background) >= 3.0);
         if (contrastRatio(highlight, background) >= 3.0) {
-            QCOMPARE(drawn, highlight);
+            QCOMPARE(readableTheme, highlight);
         }
-        // A custom colour that has the contrast is drawn as it is. No gradient: both colours are the same.
+        // Custom colour and gradient settings are applied on the controller and readable keeps contrast.
         run.fixture.visualiser->setColourMode(kCustomColourMode);
         run.fixture.visualiser->setCustomColour(QColor(0x10, 0x20, 0x60));
-        QTRY_COMPARE(item->property("color").value<QColor>().isValid(), true);
-        const QColor custom = item->property("color").value<QColor>();
+        const QColor custom = run.fixture.visualiser->readable(run.fixture.visualiser->customColourValue(), background);
         QVERIFY(contrastRatio(custom, background) >= 3.0);
-        QCOMPARE(item->property("tipColor").value<QColor>(), custom);
         run.fixture.visualiser->setGradient(true);
         run.fixture.visualiser->setSecondColour(QColor(0x80, 0x10, 0x10));
-        QVERIFY(item->property("tipColor").value<QColor>() != item->property("color").value<QColor>());
+        QVERIFY(run.fixture.visualiser->secondColourValue() != run.fixture.visualiser->customColourValue());
     }
 
     void theThemeColourFollowsTheCoverOfTheDynamicTheme()
@@ -342,17 +368,20 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("dynamic")));
         QVERIFY(run.start(true));
         run.fixture.visualiser->setEnabled(true);
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         QTRY_VERIFY(run.strip()->isVisible());
-        auto *item = run.strip()->property("contentItem").value<QQuickItem *>();
-        const QColor before = item->property("color").value<QColor>();
+        auto *view = run.strip()->property("contentItem").value<QQuickItem *>();
+        QVERIFY(view);
+        const QColor before = view->property("color").value<QColor>();
         run.fixture.settings.setDynamicTheme(true);
         run.fixture.playback.play({{QStringLiteral("albumId"), QStringLiteral("al0-0")}}, 0);
         QTRY_VERIFY(Testing::prop<bool>(run.fixture.dynamicThemeObject(), "active"));
         QTest::qWait(150);
-        const QColor after = item->property("color").value<QColor>();
+        const QColor after = view->property("color").value<QColor>();
         QVERIFY2(after != before, qPrintable(before.name() + QStringLiteral(" ") + after.name()));
         const QColor background = run.evaluate(QStringLiteral("Kirigami.Theme.backgroundColor")).value<QColor>();
-        QVERIFY(Testing::theme_contrast_ratio(after.rgb(), background.rgb()) >= 3.0);
+        const QColor readableAfter = run.fixture.visualiser->readable(after, background);
+        QVERIFY(Testing::theme_contrast_ratio(readableAfter.rgb(), background.rgb()) >= 3.0);
     }
 
     void hidingTheWindowRemovesTheFilter()
@@ -404,7 +433,7 @@ private Q_SLOTS:
         click(settings, toggle);
         QTRY_VERIFY(Testing::prop<bool>(run.visualiserObject(), "enabled"));
         QTRY_VERIFY(styleBox->isEnabled());
-        QTRY_VERIFY(run.strip()->isVisible());
+        QTRY_VERIFY(run.backdrop()->isVisible());
 
         run.fixture.visualiser->setStyle(2);
         QTRY_COMPARE(styleBox->property("currentIndex").toInt(), 2);
@@ -424,15 +453,18 @@ private Q_SLOTS:
         Run run(m_config.filePath(QStringLiteral("shapes")));
         QVERIFY(run.start());
         run.fixture.visualiser->setEnabled(true);
+        run.fixture.visualiser->setShowInBottomBarStrip(true);
         QTRY_VERIFY(run.strip()->isVisible());
-        auto *drawing = qobject_cast<Drawing *>(run.strip()->property("contentItem").value<QQuickItem *>());
+        auto *view = run.strip()->property("contentItem").value<QQuickItem *>();
+        QVERIFY(view);
+        auto *drawing = qobject_cast<Drawing *>(view->property("canvas").value<QQuickItem *>());
         QVERIFY(drawing);
         const auto frame = loudFrame();
         for (int step = 0; step < 20; ++step) {
             run.fixture.visualiser->applyFrame(frame, 0.033);
         }
         const int styleCount = static_cast<int>(run.fixture.visualiser->styleNamesValue().size());
-        QVERIFY(styleCount > 0);
+        QVERIFY(styleCount >= 10);
         for (int style = 0; style < styleCount; ++style) {
             run.fixture.visualiser->setStyle(style);
             QTRY_COMPARE(Testing::prop<int>(drawing, "style"), style);

@@ -132,8 +132,10 @@ ecm_target_qml_sources(flutterplay_appqml SOURCES
     ${dir}/qml/SpeedButton.qml
     ${dir}/qml/SyncStatusBar.qml
     ${dir}/qml/ColourButton.qml
+    ${dir}/qml/VisualiserModule.qml
     ${dir}/qml/VisualiserSettingsPage.qml
-    ${dir}/qml/VisualiserStrip.qml)
+    ${dir}/qml/VisualiserStrip.qml
+    ${dir}/qml/VisualiserView.qml)
 
 if(FLUTTERPLAY_BENCH)
     ecm_target_qml_sources(flutterplay_appqml SOURCES ${dir}/qml/BenchHook.qml)

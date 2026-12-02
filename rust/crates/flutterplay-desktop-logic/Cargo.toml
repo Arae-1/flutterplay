@@ -22,10 +22,10 @@ flutterplay_store = { path = "../flutterplay-store" }
 flutterplay_theme = { path = "../flutterplay-theme" }
 flutterplay_types = { path = "../flutterplay-types" }
 rand.workspace = true
+serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
-serde_json.workspace = true
 tempfile.workspace = true
 # The tests link the bundled SQLite. The product build links the SQLite of the system (see rust/CMakeLists.txt).
 flutterplay_store = { path = "../flutterplay-store", features = ["bundled"] }

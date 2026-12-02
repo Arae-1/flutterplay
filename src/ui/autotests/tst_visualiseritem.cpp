@@ -46,7 +46,7 @@ namespace
 {
 /// A signal of a few sine waves and noise, as the levels of one block. @p phase moves the tones.
 constexpr int kBars = 32;
-constexpr int kStyleCount = 3;
+constexpr int kStyleCount = 10;
 
 Rust::LevelFrame silentFrame()
 {
@@ -188,6 +188,7 @@ private:
             item->setParentItem(renderer.root());
             item->setPosition(QPointF(kMargin, kMargin));
             item->setSize(QSizeF(size));
+            item->setBackgroundColor(background);
             item->setSource(source);
             return true;
         }
@@ -230,6 +231,7 @@ private Q_SLOTS:
         if (!scene.start(QSize(320, 40), f->visualiser, background)) {
             QSKIP("No OpenGL context on this machine.");
         }
+        f->visualiser->setBarCount(kBars);
         scene.item->setColor(ink);
         scene.item->setTipColor(ink);
         settle(f->visualiser, loudBand(10));
@@ -266,6 +268,11 @@ private Q_SLOTS:
         if (!scene.start(QSize(320, 40), f->visualiser, background)) {
             QSKIP("No OpenGL context on this machine.");
         }
+        f->visualiser->setBarCount(kBars);
+        f->visualiser->setColourMode(static_cast<int>(Rust::VisualiserController::VisualiserControllerColourMode::CustomGradient));
+        f->visualiser->setCustomColour(base);
+        f->visualiser->setSecondColour(tip);
+        f->visualiser->setGradient(true);
         scene.item->setColor(base);
         scene.item->setTipColor(tip);
         settle(f->visualiser, loudBand(10, -15.0F)); // The full height.
@@ -288,6 +295,7 @@ private Q_SLOTS:
         if (!scene.start(QSize(320, 40), f->visualiser, background)) {
             QSKIP("No OpenGL context on this machine.");
         }
+        f->visualiser->setBarCount(kBars);
         scene.item->setStyle(2);
         scene.item->setColor(ink);
         scene.item->setTipColor(ink);
@@ -335,6 +343,7 @@ private Q_SLOTS:
         if (!scene.start(QSize(320, 40), f->visualiser, background)) {
             QSKIP("No OpenGL context on this machine.");
         }
+        f->visualiser->setBarCount(kBars);
         scene.item->setColor(ink);
         scene.item->setTipColor(ink);
         scene.item->setOpacity(0.5);
@@ -418,7 +427,18 @@ private Q_SLOTS:
         modes.append({QStringLiteral("dynamic-dark"), QColor::fromRgb(darkColours[0]), QColor::fromRgb(darkColours[40]), std::nullopt});
         modes.append({QStringLiteral("custom-light"), QColor(0xef, 0xf0, 0xf1), QColor(0x2a, 0x6f, 0xdb), QColor(0xd9, 0x4a, 0x1e)});
         modes.append({QStringLiteral("custom-dark"), QColor(0x2a, 0x2e, 0x32), QColor(0x2a, 0x6f, 0xdb), QColor(0xf0, 0x8a, 0x30)});
-        const QStringList styles{QStringLiteral("bars"), QStringLiteral("waveform"), QStringLiteral("mirrored")};
+        const QStringList styles{
+            QStringLiteral("bars"),
+            QStringLiteral("waveform"),
+            QStringLiteral("mirrored"),
+            QStringLiteral("segmented"),
+            QStringLiteral("smooth-wave"),
+            QStringLiteral("mirrored-wave"),
+            QStringLiteral("circular"),
+            QStringLiteral("stereo-vu"),
+            QStringLiteral("dots"),
+            QStringLiteral("oscilloscope"),
+        };
 
         auto f = makeFixture();
         QDir().mkpath(directory);

@@ -43,7 +43,7 @@ using namespace Flutterplay::Testing;
 namespace
 {
 constexpr int waitMs = 15'000;
-constexpr int kStyleCount = 3;
+constexpr int kStyleCount = 10;
 constexpr int kBars = 32;
 
 Rust::LevelFrame silentFrame()
@@ -157,6 +157,8 @@ private Q_SLOTS:
         QVERIFY(!f.visualiser->filterActive());
         QVERIFY(!f.visualiser->running());
         QVERIFY(f.visualiser->barsSilent());
+        QVERIFY(propertyBool(f, "showInBottomBarBackdrop"));
+        QVERIFY(!propertyBool(f, "showInBottomBarStrip"));
         QCOMPARE(f.visualiser->property("styleNames").toStringList().size(), kStyleCount);
     }
 
@@ -207,15 +209,16 @@ private Q_SLOTS:
         Fixture f;
         makeFixture(newConfigPath(), f);
         QSignalSpy changed(f.visualiser, SIGNAL(changed()));
-        f.visualiser->nextStyle();
-        QCOMPARE(propertyInt(f, "style"), 1);
-        f.visualiser->nextStyle();
+        for (int step = 1; step < kStyleCount; ++step) {
+            f.visualiser->nextStyle();
+            QCOMPARE(propertyInt(f, "style"), step);
+        }
         f.visualiser->nextStyle();
         QCOMPARE(propertyInt(f, "style"), 0);
-        f.visualiser->setProperty("style", 7);
+        f.visualiser->setProperty("style", kStyleCount + 5);
         f.visualiser->setProperty("style", -1);
         QCOMPARE(propertyInt(f, "style"), 0);
-        QCOMPARE(changed.size(), 3);
+        QCOMPARE(changed.size(), kStyleCount);
         QVERIFY(!f.visualiser->property("styleName").toString().isEmpty());
     }
 

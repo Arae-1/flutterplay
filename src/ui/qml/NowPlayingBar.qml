@@ -66,8 +66,23 @@ ColumnLayout {
         // The cover touches the edges of the bar. The other items have their own margins.
         padding: 0
 
-        contentItem: ColumnLayout {
-            spacing: 0
+        contentItem: Item {
+            implicitWidth: barContent.implicitWidth
+            implicitHeight: barContent.implicitHeight
+
+            VisualiserView {
+                objectName: "visualiserBarBackdrop"
+                anchors.fill: parent
+                visible: Visualiser.enabled && Visualiser.showInBottomBarBackdrop
+                backdropMode: true
+                interactive: false
+            }
+
+            ColumnLayout {
+                id: barContent
+
+                anchors.fill: parent
+                spacing: 0
 
             RowLayout {
                 Layout.fillWidth: true
@@ -187,7 +202,7 @@ ColumnLayout {
                         anchors.rightMargin: seekBar.timeWidth + Kirigami.Units.smallSpacing
                         anchors.bottom: parent.bottom
                         anchors.bottomMargin: Kirigami.Units.smallSpacing
-                        height: Kirigami.Units.gridUnit
+                        height: Math.min(Visualiser.stripHeight, Math.max(Kirigami.Units.gridUnit, Math.floor((parent.height - seekBar.height) / 2) - Kirigami.Units.smallSpacing))
                     }
                 }
 
@@ -274,6 +289,7 @@ ColumnLayout {
                 Layout.leftMargin: Kirigami.Units.smallSpacing
                 Layout.rightMargin: Kirigami.Units.smallSpacing
                 Layout.bottomMargin: Kirigami.Units.smallSpacing
+            }
             }
         }
     }

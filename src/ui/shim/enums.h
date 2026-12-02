@@ -193,8 +193,36 @@ public:
     enum ColourMode {
         ThemeColour,
         CustomColour,
+        CustomGradient,
+        AlbumPalette,
+        Spectrum,
+        EnergyReactive,
     };
     Q_ENUM(ColourMode)
+
+    enum GradientMode {
+        NoGradient,
+        Vertical,
+        PerBar,
+        Horizontal,
+        Radial,
+    };
+    Q_ENUM(GradientMode)
+
+    enum Symmetry {
+        NoSymmetry,
+        CenterOut,
+        EdgesIn,
+        Reversed,
+    };
+    Q_ENUM(Symmetry)
+
+    enum IdleStyle {
+        Hidden,
+        Baseline,
+        Dots,
+    };
+    Q_ENUM(IdleStyle)
 
     explicit VisualiserEnums(QObject *parent = nullptr)
         : QObject(parent)
@@ -204,6 +232,10 @@ public:
 
 static_assert(int(VisualiserEnums::ThemeColour) == int(Rust::VisualiserController::VisualiserControllerColourMode::ThemeColour));
 static_assert(int(VisualiserEnums::CustomColour) == int(Rust::VisualiserController::VisualiserControllerColourMode::CustomColour));
+static_assert(int(VisualiserEnums::CustomGradient) == int(Rust::VisualiserController::VisualiserControllerColourMode::CustomGradient));
+static_assert(int(VisualiserEnums::AlbumPalette) == int(Rust::VisualiserController::VisualiserControllerColourMode::AlbumPalette));
+static_assert(int(VisualiserEnums::Spectrum) == int(Rust::VisualiserController::VisualiserControllerColourMode::Spectrum));
+static_assert(int(VisualiserEnums::EnergyReactive) == int(Rust::VisualiserController::VisualiserControllerColourMode::EnergyReactive));
 
 /// The enums of the Rust object Offline (the C++ class OfflineController) as QML sees them. The Rust enums have unique names
 /// (OfflinePinKind, OfflineItemState, OfflineProblem; section 58 of RUST_PLAN.md).

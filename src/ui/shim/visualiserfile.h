@@ -17,9 +17,11 @@ namespace Shim
 {
 bool visualiserReadBool(const VisualiserFile &file, const QString &key, bool fallback);
 int visualiserReadInt(const VisualiserFile &file, const QString &key, int fallback);
+double visualiserReadDouble(const VisualiserFile &file, const QString &key, double fallback);
 QString visualiserReadText(const VisualiserFile &file, const QString &key, const QString &fallback);
 void visualiserWriteBool(const VisualiserFile &file, const QString &key, bool value);
 void visualiserWriteInt(const VisualiserFile &file, const QString &key, int value);
+void visualiserWriteDouble(const VisualiserFile &file, const QString &key, double value);
 void visualiserWriteText(const VisualiserFile &file, const QString &key, const QString &value);
 void visualiserSync(const VisualiserFile &file);
 

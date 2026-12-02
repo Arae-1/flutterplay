@@ -109,5 +109,16 @@ pub fn parse_analysis<S: BuildHasher>(
     let maximum = read_value(metadata, 1, "Max_level")?;
     frame.minimum = minimum.clamp(-1.0, 1.0);
     frame.maximum = maximum.clamp(-1.0, 1.0);
+    // Channels 34 and 35 are the merged stereo [main] L/R channels (1-based).
+    // Default to silence if absent so older metadata fixtures still parse.
+    let read_optional_db = |channel: usize| {
+        read_value(metadata, channel, "RMS_level")
+            .filter(|v| v.is_finite())
+            .map_or(AnalysisFrame::SILENCE_DB, |v| {
+                v.max(AnalysisFrame::SILENCE_DB)
+            })
+    };
+    frame.left_db = read_optional_db(MEASURED_CHANNELS + 1);
+    frame.right_db = read_optional_db(MEASURED_CHANNELS + 2);
     Some(frame)
 }

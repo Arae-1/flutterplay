@@ -19,14 +19,20 @@ Kirigami.OverlayDrawer {
         QueueModule {},
         NowPlayingModule {},
         EqualizerModule {},
+        VisualiserModule {},
         LyricsModule {},
         GroupModule {}
     ]
+
+    readonly property int visibleModuleCount: modules.length - (Visualiser.showInSidePanel ? 0 : 1)
 
     /// The position of the module that the settings name. 0 when the settings have no name or an unknown name.
     readonly property int activeIndex: {
         for (let i = 0; i < modules.length; ++i) {
             if (modules[i].moduleId === AppSettings.sidePanelModule) {
+                if (modules[i].moduleId === "visualiser" && !Visualiser.showInSidePanel) {
+                    return 0;
+                }
                 return i;
             }
         }
@@ -82,7 +88,8 @@ Kirigami.OverlayDrawer {
                             // The tabs get narrower when the panel is too narrow for all of them side by side.
                             // The limit comes from the width of the panel. The "availableWidth" of the tool bar would
                             // depend on the widths of the tabs and make a binding loop.
-                            width: Math.min(implicitWidth, (root.width - tabToolBar.leftPadding - tabToolBar.rightPadding) / root.modules.length)
+                            visible: modelData.moduleId !== "visualiser" || Visualiser.showInSidePanel
+                            width: visible ? Math.min(implicitWidth, (root.width - tabToolBar.leftPadding - tabToolBar.rightPadding) / root.visibleModuleCount) : 0
                             objectName: "panelTab_" + modelData.moduleId
                             // The tab shows only the icon.
                             display: QQC2.AbstractButton.IconOnly

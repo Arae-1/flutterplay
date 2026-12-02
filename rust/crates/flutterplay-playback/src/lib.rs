@@ -22,7 +22,9 @@ pub use audio_analysis::{
     AnalysisFrame, AnalysisFrameExt, AnalysisMetadata, analysis_filter_label, analysis_filter_spec,
     analysis_property, band_frequency, parse_analysis,
 };
-pub use bar_levels::BarLevels;
+pub use bar_levels::{
+    BarLevels, BarLevelsConfig, Symmetry, apply_symmetry, demo_frame, resample_bands,
+};
 pub use equalizer::{
     EqSettings, EqualizerPreset, EqualizerSettings, EqualizerSettingsExt, VALUES,
     built_in_equalizer_presets,

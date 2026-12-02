@@ -271,3 +271,121 @@ fn the_waveform_becomes_silent_after_enough_silence() {
     history.reset();
     assert!(history.is_silent());
 }
+
+#[test]
+fn parses_stereo_left_and_right_channels_when_present() {
+    let mut metadata = metadata_with(-30.0, -0.25, 0.5);
+    metadata.insert("lavfi.astats.34.RMS_level".to_owned(), "-18.5".to_owned());
+    metadata.insert("lavfi.astats.35.RMS_level".to_owned(), "-24.0".to_owned());
+    let frame = parse_analysis(&metadata).expect("valid frame");
+    assert_eq!(frame.left_db, -18.5);
+    assert_eq!(frame.right_db, -24.0);
+}
+
+#[test]
+fn missing_stereo_channels_default_to_silence() {
+    let frame = parse_analysis(&metadata_with(-30.0, -0.25, 0.5)).expect("valid frame");
+    assert_eq!(frame.left_db, AnalysisFrame::SILENCE_DB);
+    assert_eq!(frame.right_db, AnalysisFrame::SILENCE_DB);
+}
+
+#[test]
+fn sensitivity_and_tilt_adjust_bar_heights() {
+    use flutterplay_playback::BarLevelsConfig;
+    let mut flat = BarLevels::new();
+    let mut tilted = BarLevels::new();
+    tilted.set_config(BarLevelsConfig {
+        sensitivity_db: 6.0,
+        frequency_tilt_db: 6.0,
+        ..BarLevelsConfig::DEFAULT
+    });
+
+    let mut frame = AnalysisFrame::silent();
+    frame.band_db[0] = -40.0;
+    frame.band_db[31] = -40.0;
+    flat.update(&frame, 1.0);
+    tilted.update(&frame, 1.0);
+
+    // Sensitivity raises band 0; sensitivity + tilt raises band 31 even more.
+    assert!(tilted.heights()[0] > flat.heights()[0]);
+    assert!(tilted.heights()[31] > tilted.heights()[0]);
+}
+
+#[test]
+fn peak_hold_stays_above_falling_bar_then_decays() {
+    use flutterplay_playback::BarLevelsConfig;
+    let mut bars = BarLevels::new();
+    bars.set_config(BarLevelsConfig {
+        peak_hold_secs: 0.2,
+        peak_fall_speed: 2.0,
+        ..BarLevelsConfig::DEFAULT
+    });
+    bars.update(&frame_with_band(4, -15.0), 1.0);
+    assert!((bars.heights()[4] - 1.0).abs() < 0.01);
+    assert!((bars.peaks()[4] - 1.0).abs() < 0.01);
+
+    // During hold period, peak stays at 1.0 while bar falls.
+    bars.fall(0.1);
+    assert!(bars.heights()[4] < 0.8);
+    assert!((bars.peaks()[4] - 1.0).abs() < 0.01);
+
+    // After hold expires, peak falls to 0.
+    for _ in 0..40 {
+        bars.fall(0.05);
+    }
+    assert!(bars.is_silent());
+}
+
+#[test]
+fn stereo_levels_and_peaks_track_lr_channels() {
+    let mut bars = BarLevels::new();
+    let mut frame = AnalysisFrame::silent();
+    frame.left_db = -20.0;
+    frame.right_db = -35.0;
+    bars.update(&frame, 1.0);
+    assert!(bars.left_level() > bars.right_level());
+    assert!(bars.left_peak() >= bars.left_level());
+    assert!(bars.right_peak() >= bars.right_level());
+    bars.reset();
+    assert_eq!(bars.left_level(), 0.0);
+    assert_eq!(bars.right_peak(), 0.0);
+}
+
+#[test]
+fn resample_and_symmetry_work_for_all_modes() {
+    use flutterplay_playback::{Symmetry, apply_symmetry, resample_bands};
+    let src: Vec<f32> = (0..32).map(|i| i as f32 / 31.0).collect();
+
+    let up = resample_bands(&src, 64);
+    assert_eq!(up.len(), 64);
+    assert!(up.iter().all(|&v| (0.0..=1.0).contains(&v)));
+    assert!(up[0] < 0.05 && up[63] > 0.95);
+
+    let down = resample_bands(&src, 16);
+    assert_eq!(down.len(), 16);
+    assert!(down[0] < 0.05 && down[15] > 0.95);
+
+    let rev = apply_symmetry(&src, Symmetry::Reversed);
+    assert_eq!(rev[0], 1.0);
+    assert_eq!(rev[31], 0.0);
+
+    let center_out = apply_symmetry(&src, Symmetry::CenterOut);
+    assert!((center_out[0] - center_out[31]).abs() < 1e-4);
+    assert!(center_out[15] < center_out[0]);
+
+    let edges_in = apply_symmetry(&src, Symmetry::EdgesIn);
+    assert!((edges_in[0] - edges_in[31]).abs() < 1e-4);
+    assert!(edges_in[15] > edges_in[0]);
+}
+
+#[test]
+fn demo_frame_produces_lively_valid_values() {
+    use flutterplay_playback::demo_frame;
+    let f1 = demo_frame(0.5);
+    let f2 = demo_frame(1.25);
+    assert_ne!(f1, f2);
+    assert!(f1.band_db.iter().all(|&db| db > AnalysisFrame::SILENCE_DB));
+    assert!(f1.left_db > AnalysisFrame::SILENCE_DB);
+    assert!(f1.right_db > AnalysisFrame::SILENCE_DB);
+    assert!(f1.minimum < 0.0 && f1.maximum > 0.0);
+}

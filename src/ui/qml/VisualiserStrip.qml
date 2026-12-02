@@ -12,13 +12,8 @@ QQC2.AbstractButton {
     /// False when the place of the strip has no room for it, for example in a narrow bar.
     property bool allowed: true
 
-    /// The colour of the base and of the tip of the shapes. The theme colour follows the colour scheme of the cover (the dynamic theme).
-    readonly property color baseColour: Visualiser.colourMode === 1 ? Visualiser.customColour : Kirigami.Theme.highlightColor
-    readonly property color tipColour: Visualiser.colourMode === 1 && Visualiser.gradient ? Visualiser.secondColour : baseColour
-    /// The strip is on the screen: the visualiser is on, and the window is visible and not minimised.
-    readonly property bool onScreen: Visualiser.enabled && allowed && Window.window !== null && Window.window.visible && Window.window.visibility !== Window.Minimized
-
-    visible: Visualiser.enabled && allowed
+    visible: Visualiser.enabled && Visualiser.showInBottomBarStrip && allowed
+    implicitHeight: Math.min(Math.max(Visualiser.stripHeight, 18), 96)
     focusPolicy: Qt.StrongFocus
     hoverEnabled: true
     Accessible.ignored: true
@@ -27,23 +22,8 @@ QQC2.AbstractButton {
     Keys.onReturnPressed: Visualiser.nextStyle()
     Keys.onEnterPressed: Visualiser.nextStyle()
 
-    Binding {
-        target: Visualiser
-        property: "watching"
-        value: root.onScreen
-    }
-    // A system with animations off (the animation speed of the desktop) gets a slow picture.
-    Binding {
-        target: Visualiser
-        property: "reducedMotion"
-        value: Kirigami.Units.longDuration === 0
-    }
-
-    contentItem: VisualiserItem {
-        source: Visualiser
-        style: Visualiser.style
-        color: Visualiser.readable(root.baseColour, Kirigami.Theme.backgroundColor)
-        tipColor: Visualiser.readable(root.tipColour, Kirigami.Theme.backgroundColor)
+    contentItem: VisualiserView {
+        interactive: false
     }
 
     background: Rectangle {

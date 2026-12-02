@@ -58,12 +58,14 @@ pub enum EngineState {
     Error(String),
 }
 
-/// Band levels and peak bounds measured from one block of audio.
+/// Band levels, peak bounds, and stereo RMS levels measured from one block of audio.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AnalysisFrame {
     pub band_db: [f32; Self::BANDS],
     pub minimum: f32,
     pub maximum: f32,
+    pub left_db: f32,
+    pub right_db: f32,
 }
 
 impl AnalysisFrame {
@@ -82,6 +84,8 @@ impl AnalysisFrame {
             band_db: [Self::SILENCE_DB; Self::BANDS],
             minimum: 0.0,
             maximum: 0.0,
+            left_db: Self::SILENCE_DB,
+            right_db: Self::SILENCE_DB,
         }
     }
 }

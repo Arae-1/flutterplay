@@ -94,6 +94,14 @@ QQC2.ApplicationWindow {
         anchors.fill: parent
         implicitHeight: info.implicitHeight + 2 * Kirigami.Units.smallSpacing
 
+        VisualiserView {
+            objectName: "miniVisualiserBackdrop"
+            anchors.fill: parent
+            visible: Visualiser.enabled && Visualiser.showInMiniPlayer
+            backdropMode: true
+            interactive: false
+        }
+
         RowLayout {
             anchors.fill: parent
             spacing: 0

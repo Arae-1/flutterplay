@@ -27,6 +27,42 @@
             "notify": "colorChanged()",
             "type": "QColor",
             "writable": true
+        },
+        {
+            "name": "secondaryColor",
+            "notify": "colorChanged()",
+            "type": "QColor",
+            "writable": true
+        },
+        {
+            "name": "tertiaryColor",
+            "notify": "colorChanged()",
+            "type": "QColor",
+            "writable": true
+        },
+        {
+            "name": "backgroundColor",
+            "notify": "colorChanged()",
+            "type": "QColor",
+            "writable": true
+        },
+        {
+            "name": "backdropMode",
+            "notify": "modeChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "previewMode",
+            "notify": "modeChanged()",
+            "type": "bool",
+            "writable": true
+        },
+        {
+            "name": "overrideStyle",
+            "notify": "styleChanged()",
+            "type": "int",
+            "writable": true
         }
     ],
     "qml": {
@@ -36,6 +72,10 @@
         {
             "returns": "void",
             "signature": "colorChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "modeChanged()"
         },
         {
             "returns": "void",
