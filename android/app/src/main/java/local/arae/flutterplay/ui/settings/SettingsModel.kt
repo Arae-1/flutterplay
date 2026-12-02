@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.R
 import local.arae.flutterplay.data.AppSettings
+import local.arae.flutterplay.data.VisualiserSettings
 import local.arae.flutterplay.data.LogExporter
 import local.arae.flutterplay.data.SettingsRestoreResult
 import local.arae.flutterplay.data.parseSettingsBackup
@@ -41,6 +42,7 @@ class SettingsModel(private val app: FlutterplayApplication) : ViewModel() {
     fun resetBottomBar() = change { it.resetBottomBar() }
     fun resetHomeGrid() = change { it.resetHomeGrid() }
     fun resetNowPlaying() = change { it.resetNowPlaying() }
+    fun resetVisualiser() = change { it.copy(visualiser = VisualiserSettings()) }
     fun resetPlayback() = change { it.resetPlayback() }
     fun resetDownloads() = change { it.resetDownloads() }
     fun resetData() = change { it.resetData() }

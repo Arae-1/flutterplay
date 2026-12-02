@@ -40,6 +40,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import local.arae.flutterplay.R
 import local.arae.flutterplay.ui.common.CoverImage
+import local.arae.flutterplay.ui.common.LocalSettings
 import local.arae.flutterplay.ui.common.PressArea
 import local.arae.flutterplay.ui.common.PressFeedback
 import local.arae.flutterplay.ui.common.pressedKeyColor
@@ -101,6 +102,7 @@ fun NowPlayingPill(
     val fill = colors.pillFill(isAppInDarkTheme)
     val openLabel = stringResource(R.string.pill_open_player)
     val source = rememberPressSource()
+    val visualiserSettings = LocalSettings.current.visualiser
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -127,7 +129,7 @@ fun NowPlayingPill(
             shadowElevation = 4.dp,
             contentAlignment = Alignment.CenterStart,
         ) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .drawBehind {
@@ -142,10 +144,22 @@ fun NowPlayingPill(
                                 cornerRadius = CornerRadius(radius),
                             )
                         }
-                    }
-                    .padding(start = 8.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    },
             ) {
+                if (visualiserSettings.enabled && visualiserSettings.showInMiniPlayer) {
+                    VisualiserView(
+                        settings = visualiserSettings,
+                        backdropMode = true,
+                        surfaceColor = track,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(start = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                 CoverImage(
                     coverArtId = song.coverArtId,
                     width = CoverSize,
@@ -176,6 +190,7 @@ fun NowPlayingPill(
                     PlayKey(playing = playing, onClick = onPlayPause)
                     Key(R.drawable.ic_skip_next, stringResource(R.string.pill_next), onNext)
                     FavouriteKey(favourite = song.favourite, onClick = onFavourite)
+                }
                 }
             }
         }

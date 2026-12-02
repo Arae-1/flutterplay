@@ -77,6 +77,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.alpha
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import local.arae.flutterplay.data.TranscodeFormat
+import local.arae.flutterplay.data.VisualiserGradientMode
 import local.arae.flutterplay.data.VisualiserSettings
 import local.arae.flutterplay.data.VisualiserStyle
 import local.arae.flutterplay.ui.common.ConfirmDialog
@@ -174,7 +175,12 @@ private fun ColumnButtons(selected: Int, onSelect: (Int) -> Unit) {
 
 /** Now playing: the chips and visualiser of the full-screen player that the user can turn off. */
 @Composable
-fun NowPlayingPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
+fun NowPlayingPage(
+    settings: AppSettings,
+    model: SettingsModel,
+    onBack: () -> Unit,
+    onOpenVisualiser: () -> Unit = {},
+) {
     val chips = settings.chips
     val visualiser = settings.visualiser
     SettingsPage(title = stringResource(R.string.settings_now_playing), onBack = onBack, onReset = model::resetNowPlaying) {
@@ -184,58 +190,42 @@ fun NowPlayingPage(settings: AppSettings, model: SettingsModel, onBack: () -> Un
         SwitchRow(stringResource(R.string.settings_chip_speed), chips.speed, { v -> model.change { it.copy(chips = it.chips.copy(speed = v)) } })
         SwitchRow(stringResource(R.string.settings_chip_sleep), chips.sleep, { v -> model.change { it.copy(chips = it.chips.copy(sleep = v)) } })
         SectionLabel(stringResource(R.string.settings_visualiser))
-        SwitchRow(
-            label = stringResource(R.string.settings_visualiser_show),
-            checked = visualiser.enabled,
-            onChange = { v -> model.change { it.copy(visualiser = it.visualiser.copy(enabled = v)) } },
+        VisualiserEntryRow(
+            enabled = visualiser.enabled,
+            styleLabel = stringResource(visualiser.style.labelRes()),
+            onClick = onOpenVisualiser,
         )
-        if (visualiser.enabled) {
-            ChoiceRow(
-                label = stringResource(R.string.settings_visualiser_style),
-                choices = VisualiserStyle.entries,
-                selected = visualiser.style,
-                text = { style -> stringResource(style.labelRes()) },
-                onSelect = { style -> model.change { it.copy(visualiser = it.visualiser.copy(style = style)) } },
-                tag = "visualiser-style",
-            )
-            VisualiserSensitivityRow(
-                sensitivityDb = visualiser.sensitivityDb,
-                onChange = { db -> model.change { it.copy(visualiser = it.visualiser.copy(sensitivityDb = db)) } },
-            )
-            SwitchRow(
-                label = stringResource(R.string.settings_visualiser_gradient),
-                summary = stringResource(R.string.settings_visualiser_gradient_summary),
-                checked = visualiser.gradient,
-                onChange = { v -> model.change { it.copy(visualiser = it.visualiser.copy(gradient = v)) } },
-            )
-        }
     }
 }
 
 @Composable
-private fun VisualiserSensitivityRow(sensitivityDb: Float, onChange: (Float) -> Unit) {
-    val label = stringResource(R.string.settings_visualiser_sensitivity)
-    val dbInt = sensitivityDb.roundToInt()
-    val valueText = if (dbInt > 0) "+$dbInt dB" else "$dbInt dB"
-    val range = VisualiserSettings.MIN_SENSITIVITY_DB..VisualiserSettings.MAX_SENSITIVITY_DB
-    Column(Modifier.fillMaxWidth().padding(horizontal = ScreenMargin, vertical = 8.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-            Text(valueText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Slider(
-            value = sensitivityDb.coerceIn(range.start, range.endInclusive),
-            onValueChange = { onChange(VisualiserSettings.limitedSensitivity(it)) },
-            valueRange = range,
-            steps = (VisualiserSettings.MAX_SENSITIVITY_DB - VisualiserSettings.MIN_SENSITIVITY_DB).toInt() - 1,
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics {
-                    contentDescription = "$label, $valueText"
-                    stateDescription = valueText
-                    progressBarRangeInfo = ProgressBarRangeInfo(sensitivityDb, range)
+private fun VisualiserEntryRow(enabled: Boolean, styleLabel: String, onClick: () -> Unit) {
+    PressSurface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth().height(56.dp).testTag("now-playing-visualiser"),
+        shapes = PressShapes(RowRadius, RowPressedRadius),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenMargin),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.settings_visualiser),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = if (enabled) {
+                    stringResource(R.string.settings_visualiser_summary_on, styleLabel)
+                } else {
+                    stringResource(R.string.settings_crossfade_off)
                 },
-        )
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 

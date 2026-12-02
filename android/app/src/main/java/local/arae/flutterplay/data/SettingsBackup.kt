@@ -85,12 +85,7 @@ fun AppSettings.toBackupJson(): String = buildString {
         "restoreQueue" to restoreQueue.toString(),
         "queueWriteIntervalSeconds" to queueWriteIntervalSeconds.toString(),
         "sortOrders" to encodeSortOrdersJson(sortOrders),
-        "visualiser" to encodeObject(
-            "enabled" to visualiser.enabled.toString(),
-            "style" to jsonString(visualiser.style.name),
-            "sensitivityDb" to visualiser.sensitivityDb.toString(),
-            "gradient" to visualiser.gradient.toString(),
-        ),
+        "visualiser" to encodeVisualiserJson(visualiser),
     )
     entries.forEachIndexed { index, (key, rawValue) ->
         append("    ").append(jsonString(key)).append(": ").append(rawValue)
@@ -197,13 +192,7 @@ fun parseSettingsBackup(json: String): SettingsRestoreResult {
             ?.takeIf { it in AppSettings.QUEUE_WRITE_INTERVAL_CHOICES }
             ?: defaults.queueWriteIntervalSeconds,
         sortOrders = decodeSortOrdersJson(obj["sortOrders"]),
-        visualiser = VisualiserSettings(
-            enabled = visObj?.boolOrDefault("enabled", defaults.visualiser.enabled) ?: defaults.visualiser.enabled,
-            style = visObj?.enumOrDefault("style", defaults.visualiser.style) ?: defaults.visualiser.style,
-            sensitivityDb = visObj?.floatOrNull("sensitivityDb")?.let(VisualiserSettings::limitedSensitivity)
-                ?: defaults.visualiser.sensitivityDb,
-            gradient = visObj?.boolOrDefault("gradient", defaults.visualiser.gradient) ?: defaults.visualiser.gradient,
-        ),
+        visualiser = decodeVisualiserJson(visObj, defaults.visualiser),
     )
     return SettingsRestoreResult.Success(settings)
 }
@@ -294,6 +283,180 @@ private fun decodeSortOrdersJson(raw: Any?): Map<SortScope, SortOrder> {
         result[scope] = SortOrder(field = field, descending = descending)
     }
     return result
+}
+
+private fun encodeVisualiserJson(v: VisualiserSettings): String = encodeObject(
+    "enabled" to v.enabled.toString(),
+    "style" to jsonString(v.style.name),
+    "coverPlacement" to jsonString(v.coverPlacement.name),
+    "showInSheetBackdrop" to v.showInSheetBackdrop.toString(),
+    "showInStrip" to v.showInStrip.toString(),
+    "showInMiniPlayer" to v.showInMiniPlayer.toString(),
+    "backdropOpacity" to v.backdropOpacity.toString(),
+    "barCount" to v.barCount.toString(),
+    "barGap" to v.barGap.toString(),
+    "cornerRadius" to v.cornerRadius.toString(),
+    "peakHold" to v.peakHold.toString(),
+    "peakHoldMs" to v.peakHoldMs.toString(),
+    "peakFallSpeed" to v.peakFallSpeed.toString(),
+    "symmetry" to jsonString(v.symmetry.name),
+    "idleStyle" to jsonString(v.idleStyle.name),
+    "waveformSmooth" to v.waveformSmooth.toString(),
+    "glow" to v.glow.toString(),
+    "opacity" to v.opacity.toString(),
+    "stripHeightDp" to v.stripHeightDp.toString(),
+    "colourMode" to jsonString(v.colourMode.name),
+    "gradientMode" to jsonString(v.gradientMode.name),
+    "customColourArgb" to v.customColourArgb.toString(),
+    "midColourArgb" to v.midColourArgb.toString(),
+    "secondColourArgb" to v.secondColourArgb.toString(),
+    "useThreeStop" to v.useThreeStop.toString(),
+    "verticalFade" to v.verticalFade.toString(),
+    "enforceContrast" to v.enforceContrast.toString(),
+    "sensitivityDb" to v.sensitivityDb.toString(),
+    "frequencyTiltDb" to v.frequencyTiltDb.toString(),
+    "attackMs" to v.attackMs.toString(),
+    "releaseMs" to v.releaseMs.toString(),
+    "syncOffsetMs" to v.syncOffsetMs.toString(),
+    "highRefresh" to v.highRefresh.toString(),
+    "customPresets" to encodeVisualiserPresetsJson(v.customPresets),
+)
+
+private fun decodeVisualiserJson(raw: Map<*, *>?, defaults: VisualiserSettings): VisualiserSettings {
+    if (raw == null) return defaults
+    val legacyGradient = raw["gradient"] as? Boolean
+    val gradientMode = if (raw.containsKey("gradientMode")) {
+        raw.enumOrDefault("gradientMode", defaults.gradientMode)
+    } else if (legacyGradient != null) {
+        if (legacyGradient) VisualiserGradientMode.Vertical else VisualiserGradientMode.None
+    } else {
+        defaults.gradientMode
+    }
+    return VisualiserSettings(
+        enabled = raw.boolOrDefault("enabled", defaults.enabled),
+        style = raw.enumOrDefault("style", defaults.style),
+        coverPlacement = raw.enumOrDefault("coverPlacement", defaults.coverPlacement),
+        showInSheetBackdrop = raw.boolOrDefault("showInSheetBackdrop", defaults.showInSheetBackdrop),
+        showInStrip = raw.boolOrDefault("showInStrip", defaults.showInStrip),
+        showInMiniPlayer = raw.boolOrDefault("showInMiniPlayer", defaults.showInMiniPlayer),
+        backdropOpacity = raw.floatOrNull("backdropOpacity")?.let(VisualiserSettings::limitedBackdropOpacity)
+            ?: defaults.backdropOpacity,
+        barCount = raw.intOrNull("barCount")?.let(VisualiserSettings::limitedBarCount) ?: defaults.barCount,
+        barGap = raw.floatOrNull("barGap")?.let(VisualiserSettings::limitedBarGap) ?: defaults.barGap,
+        cornerRadius = raw.floatOrNull("cornerRadius")?.let(VisualiserSettings::limitedCornerRadius)
+            ?: defaults.cornerRadius,
+        peakHold = raw.boolOrDefault("peakHold", defaults.peakHold),
+        peakHoldMs = raw.intOrNull("peakHoldMs")?.let(VisualiserSettings::limitedPeakHoldMs) ?: defaults.peakHoldMs,
+        peakFallSpeed = raw.floatOrNull("peakFallSpeed")?.let(VisualiserSettings::limitedPeakFallSpeed)
+            ?: defaults.peakFallSpeed,
+        symmetry = raw.enumOrDefault("symmetry", defaults.symmetry),
+        idleStyle = raw.enumOrDefault("idleStyle", defaults.idleStyle),
+        waveformSmooth = raw.boolOrDefault("waveformSmooth", defaults.waveformSmooth),
+        glow = raw.boolOrDefault("glow", defaults.glow),
+        opacity = raw.floatOrNull("opacity")?.let(VisualiserSettings::limitedOpacity) ?: defaults.opacity,
+        stripHeightDp = raw.intOrNull("stripHeightDp")?.let(VisualiserSettings::limitedStripHeightDp)
+            ?: defaults.stripHeightDp,
+        colourMode = raw.enumOrDefault("colourMode", defaults.colourMode),
+        gradientMode = gradientMode,
+        customColourArgb = raw.intOrDefault("customColourArgb", defaults.customColourArgb),
+        midColourArgb = raw.intOrDefault("midColourArgb", defaults.midColourArgb),
+        secondColourArgb = raw.intOrDefault("secondColourArgb", defaults.secondColourArgb),
+        useThreeStop = raw.boolOrDefault("useThreeStop", defaults.useThreeStop),
+        verticalFade = raw.boolOrDefault("verticalFade", defaults.verticalFade),
+        enforceContrast = raw.boolOrDefault("enforceContrast", defaults.enforceContrast),
+        sensitivityDb = raw.floatOrNull("sensitivityDb")?.let(VisualiserSettings::limitedSensitivity)
+            ?: defaults.sensitivityDb,
+        frequencyTiltDb = raw.floatOrNull("frequencyTiltDb")?.let(VisualiserSettings::limitedFrequencyTilt)
+            ?: defaults.frequencyTiltDb,
+        attackMs = raw.intOrNull("attackMs")?.let(VisualiserSettings::limitedAttackMs) ?: defaults.attackMs,
+        releaseMs = raw.intOrNull("releaseMs")?.let(VisualiserSettings::limitedReleaseMs) ?: defaults.releaseMs,
+        syncOffsetMs = raw.intOrNull("syncOffsetMs")?.let(VisualiserSettings::limitedSyncOffsetMs)
+            ?: defaults.syncOffsetMs,
+        highRefresh = raw.boolOrDefault("highRefresh", defaults.highRefresh),
+        customPresets = decodeVisualiserPresetsJson(raw["customPresets"]),
+    )
+}
+
+internal fun encodeVisualiserPresetsJson(presets: List<VisualiserPreset>): String =
+    presets.joinToString(prefix = "[", postfix = "]") { p ->
+        encodeObject(
+            "id" to jsonString(p.id),
+            "name" to jsonString(p.name),
+            "style" to jsonString(p.style.name),
+            "barCount" to p.barCount.toString(),
+            "barGap" to p.barGap.toString(),
+            "cornerRadius" to p.cornerRadius.toString(),
+            "peakHold" to p.peakHold.toString(),
+            "peakHoldMs" to p.peakHoldMs.toString(),
+            "peakFallSpeed" to p.peakFallSpeed.toString(),
+            "symmetry" to jsonString(p.symmetry.name),
+            "idleStyle" to jsonString(p.idleStyle.name),
+            "waveformSmooth" to p.waveformSmooth.toString(),
+            "glow" to p.glow.toString(),
+            "opacity" to p.opacity.toString(),
+            "colourMode" to jsonString(p.colourMode.name),
+            "gradientMode" to jsonString(p.gradientMode.name),
+            "customColourArgb" to p.customColourArgb.toString(),
+            "midColourArgb" to p.midColourArgb.toString(),
+            "secondColourArgb" to p.secondColourArgb.toString(),
+            "useThreeStop" to p.useThreeStop.toString(),
+            "verticalFade" to p.verticalFade.toString(),
+            "enforceContrast" to p.enforceContrast.toString(),
+            "sensitivityDb" to p.sensitivityDb.toString(),
+            "frequencyTiltDb" to p.frequencyTiltDb.toString(),
+            "attackMs" to p.attackMs.toString(),
+            "releaseMs" to p.releaseMs.toString(),
+        )
+    }
+
+internal fun decodeVisualiserPresetsJsonString(json: String?): List<VisualiserPreset> {
+    if (json.isNullOrBlank()) return emptyList()
+    val parsed = runCatching { JsonReader(json).parseValue() }.getOrNull() ?: return emptyList()
+    return decodeVisualiserPresetsJson(parsed)
+}
+
+private fun decodeVisualiserPresetsJson(raw: Any?): List<VisualiserPreset> {
+    val list = raw as? List<*> ?: return emptyList()
+    val defaults = VisualiserSettings()
+    return list.mapNotNull { entry ->
+        val map = entry as? Map<*, *> ?: return@mapNotNull null
+        val id = (map["id"] as? String)?.takeIf { it.startsWith(VisualiserPreset.USER_ID_PREFIX) }
+            ?: return@mapNotNull null
+        val name = (map["name"] as? String)?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+        VisualiserPreset(
+            id = id,
+            name = name,
+            builtIn = false,
+            style = map.enumOrDefault("style", defaults.style),
+            barCount = map.intOrNull("barCount")?.let(VisualiserSettings::limitedBarCount) ?: defaults.barCount,
+            barGap = map.floatOrNull("barGap")?.let(VisualiserSettings::limitedBarGap) ?: defaults.barGap,
+            cornerRadius = map.floatOrNull("cornerRadius")?.let(VisualiserSettings::limitedCornerRadius)
+                ?: defaults.cornerRadius,
+            peakHold = map.boolOrDefault("peakHold", defaults.peakHold),
+            peakHoldMs = map.intOrNull("peakHoldMs")?.let(VisualiserSettings::limitedPeakHoldMs) ?: defaults.peakHoldMs,
+            peakFallSpeed = map.floatOrNull("peakFallSpeed")?.let(VisualiserSettings::limitedPeakFallSpeed)
+                ?: defaults.peakFallSpeed,
+            symmetry = map.enumOrDefault("symmetry", defaults.symmetry),
+            idleStyle = map.enumOrDefault("idleStyle", defaults.idleStyle),
+            waveformSmooth = map.boolOrDefault("waveformSmooth", defaults.waveformSmooth),
+            glow = map.boolOrDefault("glow", defaults.glow),
+            opacity = map.floatOrNull("opacity")?.let(VisualiserSettings::limitedOpacity) ?: defaults.opacity,
+            colourMode = map.enumOrDefault("colourMode", defaults.colourMode),
+            gradientMode = map.enumOrDefault("gradientMode", defaults.gradientMode),
+            customColourArgb = map.intOrDefault("customColourArgb", defaults.customColourArgb),
+            midColourArgb = map.intOrDefault("midColourArgb", defaults.midColourArgb),
+            secondColourArgb = map.intOrDefault("secondColourArgb", defaults.secondColourArgb),
+            useThreeStop = map.boolOrDefault("useThreeStop", defaults.useThreeStop),
+            verticalFade = map.boolOrDefault("verticalFade", defaults.verticalFade),
+            enforceContrast = map.boolOrDefault("enforceContrast", defaults.enforceContrast),
+            sensitivityDb = map.floatOrNull("sensitivityDb")?.let(VisualiserSettings::limitedSensitivity)
+                ?: defaults.sensitivityDb,
+            frequencyTiltDb = map.floatOrNull("frequencyTiltDb")?.let(VisualiserSettings::limitedFrequencyTilt)
+                ?: defaults.frequencyTiltDb,
+            attackMs = map.intOrNull("attackMs")?.let(VisualiserSettings::limitedAttackMs) ?: defaults.attackMs,
+            releaseMs = map.intOrNull("releaseMs")?.let(VisualiserSettings::limitedReleaseMs) ?: defaults.releaseMs,
+        )
+    }
 }
 
 private inline fun <reified E : Enum<E>> Map<*, *>.enumOrDefault(key: String, default: E): E {

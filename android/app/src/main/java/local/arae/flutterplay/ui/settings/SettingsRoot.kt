@@ -125,12 +125,18 @@ private fun SessionView?.serverSummary(): String? {
 
 /** The page of Settings that [page] names. */
 @Composable
-fun SettingsDetailScreen(page: Page, model: SettingsModel, onBack: () -> Unit, onOpenEqualizer: () -> Unit = {}) {
+fun SettingsDetailScreen(
+    page: Page,
+    model: SettingsModel,
+    onBack: () -> Unit,
+    onOpenEqualizer: () -> Unit = {},
+    onOpenVisualiser: () -> Unit = {},
+) {
     val settings: AppSettings = LocalSettings.current
     val session by LocalCore.current.session.collectAsStateWithLifecycle()
     when (page) {
         Page.Appearance -> AppearancePage(settings, model, onBack)
-        Page.NowPlaying -> NowPlayingPage(settings, model, onBack)
+        Page.NowPlaying -> NowPlayingPage(settings, model, onBack, onOpenVisualiser = onOpenVisualiser)
         Page.BottomBar -> BottomBarPage(settings, model, onBack)
         Page.HomeGrid -> HomeGridPage(settings, model, onBack)
         Page.Playback -> PlaybackPage(settings, model, onBack, onOpenEqualizer = onOpenEqualizer)

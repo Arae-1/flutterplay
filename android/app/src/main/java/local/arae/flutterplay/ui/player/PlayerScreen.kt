@@ -126,6 +126,9 @@ import local.arae.flutterplay.core.SleepView
 import local.arae.flutterplay.core.StreamView
 import local.arae.flutterplay.core.streamIsTranscoded
 import local.arae.flutterplay.data.CoreSession
+import local.arae.flutterplay.data.CoverVisualiserPlacement
+import local.arae.flutterplay.data.VisualiserSettings
+import local.arae.flutterplay.data.VisualiserStyle
 import local.arae.flutterplay.playback.rememberOutputDevice
 import local.arae.flutterplay.ui.common.LocalSettings
 import local.arae.flutterplay.ui.common.LocalStreamQuality
@@ -146,6 +149,7 @@ object PlayerTags {
     const val Queue = "player-queue-list"
     const val Seek = "player-seek"
     const val Lyrics = "player-lyrics"
+    const val Visualiser = "player-visualiser"
 }
 
 private val SideMargin = 20.dp
@@ -218,8 +222,12 @@ fun PlayerScreen(
     val row = remember(queue, entryId) { queue.firstOrNull { it.entryId == entryId } }
     var overflowOpen by rememberSaveable { mutableStateOf(false) }
     var bookmarkDialogOpen by rememberSaveable { mutableStateOf(false) }
-    // The lyrics take the place of the cover. The choice stays from song to song.
+    // The lyrics or full-screen visualiser take the place of the cover. The choice stays from song to song.
     var lyricsOpen by rememberSaveable { mutableStateOf(false) }
+    var visualiserOpen by rememberSaveable { mutableStateOf(false) }
+    val visualiserSettings = LocalSettings.current.visualiser
+    val canToggleVisualiser = visualiserSettings.enabled && visualiserSettings.coverPlacement == CoverVisualiserPlacement.ToggleFull
+    val showFullVisualiser = visualiserOpen && canToggleVisualiser
     val position = rememberPositionMs(core)
     val motion = MaterialTheme.motionScheme
 
@@ -249,9 +257,17 @@ fun PlayerScreen(
             TopBar(
                 current,
                 lyricsOpen = lyricsOpen,
+                showVisualiserToggle = canToggleVisualiser,
+                visualiserOpen = showFullVisualiser,
                 onClose = onClose,
                 onLyrics = {
                     lyricsOpen = !lyricsOpen
+                    if (lyricsOpen) visualiserOpen = false
+                    if (expanded) onExpandedChange(false)
+                },
+                onVisualiser = {
+                    visualiserOpen = !visualiserOpen
+                    if (visualiserOpen) lyricsOpen = false
                     if (expanded) onExpandedChange(false)
                 },
                 onMore = { overflowOpen = true },
@@ -283,17 +299,25 @@ fun PlayerScreen(
                 enter = expandVertically(spatialSpec) + fadeIn(effectsSpec),
                 exit = shrinkVertically(spatialSpec) + fadeOut(fastEffectsSpec),
             ) {
-                if (lyricsOpen) {
-                    LyricsPanel(core = core, song = current.song, position = position, modifier = Modifier.fillMaxSize())
-                } else {
-                    CoverZone(
+                when {
+                    lyricsOpen -> LyricsPanel(core = core, song = current.song, position = position, modifier = Modifier.fillMaxSize())
+                    showFullVisualiser -> VisualiserView(
+                        settings = visualiserSettings,
+                        surfaceColor = MaterialTheme.colorScheme.surface,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = SideMargin, vertical = 16.dp)
+                            .testTag(VisualiserTags.FullView),
+                    )
+                    else -> CoverZone(
                         row = current,
+                        visualiserSettings = visualiserSettings,
                         modifier = Modifier.fillMaxSize(),
                         onSwipeDown = onClose,
                     )
                 }
             }
-            Column(
+            Box(
                 modifier = Modifier
                     .then(if (expanded) Modifier.weight(1f) else Modifier)
                     .fillMaxWidth()
@@ -304,10 +328,22 @@ fun PlayerScreen(
                         transformOrigin = TransformOrigin(0.5f, 1f)
                     }
                     .clip(PanelShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .padding(start = SideMargin, end = SideMargin, top = panelTopPadding, bottom = 14.dp)
-                    .navigationBarsPadding(),
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
             ) {
+                if (visualiserSettings.enabled && visualiserSettings.showInSheetBackdrop) {
+                    VisualiserView(
+                        settings = visualiserSettings,
+                        backdropMode = true,
+                        surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.matchParentSize(),
+                    )
+                }
+                Column(
+                    modifier = Modifier
+                        .then(if (expanded) Modifier.fillMaxSize() else Modifier.fillMaxWidth())
+                        .padding(start = SideMargin, end = SideMargin, top = panelTopPadding, bottom = 14.dp)
+                        .navigationBarsPadding(),
+                ) {
                 Column(
                     modifier = Modifier.verticalSwipe(
                         onUp = { onExpandedChange(true) },
@@ -346,10 +382,12 @@ fun PlayerScreen(
                                 onAlbum = { if (current.song.albumId.isNotEmpty()) { onAlbum(current.song.albumId); onClose() } },
                                 onArtist = { if (current.song.artistId.isNotEmpty()) { onArtist(current.song.artistId); onClose() } },
                             )
-                            val visualiserSettings = LocalSettings.current.visualiser
-                            if (visualiserSettings.enabled) {
+                            if (visualiserSettings.enabled && visualiserSettings.showInStrip) {
                                 Spacer(Modifier.height(8.dp))
-                                VisualiserStrip(settings = visualiserSettings)
+                                VisualiserStrip(
+                                    settings = visualiserSettings,
+                                    surfaceColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                )
                             }
                         }
                     }
@@ -416,6 +454,7 @@ fun PlayerScreen(
                         )
                     }
                 }
+                }
             }
         }
     }
@@ -468,7 +507,16 @@ private fun Modifier.verticalSwipe(onUp: () -> Unit, onDown: () -> Unit): Modifi
 }
 
 @Composable
-private fun TopBar(row: QueueRow, lyricsOpen: Boolean, onClose: () -> Unit, onLyrics: () -> Unit, onMore: () -> Unit) {
+private fun TopBar(
+    row: QueueRow,
+    lyricsOpen: Boolean,
+    showVisualiserToggle: Boolean,
+    visualiserOpen: Boolean,
+    onClose: () -> Unit,
+    onLyrics: () -> Unit,
+    onVisualiser: () -> Unit,
+    onMore: () -> Unit,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().statusBarsPadding().height(48.dp).padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -496,6 +544,23 @@ private fun TopBar(row: QueueRow, lyricsOpen: Boolean, onClose: () -> Unit, onLy
                 )
             }
         }
+        if (showVisualiserToggle) {
+            IconToggleButton(
+                checked = visualiserOpen,
+                onCheckedChange = { onVisualiser() },
+                shapes = IconButtonDefaults.toggleableShapes(),
+                colors = IconButtonDefaults.iconToggleButtonColors(
+                    checkedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    checkedContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ),
+                modifier = Modifier.testTag(PlayerTags.Visualiser),
+            ) {
+                Icon(
+                    painterResource(R.drawable.ic_equalizer),
+                    contentDescription = stringResource(if (visualiserOpen) R.string.player_show_cover else R.string.player_show_visualiser),
+                )
+            }
+        }
         IconToggleButton(
             checked = lyricsOpen,
             onCheckedChange = { onLyrics() },
@@ -518,7 +583,12 @@ private fun TopBar(row: QueueRow, lyricsOpen: Boolean, onClose: () -> Unit, onLy
 }
 
 @Composable
-private fun CoverZone(row: QueueRow, onSwipeDown: () -> Unit, modifier: Modifier = Modifier) {
+private fun CoverZone(
+    row: QueueRow,
+    visualiserSettings: VisualiserSettings,
+    onSwipeDown: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val swipe by rememberUpdatedState(onSwipeDown)
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth().pointerInput(Unit) {
@@ -533,7 +603,27 @@ private fun CoverZone(row: QueueRow, onSwipeDown: () -> Unit, modifier: Modifier
         contentAlignment = Alignment.Center,
     ) {
         val side = minOf(CoverMaxWidth, maxWidth - SideMargin * 2, maxHeight - 16.dp).coerceAtLeast(0.dp)
-        CoverImage(row.song.coverArtId, side, Modifier.size(side), RoundedCornerShape(20.dp))
+        if (visualiserSettings.enabled && visualiserSettings.coverPlacement == CoverVisualiserPlacement.BehindArt) {
+            VisualiserView(
+                settings = visualiserSettings,
+                backdropMode = true,
+                surfaceColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        if (visualiserSettings.enabled && visualiserSettings.coverPlacement == CoverVisualiserPlacement.AroundArt) {
+            VisualiserView(
+                settings = visualiserSettings,
+                overrideStyle = VisualiserStyle.Circular,
+                circularInsetFraction = 0.62f,
+                surfaceColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.size(side),
+            )
+            val artSide = side * 0.58f
+            CoverImage(row.song.coverArtId, artSide, Modifier.size(artSide), CircleShape)
+        } else {
+            CoverImage(row.song.coverArtId, side, Modifier.size(side), RoundedCornerShape(20.dp))
+        }
     }
 }
 

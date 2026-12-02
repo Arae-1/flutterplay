@@ -269,7 +269,38 @@ internal object SettingsKeys {
     private val visualiserEnabled = booleanPreferencesKey("visualiser_enabled")
     private val visualiserStyle = stringPreferencesKey("visualiser_style")
     private val visualiserSensitivity = floatPreferencesKey("visualiser_sensitivity_db")
-    private val visualiserGradient = booleanPreferencesKey("visualiser_gradient")
+    private val visualiserGradient = booleanPreferencesKey("visualiser_gradient") // legacy key
+    private val visualiserCoverPlacement = stringPreferencesKey("visualiser_cover_placement")
+    private val visualiserShowInSheetBackdrop = booleanPreferencesKey("visualiser_show_in_sheet_backdrop")
+    private val visualiserShowInStrip = booleanPreferencesKey("visualiser_show_in_strip")
+    private val visualiserShowInMiniPlayer = booleanPreferencesKey("visualiser_show_in_mini_player")
+    private val visualiserBackdropOpacity = floatPreferencesKey("visualiser_backdrop_opacity")
+    private val visualiserBarCount = intPreferencesKey("visualiser_bar_count")
+    private val visualiserBarGap = floatPreferencesKey("visualiser_bar_gap")
+    private val visualiserCornerRadius = floatPreferencesKey("visualiser_corner_radius")
+    private val visualiserPeakHold = booleanPreferencesKey("visualiser_peak_hold")
+    private val visualiserPeakHoldMs = intPreferencesKey("visualiser_peak_hold_ms")
+    private val visualiserPeakFallSpeed = floatPreferencesKey("visualiser_peak_fall_speed")
+    private val visualiserSymmetry = stringPreferencesKey("visualiser_symmetry")
+    private val visualiserIdleStyle = stringPreferencesKey("visualiser_idle_style")
+    private val visualiserWaveformSmooth = booleanPreferencesKey("visualiser_waveform_smooth")
+    private val visualiserGlow = booleanPreferencesKey("visualiser_glow")
+    private val visualiserOpacity = floatPreferencesKey("visualiser_opacity")
+    private val visualiserStripHeightDp = intPreferencesKey("visualiser_strip_height_dp")
+    private val visualiserColourMode = stringPreferencesKey("visualiser_colour_mode")
+    private val visualiserGradientMode = stringPreferencesKey("visualiser_gradient_mode")
+    private val visualiserCustomColourArgb = intPreferencesKey("visualiser_custom_colour_argb")
+    private val visualiserMidColourArgb = intPreferencesKey("visualiser_mid_colour_argb")
+    private val visualiserSecondColourArgb = intPreferencesKey("visualiser_second_colour_argb")
+    private val visualiserUseThreeStop = booleanPreferencesKey("visualiser_use_three_stop")
+    private val visualiserVerticalFade = booleanPreferencesKey("visualiser_vertical_fade")
+    private val visualiserEnforceContrast = booleanPreferencesKey("visualiser_enforce_contrast")
+    private val visualiserFrequencyTiltDb = floatPreferencesKey("visualiser_frequency_tilt_db")
+    private val visualiserAttackMs = intPreferencesKey("visualiser_attack_ms")
+    private val visualiserReleaseMs = intPreferencesKey("visualiser_release_ms")
+    private val visualiserSyncOffsetMs = intPreferencesKey("visualiser_sync_offset_ms")
+    private val visualiserHighRefresh = booleanPreferencesKey("visualiser_high_refresh")
+    private val visualiserCustomPresets = stringPreferencesKey("visualiser_custom_presets")
 
     fun read(preferences: Preferences): AppSettings {
         val defaults = AppSettings()
@@ -335,13 +366,7 @@ internal object SettingsKeys {
                 ?.takeIf { it in AppSettings.QUEUE_WRITE_INTERVAL_CHOICES }
                 ?: defaults.queueWriteIntervalSeconds,
             sortOrders = decodeSortOrders(preferences[sortOrders]),
-            visualiser = VisualiserSettings(
-                enabled = preferences[visualiserEnabled] ?: defaults.visualiser.enabled,
-                style = preferences[visualiserStyle].toEnum(defaults.visualiser.style),
-                sensitivityDb = preferences[visualiserSensitivity]?.let(VisualiserSettings::limitedSensitivity)
-                    ?: defaults.visualiser.sensitivityDb,
-                gradient = preferences[visualiserGradient] ?: defaults.visualiser.gradient,
-            ),
+            visualiser = readVisualiser(preferences, defaults.visualiser),
         )
     }
 
@@ -398,10 +423,100 @@ internal object SettingsKeys {
         preferences[restoreQueue] = settings.restoreQueue
         preferences[queueWriteIntervalSeconds] = settings.queueWriteIntervalSeconds
         preferences[sortOrders] = encodeSortOrders(settings.sortOrders)
-        preferences[visualiserEnabled] = settings.visualiser.enabled
-        preferences[visualiserStyle] = settings.visualiser.style.name
-        preferences[visualiserSensitivity] = settings.visualiser.sensitivityDb
-        preferences[visualiserGradient] = settings.visualiser.gradient
+        writeVisualiser(preferences, settings.visualiser)
+    }
+
+    private fun readVisualiser(preferences: Preferences, defaults: VisualiserSettings): VisualiserSettings {
+        val rawGradientMode = preferences[visualiserGradientMode]
+        val legacyGradient = preferences[visualiserGradient]
+        val gradientMode = when {
+            rawGradientMode != null -> rawGradientMode.toEnum(defaults.gradientMode)
+            legacyGradient != null -> if (legacyGradient) VisualiserGradientMode.Vertical else VisualiserGradientMode.None
+            else -> defaults.gradientMode
+        }
+        return VisualiserSettings(
+            enabled = preferences[visualiserEnabled] ?: defaults.enabled,
+            style = preferences[visualiserStyle].toEnum(defaults.style),
+            coverPlacement = preferences[visualiserCoverPlacement].toEnum(defaults.coverPlacement),
+            showInSheetBackdrop = preferences[visualiserShowInSheetBackdrop] ?: defaults.showInSheetBackdrop,
+            showInStrip = preferences[visualiserShowInStrip] ?: defaults.showInStrip,
+            showInMiniPlayer = preferences[visualiserShowInMiniPlayer] ?: defaults.showInMiniPlayer,
+            backdropOpacity = preferences[visualiserBackdropOpacity]?.let(VisualiserSettings::limitedBackdropOpacity)
+                ?: defaults.backdropOpacity,
+            barCount = preferences[visualiserBarCount]?.let(VisualiserSettings::limitedBarCount) ?: defaults.barCount,
+            barGap = preferences[visualiserBarGap]?.let(VisualiserSettings::limitedBarGap) ?: defaults.barGap,
+            cornerRadius = preferences[visualiserCornerRadius]?.let(VisualiserSettings::limitedCornerRadius)
+                ?: defaults.cornerRadius,
+            peakHold = preferences[visualiserPeakHold] ?: defaults.peakHold,
+            peakHoldMs = preferences[visualiserPeakHoldMs]?.let(VisualiserSettings::limitedPeakHoldMs)
+                ?: defaults.peakHoldMs,
+            peakFallSpeed = preferences[visualiserPeakFallSpeed]?.let(VisualiserSettings::limitedPeakFallSpeed)
+                ?: defaults.peakFallSpeed,
+            symmetry = preferences[visualiserSymmetry].toEnum(defaults.symmetry),
+            idleStyle = preferences[visualiserIdleStyle].toEnum(defaults.idleStyle),
+            waveformSmooth = preferences[visualiserWaveformSmooth] ?: defaults.waveformSmooth,
+            glow = preferences[visualiserGlow] ?: defaults.glow,
+            opacity = preferences[visualiserOpacity]?.let(VisualiserSettings::limitedOpacity) ?: defaults.opacity,
+            stripHeightDp = preferences[visualiserStripHeightDp]?.let(VisualiserSettings::limitedStripHeightDp)
+                ?: defaults.stripHeightDp,
+            colourMode = preferences[visualiserColourMode].toEnum(defaults.colourMode),
+            gradientMode = gradientMode,
+            customColourArgb = preferences[visualiserCustomColourArgb] ?: defaults.customColourArgb,
+            midColourArgb = preferences[visualiserMidColourArgb] ?: defaults.midColourArgb,
+            secondColourArgb = preferences[visualiserSecondColourArgb] ?: defaults.secondColourArgb,
+            useThreeStop = preferences[visualiserUseThreeStop] ?: defaults.useThreeStop,
+            verticalFade = preferences[visualiserVerticalFade] ?: defaults.verticalFade,
+            enforceContrast = preferences[visualiserEnforceContrast] ?: defaults.enforceContrast,
+            sensitivityDb = preferences[visualiserSensitivity]?.let(VisualiserSettings::limitedSensitivity)
+                ?: defaults.sensitivityDb,
+            frequencyTiltDb = preferences[visualiserFrequencyTiltDb]?.let(VisualiserSettings::limitedFrequencyTilt)
+                ?: defaults.frequencyTiltDb,
+            attackMs = preferences[visualiserAttackMs]?.let(VisualiserSettings::limitedAttackMs) ?: defaults.attackMs,
+            releaseMs = preferences[visualiserReleaseMs]?.let(VisualiserSettings::limitedReleaseMs)
+                ?: defaults.releaseMs,
+            syncOffsetMs = preferences[visualiserSyncOffsetMs]?.let(VisualiserSettings::limitedSyncOffsetMs)
+                ?: defaults.syncOffsetMs,
+            highRefresh = preferences[visualiserHighRefresh] ?: defaults.highRefresh,
+            customPresets = decodeVisualiserPresetsJsonString(preferences[visualiserCustomPresets]),
+        )
+    }
+
+    private fun writeVisualiser(preferences: MutablePreferences, v: VisualiserSettings) {
+        preferences[visualiserEnabled] = v.enabled
+        preferences[visualiserStyle] = v.style.name
+        preferences[visualiserCoverPlacement] = v.coverPlacement.name
+        preferences[visualiserShowInSheetBackdrop] = v.showInSheetBackdrop
+        preferences[visualiserShowInStrip] = v.showInStrip
+        preferences[visualiserShowInMiniPlayer] = v.showInMiniPlayer
+        preferences[visualiserBackdropOpacity] = v.backdropOpacity
+        preferences[visualiserBarCount] = v.barCount
+        preferences[visualiserBarGap] = v.barGap
+        preferences[visualiserCornerRadius] = v.cornerRadius
+        preferences[visualiserPeakHold] = v.peakHold
+        preferences[visualiserPeakHoldMs] = v.peakHoldMs
+        preferences[visualiserPeakFallSpeed] = v.peakFallSpeed
+        preferences[visualiserSymmetry] = v.symmetry.name
+        preferences[visualiserIdleStyle] = v.idleStyle.name
+        preferences[visualiserWaveformSmooth] = v.waveformSmooth
+        preferences[visualiserGlow] = v.glow
+        preferences[visualiserOpacity] = v.opacity
+        preferences[visualiserStripHeightDp] = v.stripHeightDp
+        preferences[visualiserColourMode] = v.colourMode.name
+        preferences[visualiserGradientMode] = v.gradientMode.name
+        preferences.remove(visualiserGradient)
+        preferences[visualiserCustomColourArgb] = v.customColourArgb
+        preferences[visualiserMidColourArgb] = v.midColourArgb
+        preferences[visualiserSecondColourArgb] = v.secondColourArgb
+        preferences[visualiserUseThreeStop] = v.useThreeStop
+        preferences[visualiserVerticalFade] = v.verticalFade
+        preferences[visualiserEnforceContrast] = v.enforceContrast
+        preferences[visualiserSensitivity] = v.sensitivityDb
+        preferences[visualiserFrequencyTiltDb] = v.frequencyTiltDb
+        preferences[visualiserAttackMs] = v.attackMs
+        preferences[visualiserReleaseMs] = v.releaseMs
+        preferences[visualiserSyncOffsetMs] = v.syncOffsetMs
+        preferences[visualiserHighRefresh] = v.highRefresh
+        preferences[visualiserCustomPresets] = encodeVisualiserPresetsJson(v.customPresets)
     }
 
     /** The quality of a network. A missing value (the file of an older version) comes from the old key for all networks, else it is the default. */

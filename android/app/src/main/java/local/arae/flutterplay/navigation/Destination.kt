@@ -48,6 +48,9 @@ sealed interface Destination : NavKey {
     /** The graphic equalizer screen, opened from Playback settings or the player overflow sheet. */
     @Serializable data object Equalizer : Destination
 
+    /** The visualiser customisation screen, opened from Now Playing settings. */
+    @Serializable data object Visualiser : Destination
+
     /** The group listening screen, opened from the player overflow sheet, group chip, or queue banner. */
     @Serializable data object Group : Destination
 

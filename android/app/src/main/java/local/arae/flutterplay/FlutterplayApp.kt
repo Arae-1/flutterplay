@@ -125,6 +125,7 @@ import local.arae.flutterplay.ui.lists.StatsScreen
 import local.arae.flutterplay.ui.lists.StatsViewModel
 import local.arae.flutterplay.ui.player.NowPlayingPill
 import local.arae.flutterplay.ui.settings.EqualizerPage
+import local.arae.flutterplay.ui.settings.VisualiserSettingsPage
 import local.arae.flutterplay.ui.settings.SettingsDetailScreen
 import local.arae.flutterplay.ui.settings.SettingsModel
 import local.arae.flutterplay.ui.settings.SettingsRoot
@@ -154,7 +155,8 @@ fun FlutterplayApp() {
         top != Destination.Group &&
         top != Destination.Settings &&
         top !is Destination.SettingsDetail &&
-        top != Destination.Equalizer
+        top != Destination.Equalizer &&
+        top != Destination.Visualiser
     val settings = LocalSettings.current
     val barTabs = settings.barTabs
     val hiddenTabs = settings.hiddenTabs
@@ -330,11 +332,20 @@ fun FlutterplayApp() {
                             model = viewModel(factory = viewModelFactory { initializer { SettingsModel(app) } }),
                             onBack = back,
                             onOpenEqualizer = { open(Destination.Equalizer) },
+                            onOpenVisualiser = { open(Destination.Visualiser) },
                         )
                     }
                     entry<Destination.Equalizer> {
                         val app = LocalContext.current.applicationContext as FlutterplayApplication
                         EqualizerPage(
+                            settings = LocalSettings.current,
+                            model = viewModel(factory = viewModelFactory { initializer { SettingsModel(app) } }),
+                            onBack = back,
+                        )
+                    }
+                    entry<Destination.Visualiser> {
+                        val app = LocalContext.current.applicationContext as FlutterplayApplication
+                        VisualiserSettingsPage(
                             settings = LocalSettings.current,
                             model = viewModel(factory = viewModelFactory { initializer { SettingsModel(app) } }),
                             onBack = back,
