@@ -5,7 +5,10 @@ import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.ext.SdkExtensions
 import android.util.Log
+import androidx.annotation.RequiresExtension
 import local.arae.flutterplay.core.DiscoveredServiceSpec
 import local.arae.flutterplay.core.DiscoveryBrowseSink
 import local.arae.flutterplay.core.DiscoveryPublishSink
@@ -125,7 +128,7 @@ class NsdGroupBrowser(context: Context) : ForeignDiscoveryBrowser {
 
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val infoCallbacks = ConcurrentHashMap<String, NsdManager.ServiceInfoCallback>()
+    private val infoCallbacks = ConcurrentHashMap<String, Any>()
 
     override fun attach(sink: DiscoveryBrowseSink) {
         this.sink = sink
@@ -141,48 +144,17 @@ class NsdGroupBrowser(context: Context) : ForeignDiscoveryBrowser {
 
                 override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                     val key = serviceKey(serviceInfo)
-                    if (infoCallbacks.containsKey(key)) return
-                    val callback = object : NsdManager.ServiceInfoCallback {
-                        override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
-                            infoCallbacks.remove(key)
-                        }
-
-                        override fun onServiceUpdated(updated: NsdServiceInfo) {
-                            val addresses = updated.hostAddresses.mapNotNull { it.hostAddress }
-                            val txt = updated.attributes.entries.map { (k, v) ->
-                                TxtEntry(key = k, value = v ?: ByteArray(0))
-                            }
-                            sink?.onResolved(
-                                DiscoveredServiceSpec(
-                                    key = key,
-                                    hostName = updated.serviceName ?: "",
-                                    addresses = addresses,
-                                    port = updated.port.coerceIn(0, 65535).toUShort(),
-                                    txt = txt,
-                                ),
-                            )
-                        }
-
-                        override fun onServiceLost() {
-                            sink?.onRemoved(key)
-                        }
-
-                        override fun onServiceInfoCallbackUnregistered() {
-                            infoCallbacks.remove(key)
-                        }
-                    }
-                    infoCallbacks[key] = callback
-                    runCatching {
-                        manager.registerServiceInfoCallback(serviceInfo, executor, callback)
-                    }.onFailure {
-                        infoCallbacks.remove(key)
+                    if (supportsServiceInfoCallback()) {
+                        registerServiceInfoCallback(manager, serviceInfo, key)
+                    } else {
+                        resolveLegacy(manager, serviceInfo, key)
                     }
                 }
 
                 override fun onServiceLost(serviceInfo: NsdServiceInfo) {
                     val key = serviceKey(serviceInfo)
-                    infoCallbacks.remove(key)?.let { cb ->
-                        runCatching { manager.unregisterServiceInfoCallback(cb) }
+                    if (supportsServiceInfoCallback()) {
+                        unregisterServiceInfoCallback(manager, key)
                     }
                     sink?.onRemoved(key)
                 }
@@ -220,14 +192,87 @@ class NsdGroupBrowser(context: Context) : ForeignDiscoveryBrowser {
             if (manager != null && listener != null) {
                 runCatching { manager.stopServiceDiscovery(listener) }
             }
-            for ((_, cb) in infoCallbacks) {
-                if (manager != null) {
-                    runCatching { manager.unregisterServiceInfoCallback(cb) }
+            if (supportsServiceInfoCallback() && manager != null) {
+                for (key in infoCallbacks.keys.toList()) {
+                    unregisterServiceInfoCallback(manager, key)
                 }
             }
             infoCallbacks.clear()
             releaseMulticastLockLocked()
         }
+    }
+
+    private fun supportsServiceInfoCallback(): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                SdkExtensions.getExtensionVersion(Build.VERSION_CODES.TIRAMISU) >= 7)
+
+    @RequiresExtension(extension = Build.VERSION_CODES.TIRAMISU, version = 7)
+    private fun registerServiceInfoCallback(manager: NsdManager, serviceInfo: NsdServiceInfo, key: String) {
+        if (infoCallbacks.containsKey(key)) return
+        val callback = object : NsdManager.ServiceInfoCallback {
+            override fun onServiceInfoCallbackRegistrationFailed(errorCode: Int) {
+                infoCallbacks.remove(key)
+            }
+
+            override fun onServiceUpdated(updated: NsdServiceInfo) {
+                val addresses = updated.hostAddresses.mapNotNull { it.hostAddress }
+                sink?.onResolved(toSpec(key, updated, addresses))
+            }
+
+            override fun onServiceLost() {
+                sink?.onRemoved(key)
+            }
+
+            override fun onServiceInfoCallbackUnregistered() {
+                infoCallbacks.remove(key)
+            }
+        }
+        infoCallbacks[key] = callback
+        runCatching {
+            manager.registerServiceInfoCallback(serviceInfo, executor, callback)
+        }.onFailure {
+            infoCallbacks.remove(key)
+        }
+    }
+
+    @RequiresExtension(extension = Build.VERSION_CODES.TIRAMISU, version = 7)
+    private fun unregisterServiceInfoCallback(manager: NsdManager, key: String) {
+        val cb = infoCallbacks.remove(key) as? NsdManager.ServiceInfoCallback ?: return
+        runCatching { manager.unregisterServiceInfoCallback(cb) }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun resolveLegacy(manager: NsdManager, serviceInfo: NsdServiceInfo, key: String) {
+        val listener = object : NsdManager.ResolveListener {
+            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                Log.w(TAG, "NSD resolve failed for $key: $errorCode")
+            }
+
+            override fun onServiceResolved(resolved: NsdServiceInfo) {
+                val address = resolved.host?.hostAddress
+                val addresses = if (address != null) listOf(address) else emptyList()
+                sink?.onResolved(toSpec(key, resolved, addresses))
+            }
+        }
+        runCatching {
+            manager.resolveService(serviceInfo, listener)
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to resolve NSD service $key", err)
+        }
+    }
+
+    private fun toSpec(key: String, info: NsdServiceInfo, addresses: List<String>): DiscoveredServiceSpec {
+        val txt = info.attributes.entries.map { (k, v) ->
+            TxtEntry(key = k, value = v ?: ByteArray(0))
+        }
+        return DiscoveredServiceSpec(
+            key = key,
+            hostName = info.serviceName ?: "",
+            addresses = addresses,
+            port = info.port.coerceIn(0, 65535).toUShort(),
+            txt = txt,
+        )
     }
 
     private fun acquireMulticastLockLocked() {

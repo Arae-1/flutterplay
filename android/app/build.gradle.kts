@@ -5,7 +5,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-val minSdkLevel = 36
+val minSdkLevel = 33
 val abis = listOf("arm64-v8a", "x86_64")
 
 // The Rust workspace and the places of the generated files. The generated files stay in the build directory.

@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -66,7 +67,11 @@ class OfflineJobScheduler(private val context: Context, scope: CoroutineScope, d
             .apply { if (want.wifiOnly) addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED) }
             .build()
         val info = JobInfo.Builder(OfflineJobService.JOB_ID, ComponentName(context, OfflineJobService::class.java))
-            .setUserInitiated(true)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    setUserInitiated(true)
+                }
+            }
             .setRequiredNetwork(network)
             .setEstimatedNetworkBytes(want.pendingBytes.coerceAtLeast(1), 0)
             .build()

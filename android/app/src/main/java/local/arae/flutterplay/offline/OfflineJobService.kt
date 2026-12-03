@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package local.arae.flutterplay.offline
 
+import android.app.Notification
+import android.app.NotificationManager
 import android.app.job.JobParameters
 import android.app.job.JobService
+import android.os.Build
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -27,10 +30,12 @@ import local.arae.flutterplay.data.jobStep
  */
 class OfflineJobService : JobService() {
     private var scope: CoroutineScope? = null
+    private var detachNotification = false
 
     override fun onStartJob(params: JobParameters): Boolean {
         val app = application as FlutterplayApplication
         val core = app.core
+        detachNotification = false
         DownloadsNotification.createChannel(this)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default).also { this.scope = it }
         scope.launch {
@@ -42,12 +47,8 @@ class OfflineJobService : JobService() {
                     JobStep.Continue -> show(params, RunProgress.of(downloads, readyAtStart), downloads)
                     JobStep.Finish -> finish(params)
                     is JobStep.Problem -> {
-                        setNotification(
-                            params,
-                            NOTIFICATION_ID,
-                            DownloadsNotification.problem(this@OfflineJobService, step.reason),
-                            JOB_END_NOTIFICATION_POLICY_DETACH,
-                        )
+                        detachNotification = true
+                        postNotification(params, DownloadsNotification.problem(this@OfflineJobService, step.reason), detachOnEnd = true)
                         finish(params)
                     }
                 }
@@ -61,6 +62,7 @@ class OfflineJobService : JobService() {
         Log.i(TAG, "The system stopped the download job, reason ${params.stopReason}")
         scope?.cancel()
         scope = null
+        clearNotificationIfNeeded()
         val app = application as FlutterplayApplication
         val downloads = app.core.downloads.value
         // The retry of the system does not start (see OfflineJobScheduler), so the app schedules a new job when it is visible.
@@ -71,22 +73,34 @@ class OfflineJobService : JobService() {
 
     override fun onDestroy() {
         scope?.cancel()
+        clearNotificationIfNeeded()
         super.onDestroy()
     }
 
     private fun show(params: JobParameters, progress: RunProgress, downloads: DownloadsView) {
         val paused = downloads.stopReason == StopReasonView.USER_PAUSED
-        setNotification(
-            params,
-            NOTIFICATION_ID,
-            DownloadsNotification.progress(this, progress, paused),
-            JOB_END_NOTIFICATION_POLICY_REMOVE,
-        )
+        postNotification(params, DownloadsNotification.progress(this, progress, paused), detachOnEnd = false)
+    }
+
+    private fun postNotification(params: JobParameters, notification: Notification, detachOnEnd: Boolean) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val policy = if (detachOnEnd) JOB_END_NOTIFICATION_POLICY_DETACH else JOB_END_NOTIFICATION_POLICY_REMOVE
+            setNotification(params, NOTIFICATION_ID, notification, policy)
+        } else {
+            getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun clearNotificationIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE && !detachNotification) {
+            getSystemService(NotificationManager::class.java)?.cancel(NOTIFICATION_ID)
+        }
     }
 
     private fun finish(params: JobParameters) {
         scope?.cancel()
         scope = null
+        clearNotificationIfNeeded()
         jobFinished(params, false)
     }
 

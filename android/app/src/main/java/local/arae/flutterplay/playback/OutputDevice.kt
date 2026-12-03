@@ -18,7 +18,7 @@ import local.arae.flutterplay.FlutterplayApplication
 /**
  * The audio output that the system routes the media to, and the system output switcher.
  * `MediaRouter2` (API level 30) gives the selected routes of the system controller, with their names.
- * `showSystemOutputSwitcher` (API level 34) opens the switcher of the system. The minimum SDK of the app is 36.
+ * `showSystemOutputSwitcher` (API level 34) opens the switcher of the system; on API level 33 it is a no-op returning false.
  * The variant with the token of the media session (platform version 36.1) is the one that the system prefers: it names the session
  * whose playback the switcher shows. The caller gives the token while the playback service runs.
  */
@@ -49,10 +49,13 @@ class OutputDevice(context: Context, private val sessionToken: () -> MediaSessio
         router.unregisterRouteCallback(routeCallback)
     }
 
-    /** Open the output switcher of the system. The result is false when the system ignores the call (the app is in the background). */
+    /** Open the output switcher of the system. The result is false when unavailable (API < 34) or when the system ignores the call (the app is in the background). */
     fun showSwitcher(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
         val token = sessionToken()
-        if (token == null || Build.VERSION.SDK_INT_FULL < Build.VERSION_CODES_FULL.BAKLAVA_1) return router.showSystemOutputSwitcher()
+        if (token == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA || Build.VERSION.SDK_INT_FULL < Build.VERSION_CODES_FULL.BAKLAVA_1) {
+            return router.showSystemOutputSwitcher()
+        }
         return try {
             router.showSystemOutputSwitcher(token)
         } catch (_: IllegalArgumentException) {
