@@ -118,10 +118,14 @@ class SpectrumAnalyzer(val fftSize: Int = DEFAULT_FFT_SIZE) {
                 magSq[b0] * (1f - frac) + magSq[b1] * frac
             } else {
                 var sum = 0f
+                var peakMagSq = 0f
                 for (bin in lo..hi) {
-                    sum += magSq[bin]
+                    val m = magSq[bin]
+                    sum += m
+                    if (m > peakMagSq) peakMagSq = m
                 }
-                sum / (hi - lo + 1)
+                val mean = sum / (hi - lo + 1)
+                0.5f * mean + 0.5f * peakMagSq
             }
             outBandDb[band] = if (avg > MIN_POWER) {
                 (10.0 * log10(avg.toDouble())).toFloat().coerceAtLeast(SILENCE_DB)
@@ -175,10 +179,10 @@ class SpectrumAnalyzer(val fftSize: Int = DEFAULT_FFT_SIZE) {
         const val LOW_HZ = 20.0
         const val HIGH_HZ = 16_000.0
         const val SILENCE_DB = -120f
-        const val FLOOR_DB = -70f
-        const val CEILING_DB = -15f
-        const val ATTACK_SECONDS = 0.025
-        const val RELEASE_SECONDS = 0.20
+        const val FLOOR_DB = -66f
+        const val CEILING_DB = -6f
+        const val ATTACK_SECONDS = 0.010
+        const val RELEASE_SECONDS = 0.110
         const val SNAP_TO_ZERO = 0.003f
         private const val MIN_POWER = 1e-12f
 
@@ -235,8 +239,8 @@ class BarSmoother {
         seconds: Double,
         sensitivityDb: Float = 0f,
         frequencyTiltDb: Float = 0f,
-        attackMs: Int = 25,
-        releaseMs: Int = 200,
+        attackMs: Int = 10,
+        releaseMs: Int = 110,
         peakHoldMs: Int = 450,
         peakFallSpeed: Float = 1.0f,
         leftDb: Float = SpectrumAnalyzer.SILENCE_DB,
@@ -258,12 +262,12 @@ class BarSmoother {
 
     fun fall(
         seconds: Double,
-        releaseMs: Int = 200,
+        releaseMs: Int = 110,
         peakHoldMs: Int = 450,
         peakFallSpeed: Float = 1.0f,
     ) {
         targets.fill(0f)
-        approach(seconds, 0f, 0f, attackMs = 25, releaseMs = releaseMs, peakHoldMs = peakHoldMs, peakFallSpeed = peakFallSpeed)
+        approach(seconds, 0f, 0f, attackMs = 10, releaseMs = releaseMs, peakHoldMs = peakHoldMs, peakFallSpeed = peakFallSpeed)
     }
 
     fun reset() {

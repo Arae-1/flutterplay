@@ -38,8 +38,8 @@ class AppSettingsTest {
         assertEquals(false, settings.showArtistInfo)
         assertEquals(true, settings.showArtistImages)
         assertEquals(VisualiserSettings(), settings.visualiser)
-        assertEquals(ChipSettings(format = true, output = true, speed = false, sleep = true), settings.chips)
-        assertEquals(false, SettingsKeys.read(mutablePreferencesOf()).chips.speed)
+        assertEquals(ChipSettings(format = true, output = true, speed = true, sleep = true), settings.chips)
+        assertEquals(true, SettingsKeys.read(mutablePreferencesOf()).chips.speed)
     }
 
     @Test

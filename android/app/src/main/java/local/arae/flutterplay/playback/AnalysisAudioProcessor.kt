@@ -36,6 +36,23 @@ class AnalysisAudioProcessor : BaseAudioProcessor() {
     private var snapshotMax = 0f
     private var snapshotSeq = 0L
 
+    private val ringSeqs = LongArray(SNAPSHOT_RING_CAPACITY)
+    private val ringBandDbs = Array(SNAPSHOT_RING_CAPACITY) { FloatArray(SpectrumAnalyzer.BANDS) { SpectrumAnalyzer.SILENCE_DB } }
+    private val ringScopes = Array(SNAPSHOT_RING_CAPACITY) { FloatArray(SCOPE_SAMPLES) }
+    private val ringLeftDbs = FloatArray(SNAPSHOT_RING_CAPACITY) { SpectrumAnalyzer.SILENCE_DB }
+    private val ringRightDbs = FloatArray(SNAPSHOT_RING_CAPACITY) { SpectrumAnalyzer.SILENCE_DB }
+    private val ringMins = FloatArray(SNAPSHOT_RING_CAPACITY)
+    private val ringMaxs = FloatArray(SNAPSHOT_RING_CAPACITY)
+    private var snapRingWrite = 0
+    private var snapRingCount = 0
+
+    @Volatile
+    var sampleRate: Int = SpectrumAnalyzer.DEFAULT_SAMPLE_RATE
+        private set
+
+    val hopDurationNanos: Long
+        get() = (HOP_SIZE.toLong() * 1_000_000_000L) / sampleRate.coerceAtLeast(8000)
+
     private var ringWrite = 0
     private var hopCount = 0
     private var blockMin = 0f
@@ -47,7 +64,9 @@ class AnalysisAudioProcessor : BaseAudioProcessor() {
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat = when (inputAudioFormat.encoding) {
         C.ENCODING_PCM_16BIT, C.ENCODING_PCM_FLOAT -> {
             channels = inputAudioFormat.channelCount.coerceAtLeast(1)
-            analyzer.configure(inputAudioFormat.sampleRate)
+            val rate = inputAudioFormat.sampleRate.coerceAtLeast(8000)
+            sampleRate = rate
+            analyzer.configure(rate)
             resetAccumulators()
             inputAudioFormat
         }
@@ -139,6 +158,50 @@ class AnalysisAudioProcessor : BaseAudioProcessor() {
         }
     }
 
+    /** Returns the number of retained hop snapshots with sequence > [afterSequence]. */
+    fun pendingSnapshotCount(afterSequence: Long): Int {
+        synchronized(snapshotLock) {
+            if (snapRingCount == 0 || snapshotSeq <= afterSequence) return 0
+            val oldestIdx = (snapRingWrite - snapRingCount + SNAPSHOT_RING_CAPACITY) % SNAPSHOT_RING_CAPACITY
+            val oldestSeq = ringSeqs[oldestIdx]
+            val firstUnreadSeq = max(afterSequence + 1L, oldestSeq)
+            return (snapshotSeq - firstUnreadSeq + 1L).toInt().coerceIn(0, snapRingCount)
+        }
+    }
+
+    /**
+     * Copies the oldest retained hop snapshot with sequence > [afterSequence] into [outBandDb],
+     * optional [outScope], and [outMeta] with zero heap allocations. Returns `true` if a snapshot
+     * was copied, or `false` if no newer snapshot is queued.
+     */
+    fun readNextSnapshotInto(
+        afterSequence: Long,
+        outBandDb: FloatArray,
+        outScope: FloatArray?,
+        outMeta: SnapshotMeta,
+    ): Boolean {
+        synchronized(snapshotLock) {
+            if (snapRingCount == 0 || snapshotSeq <= afterSequence) return false
+            val oldestIdx = (snapRingWrite - snapRingCount + SNAPSHOT_RING_CAPACITY) % SNAPSHOT_RING_CAPACITY
+            for (k in 0 until snapRingCount) {
+                val idx = (oldestIdx + k) % SNAPSHOT_RING_CAPACITY
+                if (ringSeqs[idx] > afterSequence) {
+                    System.arraycopy(ringBandDbs[idx], 0, outBandDb, 0, min(outBandDb.size, SpectrumAnalyzer.BANDS))
+                    if (outScope != null) {
+                        System.arraycopy(ringScopes[idx], 0, outScope, 0, min(outScope.size, SCOPE_SAMPLES))
+                    }
+                    outMeta.sequence = ringSeqs[idx]
+                    outMeta.min = ringMins[idx]
+                    outMeta.max = ringMaxs[idx]
+                    outMeta.leftDb = ringLeftDbs[idx]
+                    outMeta.rightDb = ringRightDbs[idx]
+                    return true
+                }
+            }
+            return false
+        }
+    }
+
     /** Convenience snapshot reader returning an immutable [AnalysisSnapshot]. */
     fun readSnapshot(outBandDb: FloatArray, outScope: FloatArray? = null): AnalysisSnapshot {
         synchronized(snapshotLock) {
@@ -190,6 +253,17 @@ class AnalysisAudioProcessor : BaseAudioProcessor() {
                 snapshotMin = blockMin
                 snapshotMax = blockMax
                 snapshotSeq++
+
+                val slot = snapRingWrite
+                ringSeqs[slot] = snapshotSeq
+                System.arraycopy(tempBandDb, 0, ringBandDbs[slot], 0, SpectrumAnalyzer.BANDS)
+                System.arraycopy(tempScope, 0, ringScopes[slot], 0, SCOPE_SAMPLES)
+                ringLeftDbs[slot] = leftDb
+                ringRightDbs[slot] = rightDb
+                ringMins[slot] = blockMin
+                ringMaxs[slot] = blockMax
+                snapRingWrite = (slot + 1) % SNAPSHOT_RING_CAPACITY
+                if (snapRingCount < SNAPSHOT_RING_CAPACITY) snapRingCount++
             }
             hopCount = 0
         }
@@ -244,7 +318,8 @@ class AnalysisAudioProcessor : BaseAudioProcessor() {
 
     companion object {
         const val FFT_SIZE = SpectrumAnalyzer.DEFAULT_FFT_SIZE
-        const val HOP_SIZE = 1024
+        const val HOP_SIZE = 512
+        const val SNAPSHOT_RING_CAPACITY = 24
         const val SCOPE_SAMPLES = 128
         private const val SCOPE_TRIGGER_SEARCH = 512
         private const val INV_SHORT_MAX = 1f / 32768f

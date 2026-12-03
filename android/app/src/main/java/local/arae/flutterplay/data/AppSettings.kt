@@ -28,7 +28,7 @@ data class Choice<T>(val item: T, val on: Boolean)
 data class ChipSettings(
     val format: Boolean = true,
     val output: Boolean = true,
-    val speed: Boolean = false,
+    val speed: Boolean = true,
     val sleep: Boolean = true,
 )
 

@@ -36,6 +36,7 @@ import local.arae.flutterplay.ui.common.SwappedIcon
 import local.arae.flutterplay.ui.group.GroupReconnectBanner
 import androidx.compose.ui.draw.alpha
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -60,10 +61,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -71,10 +76,14 @@ import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -100,6 +109,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -116,6 +126,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import java.util.Locale
+import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.R
 import local.arae.flutterplay.core.MarkKind
 import local.arae.flutterplay.core.PlayerView
@@ -135,6 +147,7 @@ import local.arae.flutterplay.ui.common.LocalStreamQuality
 import local.arae.flutterplay.ui.common.CoverImage
 import local.arae.flutterplay.ui.common.PressArea
 import local.arae.flutterplay.ui.common.PressSurface
+import local.arae.flutterplay.ui.common.SheetShape
 import local.arae.flutterplay.ui.common.formatDuration
 import local.arae.flutterplay.ui.common.pressClickable
 import local.arae.flutterplay.ui.common.pressScale
@@ -160,8 +173,12 @@ private val QuietKey = 50.dp
 private val RoundKey = 66.dp
 private val PlayKeyWidth = 131.dp
 private val PlayKeyHeight = 81.dp
-/** Two speeds are the same speed when they differ by less than this value. The chip shows one decimal. */
-private const val SPEED_MATCH = 0.05f
+private const val MULTIPLIER_EPSILON = 0.005f
+private const val MULTIPLIER_STEP = 0.05f
+private val SpeedRange = 0.25f..2.50f
+private val PitchRange = 0.50f..2.00f
+private val SpeedPresets = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+private val PitchPresets = listOf(0.75f, 1.0f, 1.25f, 1.5f)
 private val PlayKeyPressedRadius = 24.dp
 private val QuietKeyPressedRadius = 16.dp
 private val CheckedKeyRadius = 18.dp
@@ -181,7 +198,6 @@ private val ThumbGap = 16.dp
 
 /** How far the expanded panel shrinks while the back gesture runs, at full progress. */
 private const val PanelBackScaleDrop = 0.08f
-private val Speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
 private val SleepMinutes = listOf(15, 30, 45, 60, 90)
 
 private fun formatSpeed(speed: Float): String {
@@ -190,6 +206,11 @@ private fun formatSpeed(speed: Float): String {
     val frac = hundredths % 100
     return if (frac % 10 == 0) "$whole.${frac / 10}" else "$whole.%02d".format(frac)
 }
+
+private fun formatMultiplier(value: Float): String = "%.2fx".format(Locale.US, value)
+
+private fun snapHundredths(value: Float, range: ClosedFloatingPointRange<Float>): Float =
+    ((value * 100f).roundToInt() / 100f).coerceIn(range.start, range.endInclusive)
 
 /**
  * The full-screen player (ANDROID_DESIGN.md, section 7.8). It is a layer over the app, not a destination.
@@ -980,6 +1001,8 @@ private fun Chips(
     onGroup: () -> Unit,
 ) {
     val speed = player.speed.toFloat()
+    val app = LocalContext.current.applicationContext as FlutterplayApplication
+    val pitch by app.playbackPitch.collectAsStateWithLifecycle()
     val settings = LocalSettings.current
     val quality = LocalStreamQuality.current
     val (outputName, showSwitcher) = rememberOutputDevice()
@@ -1033,11 +1056,16 @@ private fun Chips(
                 content = colors.onSecondaryContainer,
             )
         }
-        if (settings.chips.speed) Box {
+        if (settings.chips.speed) {
             val groupSpeedText = stringResource(R.string.group_speed_disabled)
+            val chipText = if (abs(pitch - 1f) >= MULTIPLIER_EPSILON) {
+                stringResource(R.string.player_speed_and_pitch, formatSpeed(speed), formatSpeed(pitch))
+            } else {
+                stringResource(R.string.player_speed, formatSpeed(speed))
+            }
             PlayerChip(
                 icon = R.drawable.ic_speed,
-                text = stringResource(R.string.player_speed, formatSpeed(speed)),
+                text = chipText,
                 onClick = {
                     if (inGroup) {
                         core.postMessage(groupSpeedText)
@@ -1047,17 +1075,19 @@ private fun Chips(
                 },
                 modifier = Modifier.alpha(if (inGroup) DIMMED_ALPHA else 1f),
             )
-            AppMenu(
-                expanded = speedOpen,
-                onDismiss = { speedOpen = false },
-                entries = Speeds.map { value ->
-                    MenuEntry(
-                        text = stringResource(R.string.player_speed, formatSpeed(value)),
-                        selected = abs(value - speed) < SPEED_MATCH,
-                        onClick = { core.library.setSpeed(value.toDouble()) },
-                    )
-                },
-            )
+            if (speedOpen) {
+                SpeedPitchSheet(
+                    speed = speed,
+                    pitch = pitch,
+                    pitchCorrection = settings.playModes.pitchCorrection,
+                    onSpeedChange = { core.library.setSpeed(it.toDouble()) },
+                    onPitchChange = { app.setPlaybackPitch(it) },
+                    onPitchCorrectionChange = { checked ->
+                        app.settings.update { it.copy(playModes = it.playModes.copy(pitchCorrection = checked)) }
+                    },
+                    onDismiss = { speedOpen = false },
+                )
+            }
         }
         if (settings.chips.sleep) Box {
             var customSleepOpen by remember { mutableStateOf(false) }
@@ -1093,6 +1123,150 @@ private fun Chips(
         }
         PlayModeChips(core, player)
         Spacer(Modifier.width(24.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpeedPitchSheet(
+    speed: Float,
+    pitch: Float,
+    pitchCorrection: Boolean,
+    onSpeedChange: (Float) -> Unit,
+    onPitchChange: (Float) -> Unit,
+    onPitchCorrectionChange: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = SheetShape,
+        containerColor = colors.surfaceContainerLow,
+    ) {
+        Column(
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.player_speed_pitch_title),
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.onSurface,
+            )
+            MultiplierControl(
+                label = stringResource(R.string.player_speed_label),
+                value = speed,
+                valueRange = SpeedRange,
+                presets = SpeedPresets,
+                decreaseDescription = stringResource(R.string.player_speed_decrease),
+                increaseDescription = stringResource(R.string.player_speed_increase),
+                onValueChange = onSpeedChange,
+            )
+            MultiplierControl(
+                label = stringResource(R.string.player_pitch_label),
+                value = pitch,
+                valueRange = PitchRange,
+                presets = PitchPresets,
+                decreaseDescription = stringResource(R.string.player_pitch_decrease),
+                increaseDescription = stringResource(R.string.player_pitch_increase),
+                onValueChange = onPitchChange,
+            )
+            HorizontalDivider()
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onPitchCorrectionChange(!pitchCorrection) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(R.string.mode_pitch_correction),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.onSurface,
+                )
+                Switch(checked = pitchCorrection, onCheckedChange = null)
+            }
+        }
+    }
+}
+
+@Composable
+private fun MultiplierControl(
+    label: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    presets: List<Float>,
+    decreaseDescription: String,
+    increaseDescription: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.onSurface,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = formatMultiplier(value),
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.primary,
+            )
+            Spacer(Modifier.width(4.dp))
+            TextButton(
+                onClick = { onValueChange(1.0f) },
+                enabled = abs(value - 1.0f) >= MULTIPLIER_EPSILON,
+            ) {
+                Text(stringResource(R.string.player_speed_pitch_reset))
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(
+                onClick = { onValueChange(snapHundredths(value - MULTIPLIER_STEP, valueRange)) },
+                enabled = value > valueRange.start + MULTIPLIER_EPSILON,
+            ) {
+                Icon(painterResource(R.drawable.ic_remove), contentDescription = decreaseDescription)
+            }
+            Slider(
+                value = value.coerceIn(valueRange.start, valueRange.endInclusive),
+                onValueChange = { onValueChange(snapHundredths(it, valueRange)) },
+                valueRange = valueRange,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { onValueChange(snapHundredths(value + MULTIPLIER_STEP, valueRange)) },
+                enabled = value < valueRange.endInclusive - MULTIPLIER_EPSILON,
+            ) {
+                Icon(painterResource(R.drawable.ic_add), contentDescription = increaseDescription)
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (preset in presets) {
+                FilterChip(
+                    selected = abs(value - preset) < MULTIPLIER_EPSILON,
+                    onClick = { onValueChange(preset) },
+                    label = { Text(stringResource(R.string.player_speed, formatSpeed(preset))) },
+                )
+            }
+        }
     }
 }
 

@@ -91,30 +91,114 @@ class VisualiserControllerTest {
         scope.advanceUntilIdle()
         assertTrue(processor.enabled)
 
-        // Feed a loud 1 kHz sine wave into the audio processor.
-        val frames = 2048
-        val buf = ByteBuffer.allocateDirect(frames * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+        // Feed a quiet 1 kHz sine wave into the audio processor.
+        val frames = AnalysisAudioProcessor.HOP_SIZE * 2
+        val quietBuf = ByteBuffer.allocateDirect(frames * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
         for (n in 0 until frames) {
-            buf.putFloat((0.8 * sin(2.0 * PI * 1000.0 * n / 48_000.0)).toFloat())
+            quietBuf.putFloat((0.02 * sin(2.0 * PI * 1000.0 * n / 48_000.0)).toFloat())
         }
-        buf.flip()
-        processor.queueInput(buf)
+        quietBuf.flip()
+        processor.queueInput(quietBuf)
 
-        // Step at t = 1_000 ms: snapshot is ingested at 1_000 ms, delayed by 100 ms -> not visible yet.
+        // Step at t = 1_000 ms: fallback uses oldest buffered snapshot immediately on startup instead of dropping to zero.
         val t0 = 1_000_000_000L
         assertTrue(controller.stepFrame(t0))
         val tick0 = controller.frameTick.value
         assertTrue(tick0 > 0L)
-        assertEquals(0f, controller.renderState.bars.max(), 1e-5f)
+        val initialMax = controller.renderState.bars.max()
+        assertTrue("Expected non-zero bars on startup via oldest-slot fallback", initialMax > 0.05f)
 
-        // Step at t = 1_050 ms (only 50 ms elapsed < 100 ms syncOffset): still waiting.
+        // At t = 1_020 ms, feed a much louder burst.
+        val loudBuf = ByteBuffer.allocateDirect(frames * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+        for (n in 0 until frames) {
+            loudBuf.putFloat((0.9 * sin(2.0 * PI * 1000.0 * n / 48_000.0)).toFloat())
+        }
+        loudBuf.flip()
+        processor.queueInput(loudBuf)
+
+        // Step at t = 1_050 ms (target = 950 ms < t0 + 20 ms): still holds oldest quiet snapshot, not the loud one.
         assertTrue(controller.stepFrame(t0 + 50_000_000L))
-        assertEquals(0f, controller.renderState.bars.max(), 1e-5f)
+        val midMax = controller.renderState.bars.max()
+        assertTrue("Loud burst should still be delayed at +50 ms (got $midMax)", midMax < initialMax + 0.15f)
 
-        // Step at t = 1_100 ms (100 ms elapsed == syncOffset): delayed snapshot arrives!
-        assertTrue(controller.stepFrame(t0 + 100_000_000L))
+        // Step at t = 1_120 ms (target = 1_020 ms): loud snapshot arrives!
+        assertTrue(controller.stepFrame(t0 + 120_000_000L))
         assertTrue(controller.frameTick.value > tick0)
-        assertTrue("Expected non-zero bars after syncOffsetMs", controller.renderState.bars.max() > 0.2f)
+        assertTrue("Expected loud bars after syncOffsetMs (got ${controller.renderState.bars.max()})", controller.renderState.bars.max() > midMax + 0.25f)
+    }
+
+    @Test
+    fun audioDelayRingFallsBackToOldestWhenAllSlotsNewer() {
+        val ring = AudioDelayRing(capacity = 8)
+        val outBandDb = FloatArray(SpectrumAnalyzer.BANDS)
+        val outScope = FloatArray(AnalysisAudioProcessor.SCOPE_SAMPLES)
+        val outMeta = AnalysisAudioProcessor.SnapshotMeta()
+
+        assertEquals(AudioDelayRing.NO_SNAPSHOT, ring.readAtOrBefore(1_000_000_000L, outBandDb, outScope, outMeta))
+
+        val band1 = FloatArray(SpectrumAnalyzer.BANDS) { -25f }
+        val band2 = FloatArray(SpectrumAnalyzer.BANDS) { -8f }
+        val scope = FloatArray(AnalysisAudioProcessor.SCOPE_SAMPLES)
+        ring.push(1_000_000_000L, band1, scope, leftDb = -20f, rightDb = -20f, minSample = -0.1f, maxSample = 0.1f)
+        ring.push(1_020_000_000L, band2, scope, leftDb = -6f, rightDb = -6f, minSample = -0.8f, maxSample = 0.8f)
+
+        // Target before all buffered slots: falls back to oldest slot (1_000 ms).
+        val fallbackTs = ring.readAtOrBefore(900_000_000L, outBandDb, outScope, outMeta)
+        assertEquals(1_000_000_000L, fallbackTs)
+        assertEquals(-20f, outMeta.leftDb, 1e-5f)
+        assertEquals(-25f, outBandDb[0], 1e-5f)
+
+        // Target at/after second slot: returns newest slot <= target (1_020 ms).
+        val exactTs = ring.readAtOrBefore(1_020_000_000L, outBandDb, outScope, outMeta)
+        assertEquals(1_020_000_000L, exactTs)
+        assertEquals(-6f, outMeta.leftDb, 1e-5f)
+        assertEquals(-8f, outBandDb[0], 1e-5f)
+    }
+
+    @Test
+    fun controllerDrainsBurstHopsWithHopSpacedTimestamps() = runTest {
+        val processor = AnalysisAudioProcessor()
+        processor.configure(AudioFormat(48_000, 1, C.ENCODING_PCM_FLOAT))
+        processor.flush(StreamMetadata.DEFAULT)
+
+        val settingsFlow = MutableStateFlow(
+            VisualiserSettings(enabled = true, syncOffsetMs = 40, barCount = 32, highRefresh = true),
+        )
+        val playingFlow = MutableStateFlow(true)
+        val scope = TestScope(StandardTestDispatcher(testScheduler))
+        val controller = VisualiserController(
+            processors = listOf(processor),
+            settingsFlow = settingsFlow,
+            playingFlow = playingFlow,
+            settingsRepo = null,
+            scope = scope,
+        )
+        controller.start()
+        controller.addWatcher()
+        scope.advanceUntilIdle()
+
+        // Queue 4 hops in one burst: first 3 quiet, 4th loud.
+        val hop = AnalysisAudioProcessor.HOP_SIZE
+        val buf = ByteBuffer.allocateDirect(hop * 4 * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+        for (h in 0 until 4) {
+            val amp = if (h < 3) 0.02f else 0.85f
+            for (n in 0 until hop) {
+                buf.putFloat((amp * sin(2.0 * PI * 1000.0 * n / 48_000.0)).toFloat())
+            }
+        }
+        buf.flip()
+        processor.queueInput(buf)
+
+        val t0 = 1_000_000_000L
+        assertTrue(controller.stepFrame(t0))
+        val atT0 = controller.renderState.bars.max()
+        // At t0, target = t0 - 40ms. Burst spans [t0 - 3*10.67ms, t0] = [t0 - 32ms, t0], so oldest is quiet hop 0.
+        assertTrue("Expected quiet oldest hop at t0, got $atT0", atT0 < 0.35f)
+
+        // At t0 + 40ms, target = t0, which matches the 4th (loud) hop!
+        assertTrue(controller.stepFrame(t0 + 40_000_000L))
+        val atT40 = controller.renderState.bars.max()
+        assertTrue("Expected loud 4th hop to arrive by t0 + 40ms (atT0=$atT0, atT40=$atT40)", atT40 > atT0 + 0.25f)
     }
 
     @Test

@@ -89,8 +89,8 @@ data class VisualiserPreset(
     val enforceContrast: Boolean = true,
     val sensitivityDb: Float = 0f,
     val frequencyTiltDb: Float = 3f,
-    val attackMs: Int = 25,
-    val releaseMs: Int = 200,
+    val attackMs: Int = 10,
+    val releaseMs: Int = 110,
 ) {
     /** Returns a copy of [settings] with this preset's visual and audio parameters applied. */
     fun applyTo(settings: VisualiserSettings): VisualiserSettings = settings.copy(
@@ -333,9 +333,9 @@ data class VisualiserSettings(
     // Audio & Motion
     val sensitivityDb: Float = 0f,
     val frequencyTiltDb: Float = 3f,
-    val attackMs: Int = 25,
-    val releaseMs: Int = 200,
-    val syncOffsetMs: Int = 80,
+    val attackMs: Int = 10,
+    val releaseMs: Int = 110,
+    val syncOffsetMs: Int = 40,
     val highRefresh: Boolean = true,
     // Custom Presets
     val customPresets: List<VisualiserPreset> = emptyList(),

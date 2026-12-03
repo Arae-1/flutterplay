@@ -34,6 +34,15 @@
     <string name="player_sleep_cancel">Sleep off</string>
     <string name="player_sleep_minutes">%d minutes</string>
     <string name="player_speed">%sx</string>
+    <string name="player_speed_and_pitch">%1$sx · %2$sx</string>
+    <string name="player_speed_pitch_title">Speed &amp; pitch</string>
+    <string name="player_speed_label">Speed</string>
+    <string name="player_pitch_label">Pitch</string>
+    <string name="player_speed_pitch_reset">Reset</string>
+    <string name="player_speed_decrease">Decrease speed</string>
+    <string name="player_speed_increase">Increase speed</string>
+    <string name="player_pitch_decrease">Decrease pitch</string>
+    <string name="player_pitch_increase">Increase pitch</string>
     <string name="player_output_default">This phone</string>
     <string name="player_shuffle">Shuffle</string>
     <string name="player_repeat">Repeat</string>

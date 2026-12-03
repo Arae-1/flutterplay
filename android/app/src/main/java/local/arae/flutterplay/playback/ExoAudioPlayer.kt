@@ -77,6 +77,7 @@ class ExoAudioPlayer(
     private var holdPaused = false
     private var awaitingReady = false
     private var speed = 1f
+    private var pitch = 1f
     private var pitchCorrection = true
     private var requestedVolume = 1f
     private var ducked = false
@@ -158,6 +159,11 @@ class ExoAudioPlayer(
         applySpeed()
     }
 
+    fun setPitch(pitch: Float) = post {
+        this.pitch = pitch
+        applySpeed()
+    }
+
     override fun setPitchCorrection(enabled: Boolean) = post {
         pitchCorrection = enabled
         applySpeed()
@@ -221,8 +227,8 @@ class ExoAudioPlayer(
         .setCustomCacheKey(cacheKey.ifEmpty { null })
         .build()
 
-    private fun applySpeed() {
-        exo?.playbackParameters = PlaybackParameters(speed, if (pitchCorrection) 1f else speed)
+    private fun applySpeed(player: ExoPlayer? = exo) {
+        player?.playbackParameters = computePlaybackParameters(speed, pitch, pitchCorrection)
     }
 
     private fun scheduleNextGainMessage(player: ExoPlayer, mediaItemIndex: Int, gainDb: Double) {
@@ -289,6 +295,7 @@ class ExoAudioPlayer(
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
         player.addListener(Listener())
+        applySpeed(player)
         return player
     }
 
@@ -434,9 +441,22 @@ class ExoAudioPlayer(
         }
     }
 
-    private companion object {
-        const val POSITION_INTERVAL_MS = 250L
-        const val MICROSECONDS_PER_MILLISECOND = 1000L
-        const val DUCK_VOLUME = 0.2f
+    internal companion object {
+        private const val POSITION_INTERVAL_MS = 250L
+        private const val MICROSECONDS_PER_MILLISECOND = 1000L
+        private const val DUCK_VOLUME = 0.2f
+        private const val MIN_PLAYBACK_FACTOR = 0.25f
+        private const val MAX_PLAYBACK_FACTOR = 4.0f
+
+        internal fun computePlaybackParameters(
+            speed: Float,
+            pitch: Float,
+            pitchCorrection: Boolean,
+        ): PlaybackParameters {
+            val effectiveSpeed = speed.coerceIn(MIN_PLAYBACK_FACTOR, MAX_PLAYBACK_FACTOR)
+            val effectivePitch = ((if (pitchCorrection) 1f else speed) * pitch)
+                .coerceIn(MIN_PLAYBACK_FACTOR, MAX_PLAYBACK_FACTOR)
+            return PlaybackParameters(effectiveSpeed, effectivePitch)
+        }
     }
 }

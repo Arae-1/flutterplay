@@ -102,7 +102,9 @@ internal class AudioDelayRing(private val capacity: Int = DEFAULT_CAPACITY) {
 
     /**
      * Copies the newest buffered snapshot with `timestampNanos <= targetNanos` into the output buffers.
-     * Returns the chosen slot's timestamp, or [NO_SNAPSHOT] if no buffered snapshot is ready yet.
+     * If all buffered snapshots are newer than [targetNanos], falls back to the oldest buffered
+     * snapshot so startup/resume does not drop to silence while waiting for `syncOffsetMs`.
+     * Returns the chosen slot's timestamp, or [NO_SNAPSHOT] if the ring is empty.
      */
     fun readAtOrBefore(
         targetNanos: Long,
@@ -114,16 +116,26 @@ internal class AudioDelayRing(private val capacity: Int = DEFAULT_CAPACITY) {
         for (offset in 1..size) {
             val idx = (writeIndex - offset + capacity) % capacity
             if (timestamps[idx] <= targetNanos) {
-                System.arraycopy(bandDbs[idx], 0, outBandDb, 0, min(outBandDb.size, SpectrumAnalyzer.BANDS))
-                System.arraycopy(scopes[idx], 0, outScope, 0, min(outScope.size, AnalysisAudioProcessor.SCOPE_SAMPLES))
-                outMeta.leftDb = leftDbs[idx]
-                outMeta.rightDb = rightDbs[idx]
-                outMeta.min = mins[idx]
-                outMeta.max = maxs[idx]
-                return timestamps[idx]
+                return copySlot(idx, outBandDb, outScope, outMeta)
             }
         }
-        return NO_SNAPSHOT
+        val oldestIdx = (writeIndex - size + capacity) % capacity
+        return copySlot(oldestIdx, outBandDb, outScope, outMeta)
+    }
+
+    private fun copySlot(
+        idx: Int,
+        outBandDb: FloatArray,
+        outScope: FloatArray,
+        outMeta: AnalysisAudioProcessor.SnapshotMeta,
+    ): Long {
+        System.arraycopy(bandDbs[idx], 0, outBandDb, 0, min(outBandDb.size, SpectrumAnalyzer.BANDS))
+        System.arraycopy(scopes[idx], 0, outScope, 0, min(outScope.size, AnalysisAudioProcessor.SCOPE_SAMPLES))
+        outMeta.leftDb = leftDbs[idx]
+        outMeta.rightDb = rightDbs[idx]
+        outMeta.min = mins[idx]
+        outMeta.max = maxs[idx]
+        return timestamps[idx]
     }
 
     companion object {
@@ -181,6 +193,7 @@ class VisualiserController(
     private val delayedMeta = AnalysisAudioProcessor.SnapshotMeta()
     private val demoMeta = FloatArray(DemoAudioGenerator.META_SIZE)
     private val lastSeqs = LongArray(processors.size) { -1L }
+    private val lastPushNanos = LongArray(processors.size)
 
     private var lastFrameNanos: Long = 0L
     private var lastRenderedDelayNanos: Long = AudioDelayRing.NO_SNAPSHOT
@@ -250,6 +263,7 @@ class VisualiserController(
                 } else if (wasPlaying && !cfg.playing) {
                     synchronized(stepLock) {
                         delayRing.clear()
+                        lastPushNanos.fill(0L)
                         lastRenderedDelayNanos = AudioDelayRing.NO_SNAPSHOT
                     }
                 }
@@ -369,46 +383,42 @@ class VisualiserController(
     }
 
     private fun pollProcessorsIntoDelayRing(nowNanos: Long) {
-        var updatedCount = 0
-        var minPeak = 0f
-        var maxPeak = 0f
-        var leftDb = SpectrumAnalyzer.SILENCE_DB
-        var rightDb = SpectrumAnalyzer.SILENCE_DB
-
         for (i in processors.indices) {
-            processors[i].readSnapshotInto(tempBandDb, tempScope, tempMeta)
-            if (tempMeta.sequence != lastSeqs[i] && tempMeta.sequence > 0L) {
-                lastSeqs[i] = tempMeta.sequence
-                if (updatedCount == 0) {
-                    System.arraycopy(tempBandDb, 0, polledBandDb, 0, SpectrumAnalyzer.BANDS)
-                    System.arraycopy(tempScope, 0, polledScope, 0, AnalysisAudioProcessor.SCOPE_SAMPLES)
-                    minPeak = tempMeta.min
-                    maxPeak = tempMeta.max
-                    leftDb = tempMeta.leftDb
-                    rightDb = tempMeta.rightDb
-                } else {
-                    for (b in 0 until SpectrumAnalyzer.BANDS) {
-                        polledBandDb[b] = (polledBandDb[b] * updatedCount + tempBandDb[b]) / (updatedCount + 1)
-                    }
-                    minPeak = min(minPeak, tempMeta.min)
-                    maxPeak = max(maxPeak, tempMeta.max)
-                    leftDb = max(leftDb, tempMeta.leftDb)
-                    rightDb = max(rightDb, tempMeta.rightDb)
-                }
-                updatedCount++
-            }
-        }
+            val proc = processors[i]
+            val pending = proc.pendingSnapshotCount(lastSeqs[i])
+            if (pending <= 0) continue
 
-        if (updatedCount > 0) {
-            delayRing.push(
-                timestampNanos = nowNanos,
-                bandDb = polledBandDb,
-                scope = polledScope,
-                leftDb = leftDb,
-                rightDb = rightDb,
-                minSample = minPeak,
-                maxSample = maxPeak,
-            )
+            val hopDur = proc.hopDurationNanos
+            val spanNanos = (pending - 1).toLong() * hopDur
+            val anchoredStart = nowNanos - spanNanos
+            val maxAhead = hopDur * 2L
+            val maxBehind = hopDur * 4L
+            var nextTs = if (lastPushNanos[i] == 0L) anchoredStart else lastPushNanos[i] + hopDur
+            if (nextTs < anchoredStart - maxBehind || nextTs + spanNanos > nowNanos + maxAhead) {
+                nextTs = anchoredStart.coerceAtLeast(lastPushNanos[i] + 1L)
+            }
+
+            var k = 0
+            while (proc.readNextSnapshotInto(lastSeqs[i], tempBandDb, tempScope, tempMeta)) {
+                lastSeqs[i] = tempMeta.sequence
+                val ts = (nextTs + k.toLong() * hopDur).coerceAtMost(nowNanos + maxAhead)
+                val clampedTs = if (lastPushNanos[i] != 0L && ts <= lastPushNanos[i]) {
+                    lastPushNanos[i] + 1L
+                } else {
+                    ts
+                }
+                lastPushNanos[i] = clampedTs
+                delayRing.push(
+                    timestampNanos = clampedTs,
+                    bandDb = tempBandDb,
+                    scope = tempScope,
+                    leftDb = tempMeta.leftDb,
+                    rightDb = tempMeta.rightDb,
+                    minSample = tempMeta.min,
+                    maxSample = tempMeta.max,
+                )
+                k++
+            }
         }
     }
 
@@ -436,6 +446,7 @@ class VisualiserController(
         delayRing.clear()
         renderState.reset()
         lastSeqs.fill(-1L)
+        lastPushNanos.fill(0L)
         lastFrameNanos = 0L
         lastRenderedDelayNanos = AudioDelayRing.NO_SNAPSHOT
         _frameTick.longValue = _frameTick.longValue + 1L

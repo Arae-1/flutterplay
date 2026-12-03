@@ -39,8 +39,9 @@ class SpectrumAnalyzerTest {
             1e-6f,
         )
         assertEquals(0f, SpectrumAnalyzer.heightFromDb(Float.NaN), 1e-6f)
-        assertEquals(1f, SpectrumAnalyzer.heightFromDb(-20f, sensitivityDb = 10f), 1e-6f)
-        assertEquals(1f, SpectrumAnalyzer.heightFromDb(-20f, sensitivityDb = 0f, tiltDb = 6f), 1e-6f)
+        assertEquals(1f, SpectrumAnalyzer.heightFromDb(-10f, sensitivityDb = 10f), 1e-6f)
+        assertEquals(1f, SpectrumAnalyzer.heightFromDb(-10f, sensitivityDb = 0f, tiltDb = 6f), 1e-6f)
+        assertTrue("Signals at -12 dB should leave headroom below 1.0", SpectrumAnalyzer.heightFromDb(-12f) < 0.95f)
     }
 
     @Test
@@ -180,6 +181,60 @@ class SpectrumAnalyzerTest {
         assertTrue("Left channel should be significantly louder than right", snap.leftDb > snap.rightDb + 12f)
         assertTrue("Oscilloscope should start at a rising zero-crossing (scope[0] > 0)", scope[0] > 0f)
         assertTrue("Oscilloscope should contain full waveform", scope.max() > 0.3f && scope.min() < -0.3f)
+    }
+
+    @Test
+    fun multiBinBandsPreserveHighFrequencyTransientPeaks() {
+        val sampleRate = 48_000
+        val analyzer = SpectrumAnalyzer(2048)
+        analyzer.configure(sampleRate)
+
+        val samples = FloatArray(2048) { n ->
+            (0.5 * sin(2.0 * PI * 10_000.0 * n / sampleRate)).toFloat()
+        }
+        val bandDb = FloatArray(SpectrumAnalyzer.BANDS)
+        analyzer.analyze(samples, bandDb)
+
+        val peakBand = bandDb.indices.maxBy { bandDb[it] }
+        val peakFreq = SpectrumAnalyzer.bandFrequency(peakBand)
+        assertTrue("Expected peak near 10000 Hz, got $peakFreq Hz (band $peakBand)", peakFreq in 8500.0..11800.0)
+        // 0.5 amplitude sine = -6 dBFS; 50/50 peak+mean blend loses at most ~3 dB vs peak bin, not ~13 dB from pure averaging.
+        assertTrue("Expected multi-bin peak+mean blend > -12 dB, got ${bandDb[peakBand]}", bandDb[peakBand] > -12f)
+    }
+
+    @Test
+    fun analysisProcessorDrainsQueuedBurstHopsInOrder() {
+        assertEquals(512, AnalysisAudioProcessor.HOP_SIZE)
+        val processor = AnalysisAudioProcessor()
+        processor.configure(AudioFormat(48_000, 1, C.ENCODING_PCM_FLOAT))
+        processor.flush(StreamMetadata.DEFAULT)
+        processor.enabled = true
+
+        assertEquals(48_000, processor.sampleRate)
+        assertEquals((512L * 1_000_000_000L) / 48_000L, processor.hopDurationNanos)
+
+        // Feed 4 hops in a single burst.
+        val frames = AnalysisAudioProcessor.HOP_SIZE * 4
+        val buf = ByteBuffer.allocateDirect(frames * Float.SIZE_BYTES).order(ByteOrder.nativeOrder())
+        for (n in 0 until frames) {
+            val amp = 0.2f + 0.15f * (n / AnalysisAudioProcessor.HOP_SIZE)
+            buf.putFloat((amp * sin(2.0 * PI * 1000.0 * n / 48_000.0)).toFloat())
+        }
+        buf.flip()
+        processor.queueInput(buf)
+
+        assertEquals(4, processor.pendingSnapshotCount(-1L))
+        val bandDb = FloatArray(SpectrumAnalyzer.BANDS)
+        val scope = FloatArray(AnalysisAudioProcessor.SCOPE_SAMPLES)
+        val meta = AnalysisAudioProcessor.SnapshotMeta()
+        val seqs = mutableListOf<Long>()
+        var lastSeq = -1L
+        while (processor.readNextSnapshotInto(lastSeq, bandDb, scope, meta)) {
+            seqs.add(meta.sequence)
+            lastSeq = meta.sequence
+        }
+        assertEquals(listOf(1L, 2L, 3L, 4L), seqs)
+        assertEquals(0, processor.pendingSnapshotCount(lastSeq))
     }
 
     @Test

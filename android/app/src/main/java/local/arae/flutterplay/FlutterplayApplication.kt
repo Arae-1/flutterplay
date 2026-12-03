@@ -112,6 +112,9 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
     /** Text shared into the app via `Intent.ACTION_SEND`. The shell opens the import dialog and clears this value. */
     val sharedTextRequested = MutableStateFlow<String?>(null)
 
+    /** Independent pitch multiplier (0.50x to 2.00x) applied to both audio players. */
+    val playbackPitch = MutableStateFlow(1f)
+
     /** True while an activity of the app is visible. The system allows a download job to start only then. */
     private val visibleState = MutableStateFlow(false)
 
@@ -389,6 +392,14 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
         core.library.setOfflineMode(on)
     }
 
+    /** Sets the independent pitch multiplier on both audio players. */
+    fun setPlaybackPitch(pitch: Float) {
+        val clamped = pitch.coerceIn(MIN_PITCH, MAX_PITCH)
+        playbackPitch.value = clamped
+        audio.setPitch(clamped)
+        secondaryAudio.setPitch(clamped)
+    }
+
     /** The covers go through [httpClient], so the rule for plain HTTP applies to them. The cache has covers only. */
     override fun newImageLoader(context: PlatformContext): ImageLoader =
         ImageLoader.Builder(context)
@@ -402,5 +413,7 @@ class FlutterplayApplication : Application(), SingletonImageLoader.Factory {
     private companion object {
         const val BYTES_PER_MIB = 1024L * 1024L
         const val MIB_PER_GIB = 1024L
+        const val MIN_PITCH = 0.50f
+        const val MAX_PITCH = 2.00f
     }
 }
