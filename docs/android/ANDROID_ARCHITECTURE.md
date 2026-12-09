@@ -332,7 +332,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
     The command pauses the player, clears the media items, and stops the service.
   - The list of active apps (the Task Manager, Android 13 and newer). Source: developer.android.com/develop/background-work/services/fgs/handle-user-stopping.
   When the user presses "Stop", the system removes the whole app from memory, removes the back stack, stops the media playback, removes the notification, and
-  keeps the app in the history. The system sends no callback. Tested at A6 on the emulator `araeplay-api37` (Android 17): the "Stop" button of the
+  keeps the app in the history. The system sends no callback. Tested at A6 on the emulator `flutterplay-api37` (Android 17): the "Stop" button of the
   dialog "Active apps" (the entry "N app is active" in the quick settings) and `adb shell cmd activity stop-app local.arae.flutterplay` give the same result.
   The process ends, the service and the notification are gone, and the exit reason is `REASON_USER_REQUESTED` (sub reason `STOP_APP`). After the next start
   of the app nothing plays and no service runs: the core does not resume playback by itself.
@@ -453,7 +453,7 @@ The core has the logic of the modes (`flutterplay-queue` `PlaybackModes`, `flutt
   at run time before the first connection to a local address (at sign in). Do this in the sign-in flow when the address is a private or `.local` address.
   Handle denial: show an error that tells the user to allow "Nearby devices" in the app settings.
 - If the user already granted another permission of the group `NEARBY_DEVICES`, the system does not ask again.
-- Which addresses the system counts as local: the page does not give a list. Tested at A3 on the emulator `araeplay-api37` (Android 17):
+- Which addresses the system counts as local: the page does not give a list. Tested at A3 on the emulator `flutterplay-api37` (Android 17):
   - A connection to `10.0.2.2` (the host, a private address) with the permission denied: the OS blocks it. The core gets `Unreachable`
     after 20 seconds (the time-out of the transport). With the permission granted, the same connection works at once.
   - A connection to `127.0.0.1` (the fake server bridge) works with the permission denied. Loopback is not blocked.
@@ -760,29 +760,25 @@ The album detail reads the whole album in one page (1000 rows), because the disc
 
 Checks: `ListLayoutTest`, `FastScrollMathTest`, and `PagedListTest` (JVM); `FastScrollbarTest` and the step `theFastScrollerPasses` of `AccessibilityTest` (emulator); the Rust tests of `sections` in the store and android crates.
 
-## 10. Build and run (only on the remote builder)
+## 10. Build and run
 
-Never build on the laptop. Use `/home/nova/flutterplay-build-lxc/remote-build-cat.sh` (see its header):
+Run Gradle in `android/` to build the debug APK:
 
 ```sh
-/home/nova/flutterplay-build-lxc/remote-build-cat.sh sync
-/home/nova/flutterplay-build-lxc/remote-build-cat.sh run 'cd android && ./gradlew --no-daemon assembleDebug'
-/home/nova/flutterplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/debug/app-debug.apk
+cd android && ./gradlew --no-daemon assembleDebug
 ```
 
-- `fetch` copies the file to `/home/nova/flutterplay-build-lxc/fetched/`. Then run `adb install -r` on the laptop (see MOBILE_TESTING.md).
-- Each remote command shall finish within about 9 minutes. For a longer job, start a `nohup` job and poll it.
-- The builder container needs: JDK 17 or newer, the Android SDK (platform `android-37.x`, build tools 37.0.0, NDK `30.0.16248370`),
-  `cargo-ndk` 4.1.2, and a persistent `GRADLE_USER_HOME` (for example `/work/.gradle`). Milestone 0 checks and installs them.
-  Set `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME` in the command with `-e` or in the `run` string.
+- The output file is `android/app/build/outputs/apk/debug/app-debug.apk`. Then run `adb install -r` (see MOBILE_TESTING.md).
+- The build host needs: JDK 17 or newer, the Android SDK (platform `android-37.x`, build tools 37.0.0, NDK `30.0.16248370`),
+  `cargo-ndk` 4.1.2, and a persistent `GRADLE_USER_HOME`.
+  Set `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME` in the environment.
 - Use the Gradle wrapper with Gradle 9.9.2 (`gradle-wrapper.properties`). AGP 9.5.2 needs Gradle 9.6.0 or newer.
 - Signing: the APK for sideload needs a signature. Debug builds use the standard debug key. Release builds use a local key
   that is not in the repository (decided at A8):
-  - The keystore is a PKCS12 file outside the repository. On the builder it is `/work/.android/flutterplay-release/release.p12`
-    (mode 700 for the folder, 600 for the file; `/work` is the bind mount, so it persists; `rsync --delete` of `sync` touches only `/work/flutterplay`).
+  - The keystore is a PKCS12 file outside the repository (mode 700 for the folder, 600 for the file).
     Keep a copy of the file and of the passwords in a safe place: an update of an installed app needs the same key.
-  - Gradle reads four values from `$GRADLE_USER_HOME/gradle.properties` (on the builder `/work/.gradle/gradle.properties`, mode 600; on a laptop
-    `~/.gradle/gradle.properties`) or from environment variables of the same names: `FLUTTERPLAY_KEYSTORE` (path of the file),
+  - Gradle reads four values from `$GRADLE_USER_HOME/gradle.properties` (mode 600, for example `~/.gradle/gradle.properties`)
+    or from environment variables of the same names: `FLUTTERPLAY_KEYSTORE` (path of the file),
     `FLUTTERPLAY_KEYSTORE_PASSWORD`, `FLUTTERPLAY_KEY_ALIAS`, and `FLUTTERPLAY_KEY_PASSWORD`. The key alias is `flutterplay-release`.
   - Create the keystore once. Put the password in a file with mode 600 and give the file to `keytool`, so that no password is on a command line:
     `keytool -genkeypair -keystore release.p12 -storetype PKCS12 -alias flutterplay-release -keyalg RSA -keysize 4096 -validity 10000
@@ -790,14 +786,11 @@ Never build on the laptop. Use `/home/nova/flutterplay-build-lxc/remote-build-ca
   - `app/build.gradle.kts` makes the `release` signing config only when all four values exist. The task `checkReleaseSigning` runs before
     `preReleaseBuild`. It stops a release build with a clear message when a value or the keystore file is missing. A debug build does not depend
     on it, because AGP would otherwise make an unsigned release APK without an error.
-  - Build and check the release APK:
+  - Build and check the release APK (`android/app/build/outputs/apk/release/app-release.apk`):
     ```sh
-    /home/nova/flutterplay-build-lxc/remote-build-cat.sh run 'nohup /work/gw.sh release assembleRelease > /dev/null 2>&1 &'
-    /home/nova/flutterplay-build-lxc/remote-build-cat.sh run 'tail -3 /work/logs/release.log'
-    /home/nova/flutterplay-build-lxc/remote-build-cat.sh run '/work/Android/Sdk/build-tools/37.0.0/apksigner verify --print-certs android/app/build/outputs/apk/release/app-release.apk'
-    /home/nova/flutterplay-build-lxc/remote-build-cat.sh fetch android/app/build/outputs/apk/release/app-release.apk
+    cd android && ./gradlew --no-daemon assembleRelease
+    "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk
     ```
-    (`/work/gw.sh` is the helper on the builder. It sets `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME`, and writes `/work/logs/<name>.log`.)
 - Release shrinking (R8): see section 5.3 and the file `android/app/proguard-rules.pro`.
 
 ### App icon
@@ -832,7 +825,7 @@ Commit after each milestone (the main chat commits).
 | Id | Task | Done when |
 |---|---|---|
 | A0 | Builder check. Install or check JDK 17 or newer, the Android SDK, NDK r30, `cargo-ndk` 4.1.2, and the Gradle cache on the builder. Create the empty `android/` Gradle project with the versions of section 2 | `./gradlew --no-daemon assembleDebug` builds an APK on the builder. `tools/mobile/check-mobile-env.sh` passes on the laptop |
-| A1 | Skeleton with a Hello screen that calls the Rust core. Create the crates `flutterplay-android` and `uniffi-bindgen`. Add the `buildRust` task. Show the core version string in a Compose screen | The APK installs on the emulator `araeplay-api37` and on a Pixel. The screen shows the version from Rust. `cargo test` of the workspace stays green |
+| A1 | Skeleton with a Hello screen that calls the Rust core. Create the crates `flutterplay-android` and `uniffi-bindgen`. Add the `buildRust` task. Show the core version string in a Compose screen | The APK installs on the emulator `flutterplay-api37` and on a Pixel. The screen shows the version from Rust. `cargo test` of the workspace stays green |
 | A2 | Theme and navigation shell. `MaterialExpressiveTheme`, the three colour sources, light, dark, pure black, the bottom bar of 56 dp, the More menu, the empty screens, the pill placeholder. Add the feature that switches off the `cxx` bridge of `flutterplay_theme` | Unit test of the contrast rule (4.5:1 for `primary` on `on-primary` and all text pairs) passes for all schemes. Screenshots match `docs/android/images/` in layout |
 | A3 | Sign in. The sign-in screen, the plain-HTTP card, the per-URL confirmation, `KeystoreSecretStore`, the local network permission flow, the core login call | Sign in works against `flutterplay-fakeserver` on the emulator (MOBILE_TESTING.md, "Fake server bridge"). No password in the files of the app (check with `adb shell run-as`) |
 | A4 | Library browsing. Home with tiles and rows, Library, the list screens, the detail screens, Search | Instrumented tests list and scroll the fake server data. Paging works for 1000 items |
