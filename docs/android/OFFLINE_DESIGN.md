@@ -5,7 +5,7 @@ This document defines the offline feature of the Android app. It has two parts.
 Part A is the product and UX design. Part B is the technical plan, with milestones and tests.
 The first version of the app excludes this feature ([ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 1).
 This document replaces that exclusion for the items in section 1 of this document.
-The desktop design is in [../../OFFLINE_UI.md](../../OFFLINE_UI.md). The architecture is in [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md).
+The architecture is in [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md).
 
 Marks in this document:
 
@@ -76,7 +76,7 @@ after "Go to artist". The playlist detail and the album detail have the toggle b
   **Plan correction (O5):** a disabled Compose menu item takes no tap, so it cannot show a message. The item looks disabled (opacity 0.38, the Material rule) and stays active. The tap sends the pin, and the core answers with the notice `OfflineNotPossible`, which shows the message "Not available in offline mode". The toggle button and the row of the overflow sheet follow the same rule (`pinDimmed`, JVM test; `PinUiTest.aNewPinInOfflineModeShowsTheMessageAndAPinStaysRemovable`).
 - A checked item stays enabled in offline mode. A tap removes the pin. A remove needs no server.
 - A song that is ready only because its album is pinned shows the item as not checked. The check mark means "pinned", not "ready".
-  This matches the desktop rule (OFFLINE_UI.md assumption A4).
+  This matches the desktop rule.
 
 **Toggle button** (album detail and playlist detail). A 48 dp icon toggle button in the action row, between the favourite toggle and the more button.
 Icon: download arrow when off, a check inside a circle when on. It uses the expressive toggle shapes of the other icon buttons.
@@ -93,11 +93,11 @@ The more menu has no second entry for the same action. **Plan correction (O5):**
 - Buttons: "Cancel", "Remove".
 
 A song pin and a menu toggle remove at once. The user already made two steps (menu, then item).
-This is the rule of the desktop app (OFFLINE_UI.md question Q1).
+This matches the desktop rule.
 
 ### 4.2 State icons
 
-States of an item (the same names as the desktop app, OFFLINE_UI.md section 6.1):
+States of an item (the same names as the desktop app):
 
 | State | Meaning | Icon | Colour role | Description for a screen reader |
 |---|---|---|---|---|
@@ -169,13 +169,13 @@ The sub-screen has these groups, in this order. Rows follow the style of the scr
 | Storage | Free space | text | none |
 
 - The values of format and bit rate are the values of the core (**verified (code)**, `OfflineQuality`: formats `mp3`, `opus`, `aac`; rates 64, 96, 128, 192, 256, 320).
-- The first choice of a format uses 192 kbit/s (the same rule as the desktop app, OFFLINE_UI.md assumption A6).
+- The first choice of a format uses 192 kbit/s (the same rule as the desktop app).
 - Under the Format and Bit rate rows: "Used for new downloads." (`bodyMedium`, `on-surface-variant`).
 - "Download all again…" opens a dialog. Title: "Download all again". Text: "Download all songs again that have another quality? The files stay available until the new files are ready."
   Buttons "Cancel", "Download". The button is disabled in offline mode and without pins.
   Result as a message: "%1 songs are queued for a new download." or "All songs have this quality already." (**verified (code)**, `NoticeCode::RedownloadQueued` and `RedownloadNothingToDo` exist).
 - "Work offline" is the manual offline mode. A tap on the switch sends the choice at once. See section 11.
-- The row "Download limit" is new in the Android app (the desktop app has no limit; OFFLINE_UI.md section 13). See section 9.5.
+- The row "Download limit" is new in the Android app (the desktop app has no limit). See section 9.5.
 
 The card "Data and storage" gets two more rows ([ANDROID_DESIGN.md](ANDROID_DESIGN.md) section 7.11):
 
@@ -213,7 +213,7 @@ Accessibility: the bar is a live region (polite). The action has the description
 ### 4.7 Controls that are not available in offline mode
 
 A control that cannot work is disabled, not hidden. A tap on it shows the message "Not available in offline mode".
-The list is the same as the desktop list (OFFLINE_UI.md section 8):
+The list is the same as the desktop list:
 
 - "Available offline" (to add a pin), "Download all again…", "Try again" of the failures.
 - "Refresh" of the library and the pull-to-refresh of Home. A pull shows the message and does not start a refresh.
@@ -426,7 +426,7 @@ Change in Android:
 
 ### 9.5 Storage limit (download limit)
 
-The desktop core has no limit (OFFLINE_UI.md section 13). Android adds one, in the core, because the core knows the sizes.
+The desktop core has no limit. Android adds one, in the core, because the core knows the sizes.
 
 - New setting in `OfflineSettings`: `limit_bytes` (0 = no limit). New field in `SetOfflineSettings` (a new command variant, `SetDownloadLimit(i64)`, so the stored-settings format of the desktop app does not change).
 - Check at the pin: sum of `Song.size` of the new songs that no pin has yet (F17) + `ready_bytes` + `pending_bytes` of the overview. When the sum is above the limit, the pin does not start and the core sends `PinError::OverLimit`.
@@ -437,7 +437,7 @@ The desktop core has no limit (OFFLINE_UI.md section 13). Android adds one, in t
 ### 9.6 Quality
 
 The quality is the setting of the core (`OfflineQuality`, key `original` or `mp3@192`). It applies to new downloads. "Download all again" requeues files with another quality (**verified (code)**, `redownload_all`).
-A file that is ready in the old quality stays playable until the new file is ready (the desktop rule, OFFLINE_UI.md section 6.5).
+A file that is ready in the old quality stays playable until the new file is ready (the desktop rule).
 
 ## 10. Redirect policy shared with `ConfirmedOrigins`
 
@@ -628,7 +628,7 @@ Done in milestone O9 (`CoverInterceptor.kt`, `CoverImage.kt`, `CoverLoader.kt`).
 
 ## 15. Milestones and tests
 
-Each milestone ends with a commit. All builds and tests run on the remote builder (MOBILE_TESTING.md). The order puts the two defects (F7 and the Wi-Fi gate) before any screen.
+Each milestone ends with a commit. The order puts the two defects (F7 and the Wi-Fi gate) before any screen.
 
 | # | Milestone | Content | Tests |
 |---|---|---|---|

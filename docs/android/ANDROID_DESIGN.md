@@ -623,5 +623,3 @@ Use the Material 3 type roles and the font Roboto Flex (the system font has the 
 
 Compare each screen with the image of the same name in `images/`. The order of the elements, the number of keys,
 and the position of the heart shall match. Pixel values can differ with the density of the phone.
-
-The result of this check for milestone A8 is in [A8_CHECKLIST.md](A8_CHECKLIST.md).

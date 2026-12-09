@@ -1,21 +1,16 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
-# Android documents
+# Android documentation
 
-Files:
+This folder contains the design and architecture documents for the Android app.
 
 | File | Content |
 |---|---|
-| [ANDROID_DESIGN.md](ANDROID_DESIGN.md) | Product and UX design: scope of version 1, navigation, every screen, colours, numbers in dp. Start here |
-| [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md) | Technical decisions, verified versions, Compose component names, build, service, security, and the milestone list |
-| [../../MOBILE_TESTING.md](../../MOBILE_TESTING.md) | Test tools, the emulator, the fake server, and wireless debugging on a Pixel |
-| `images/` | PNG renders of the screens in light mode. `images/dark/` has the dark mode renders |
-| `mockup/flutterplay-android-mockup.html` | The mockup as one HTML file. Open it in a browser. The page needs no network except for the font Roboto Flex |
+| [ANDROID_DESIGN.md](ANDROID_DESIGN.md) | Product and UX design: version 1 scope, navigation, screens, colours, and dimensions in dp |
+| [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md) | Technical architecture, component names, build setup, background service, and security |
+| [FEATURE_PARITY.md](FEATURE_PARITY.md) | Feature parity matrix between the desktop app and the Android app |
+| [GROUP_LISTENING_DESIGN.md](GROUP_LISTENING_DESIGN.md) | Design specification for group listening on Android |
+| [OFFLINE_DESIGN.md](OFFLINE_DESIGN.md) | Design specification for offline playback and downloads on Android |
+| `images/` | PNG renders of the screens in light mode (`images/dark/` contains dark mode renders) |
+| `mockup/flutterplay-android-mockup.html` | Interactive HTML mockup. Open this file in a browser (network access is only needed for the Roboto Flex font) |
 
-Where to start:
-
-1. Read `ANDROID_DESIGN.md`. Compare it with the images.
-2. Read `ANDROID_ARCHITECTURE.md`, sections 1 to 3 and section 12 (the milestones).
-3. Read `RUST_PLAN.md` (sections 4.2, 4.3, 8, 9) and `STATE.md` at the root of the repository.
-4. Do milestone A0 of `ANDROID_ARCHITECTURE.md`.
-
-Rule: build only on the remote builder. See `ANDROID_ARCHITECTURE.md`, section 10.
+Start with [ANDROID_DESIGN.md](ANDROID_DESIGN.md) and compare it with the screen renders in `images/`. Then read [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md) for the technical implementation details.

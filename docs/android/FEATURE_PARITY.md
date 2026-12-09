@@ -123,7 +123,7 @@ The offline UI, lyrics, and ReplayGain are built since then (the rows say so).
 | Play next, add to the queue (song) | `qml/PlayMenu`, `Command::QueuePlayNext`, `QueueAppend` | Done | `CoreHandle.queue_play_next`, `queue_append`. |
 | Play next, add to the queue (album, artist, playlist, any list) | `qml/AlbumMenu`, `qml/PlayMenu` | Done | `queue_list_next`, `queue_list_end`. Limit of 5000 songs for a list. |
 | Remove from the queue | `Command::QueueRemove` | Done | |
-| Reorder the queue | `Command::QueueMove`, `qml/QueueList` | Done | Move up, move down, and drag (`ui/player/QueueOrder.kt`). The desktop has no drag and drop (see ROADMAP.md). |
+| Reorder the queue | `Command::QueueMove`, `qml/QueueList` | Done | Move up, move down, and drag (`ui/player/QueueOrder.kt`). The desktop app does not support drag and drop. |
 | Clear the queue | `Command::QueueClear` | Done | |
 | Save the queue as a playlist | `qml/QueueModule` | Done | `playlist_create_from_queue`. |
 | Share the queue as a code or as a file; load a code | `qml/QueueModule`, `qml/QueueImportDialog`, `flutterplay-queue/queuecode.rs`, `logic/queue_sharing.rs` | Missing | In the core (`Core::share_lookup`). Not in UniFFI. A phone share sheet is a fit. |
@@ -248,7 +248,7 @@ Offline downloads are complete (offline O9). Still missing or not tested in this
 | Share target (open a link or a queue code) | not on the desktop | Missing | See "Share the queue". |
 | Mobile data and Wi-Fi quality switch | not on the desktop | Done | |
 | Backup and restore of settings | not on the desktop | Done | `SettingsBackup` exports and imports `AppSettings` as JSON via Storage Access Framework in Data and storage settings. |
-| Wireless debug and test tools | not applicable | N/A | See `WIRELESS_ADB_SETUP.md`. |
+| Wireless debug and test tools | not applicable | N/A | Developer tooling only. |
 
 ## 13. Biggest gaps for a phone player
 

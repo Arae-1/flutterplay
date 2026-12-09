@@ -35,8 +35,6 @@ A [Navidrome](https://www.navidrome.org/) and Subsonic-compatible music player w
 - [Building Guide](BUILDING.md) — Instructions for Linux desktop, Android, `flutterplayd`, tests, and AppImage packaging
 - [Contributing](CONTRIBUTING.md) — Guidelines for reporting issues, submitting pull requests, and running checks
 - [Security Policy](SECURITY.md) — How to report security vulnerabilities
-- [Design Document](DESIGN.md) — Detailed product and architecture design
-- [Roadmap](ROADMAP.md) — Planned work and feature status
 - [HTTP & WebSocket API](docs/HTTP_API.md) — Remote control API specification
 
 ## License

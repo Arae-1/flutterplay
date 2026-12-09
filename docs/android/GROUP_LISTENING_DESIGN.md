@@ -4,7 +4,6 @@
 This document defines the user interface of group listening for the Android app of flutterplay.
 It is a draft. Group listening is not in version 1. Read [ANDROID_DESIGN.md](ANDROID_DESIGN.md), section 1, first.
 The technical decisions of the app are in [ANDROID_ARCHITECTURE.md](ANDROID_ARCHITECTURE.md).
-The desktop behaviour is in `DESIGN.md`, section 6 (group playing).
 
 Source of each fact in this document:
 
@@ -32,7 +31,7 @@ Not in version 1. Do not build the user interface for these:
 
 - Suggestions (mode "Host controls, others suggest"). The core supports them. Section 14 asks for a decision.
 - Notifications about group events. The Android `Notifier` is not in version 1 (see `ANDROID_ARCHITECTURE.md`, the list of parts that version 1 does not have).
-- Offline use. A group never uses the offline cache (`OFFLINE_UI.md`, D8 and section 2).
+- Offline use. A group never uses the offline cache.
 - Crossfade and ReplayGain in a group. The desktop app does not run them in a group.
 - Tablet, foldable, and Wear layouts (`ANDROID_DESIGN.md`, section 2).
 - Group listening with a server that differs between the devices. The join probe only warns (see section 3.3).
@@ -61,13 +60,12 @@ Verified in code: the mode names in the desktop app are "Everyone controls" and 
 
 - The host starts a group with a group name, a display name, a mode, and a port. Port 0 selects a free port
   (`rust/crates/flutterplay-core/src/types.rs`, `Command::GroupHost`).
-- The host announces the group with the service `_flutterplay._tcp` on the local network. Verified in code: `DESIGN.md`, section 6.3.
+- The host announces the group with the service `_flutterplay._tcp` on the local network.
 - A joining device lists the groups that it finds. It can also type the address, the port, and the join key. This is the fallback
-  when discovery does not work (`DESIGN.md`, section 6.3).
+  when discovery does not work.
 - The join key has six characters from `0-9`, `A-Z`, and `a-z`. The key is case-sensitive. The key is never in the discovery records
-  (`rust/crates/flutterplay-group-crypto/src/join_key.rs`, `DESIGN.md`, section 6.3).
-- A group that uses another version of the app, or that does not accept new members, is shown but cannot be joined
-  (`DESIGN.md`, section 6.3).
+  (`rust/crates/flutterplay-group-crypto/src/join_key.rs`).
+- A group that uses another version of the app, or that does not accept new members, is shown but cannot be joined.
 
 ### 3.2 What the group synchronises
 
@@ -75,8 +73,8 @@ Verified in code (`GroupState` in `rust/crates/flutterplay-core/src/types.rs`):
 
 - The group queue: each item has an item id, the song, and the name of the member that added it.
 - The current item, the next item (loaded early on every device, for a gapless start), and the playing state.
-- The position. The devices share one group clock. The design goal is a difference of about 20 ms (`DESIGN.md`, section 6.1).
-  Guess: the goal is not reached on Android. No Android device test exists yet (`RUST_PLAN.md`, milestone A3).
+- The position. The devices share one group clock. The design goal is a difference of about 20 ms.
+  Guess: the goal is not reached on Android. No Android device test exists yet.
 - Shuffle and repeat.
 - The group name, the members, the mode, and the suggestions.
 
@@ -91,7 +89,7 @@ Verified in code: the group owns the playback speed while it runs. The speed and
 
 ### 3.3 Accounts and servers
 
-- Each device streams from the Navidrome server with its own account (`DESIGN.md`, section 6.2).
+- Each device streams from the Navidrome server with its own account.
 - A member must have every song of the group on its own server account. The join probe checks a sample song.
   When the probe fails, the state field `other_server_suspected` is true. The join is not blocked. The text
   "This group may use a different server." shows (Design, from the desktop text in `GroupPage.qml`).
@@ -100,22 +98,22 @@ Verified in code: the group owns the playback speed while it runs. The speed and
 
 - Mode "Everyone controls": every member can change the queue and the playback.
 - Mode "Host controls, others suggest": only the host changes the queue and the playback. A member sends a suggestion.
-  A member cannot seek (verified by the test in `DESIGN.md`, section 6.14 and by `GroupState::can_control`).
-- Group size: 8 devices (`DESIGN.md`, section 6.4a).
-- Suggestions: 20 for each member (`DESIGN.md`, section 6.14).
-- Group name: at most 250 UTF-16 units after sanitising. Control and format characters are removed (`DESIGN.md`, section 6.3).
-- The host name default is the Navidrome user name. An empty display name becomes "Host" (`DESIGN.md`, section 6.3).
+  A member cannot seek (verified by `GroupState::can_control`).
+- Group size: 8 devices.
+- Suggestions: 20 for each member.
+- Group name: at most 250 UTF-16 units after sanitising. Control and format characters are removed.
+- The host name default is the Navidrome user name. An empty display name becomes "Host".
 
 ### 3.5 Leave, end, and remove
 
-- A member leaves. The device pauses. The own queue of the device returns (paused, at the old position). Verified: `DESIGN.md`, section 6.14.
+- A member leaves. The device pauses. The own queue of the device returns (paused, at the old position).
 - The host ends the group. The group ends for every member.
 - The host removes a member (core: `GroupKick`). The join key changes. The removed device cannot join again with the old key.
   The desktop tooltip says: "Remove this member. The join key changes."
 
 ### 3.6 Connection loss and reconnect
 
-Verified in code (`DESIGN.md`, section 6.4a):
+Verified in code:
 
 - Each peer sends a ping every 2 s. A peer with no frame for 5 s is lost.
 - A member that loses the host stays in the group (`reconnecting` is true). The player pauses and stops to follow the host.
@@ -127,8 +125,8 @@ Verified in code (`DESIGN.md`, section 6.4a):
 
 ### 3.7 Offline mode
 
-- In offline mode the core cannot host or join a group. `GroupState::available` is false (`OFFLINE_UI.md`, D8).
-- A device in a group cannot enable offline mode. The switch is disabled with the tooltip "Not available while you are in a group" (`OFFLINE_UI.md`, section 7.9).
+- In offline mode the core cannot host or join a group. `GroupState::available` is false.
+- A device in a group cannot enable offline mode. The switch is disabled with the tooltip "Not available while you are in a group".
 
 ## 4. Core and UniFFI status
 
@@ -142,13 +140,13 @@ The table shows what exists. "Core" means the Rust crates. "UniFFI" means `CoreH
 | Groups found (`Update::GroupsFound`) | Yes | No | Dropped in `CoreHandle.start`. |
 | Notices (`Update::Notice`) | Yes | No | Dropped in `CoreHandle.start`. |
 | Platform group (`Platform.group`) | Field exists | Set to `None` | `rust/crates/flutterplay-android/src/handle.rs`. Without it the device cannot host or join. |
-| Clock for the group | Trait `Clock` | No | Needs a clock on `CLOCK_MONOTONIC_RAW` (`RUST_PLAN.md`, the clock rule). |
-| Discovery publisher and browser | Traits | No | Needs `NsdManager` behind the traits (`RUST_PLAN.md`, the discovery rule). |
+| Clock for the group | Trait `Clock` | No | Needs a clock on `CLOCK_MONOTONIC_RAW`. |
+| Discovery publisher and browser | Traits | No | Needs `NsdManager` behind the traits. |
 | Group transport on Android | Not verified | No | `Platform.transport` is a plain HTTP transport. The group transport must be checked. |
-| Exact position and small speed changes on the player | Trait of the player | Not verified | Needs a device test (`RUST_PLAN.md`, milestone A3). |
+| Exact position and small speed changes on the player | Trait of the player | Not verified | Needs a device test. |
 
-Verified in code: the core sends codes and parameters, not translated text. The UI translates them
-(`RUST_PLAN.md`, the text rule). The Android app needs its own string resources for group texts.
+Verified in code: the core sends codes and parameters, not translated text. The UI translates them.
+The Android app needs its own string resources for group texts.
 
 ## 5. Entry points
 
@@ -393,12 +391,12 @@ The Queue screen keeps its order. These changes apply in a group:
 - In the mode "Host controls", a member sees the queue but cannot change it. The drag handles and the remove buttons are disabled.
   The song menu of a library song offers "Suggest song" instead of "Add to queue" (Design).
 - A row of the queue has the text "Added by {name}" as the second line, with the artist.
-  The favourite heart of the queue row is hidden in a group (verified in `OFFLINE_UI.md`, the rule of the favourite heart in a group).
+  The favourite heart of the queue row is hidden in a group.
   A song of the group has no library data on the other devices.
 
 ### 7.4 Library and detail screens
 
-Library and detail screens keep their actions. In a group, these actions use the group queue (verified: `DESIGN.md`, section 6.14, for the desktop).
+Library and detail screens keep their actions. In a group, these actions use the group queue.
 A tap on "Play" in a member of mode "Host controls" gives the snackbar of section 7.1.
 
 ## 8. States
@@ -487,7 +485,7 @@ The values come from `ANDROID_DESIGN.md`, section 4, when that section gives the
 | Audio offset step | 5 ms | Design |
 | Audio offset range | -500 to 500 ms | Verified in code (`GroupSetLatencyOffset`) |
 | Join key length | 6 characters | Verified in code (`join_key.rs`) |
-| Group name length | 250 UTF-16 units at most | Verified in code (`DESIGN.md`, section 6.3) |
+| Group name length | 250 UTF-16 units at most | Verified in code |
 
 ## 11. Colour roles
 
@@ -556,8 +554,8 @@ These decisions are not in the code. Answer them before the screens are built.
 13. **Group events.** Show them as snackbars only (design), or also as notifications? Notifications need the `Notifier`, which is not in version 1.
 14. **Host in the background.** A phone that hosts must run with the screen off. Does the playback service keep the host running? Guess: it needs a foreground service and a notification. The design needs a decision here.
 15. **Local network.** Ask for the permission `ACCESS_LOCAL_NETWORK` when the user opens the join sheet (design), or at the first start of a group?
-16. **Battery.** The multicast lock is held only while the join sheet searches (`RUST_PLAN.md`). Confirm this rule.
-17. **Sync on Android.** The sync goal is about 20 ms (`DESIGN.md`, section 6.1). No Android device test exists (`RUST_PLAN.md`, milestone A3). Do the screens wait for that test?
+16. **Battery.** The multicast lock is held only while the join sheet searches. Confirm this rule.
+17. **Sync on Android.** The sync goal is about 20 ms. No Android device test exists. Do the screens wait for that test?
 18. **Join key display.** Show the key as six characters, or as two groups of three? (Design: six characters, in a monospace style.)
 19. **Member avatar colours.** Use the three roles of section 11 for every member (design), or one colour for all members?
 
@@ -570,10 +568,10 @@ These items are needed before the screens of this document can work. The list fo
 3. Add a UniFFI view of `GroupState`, `GroupMember`, `GroupQueueItem`, `GroupSuggestion`, and `GroupSong`.
    `GroupSuggest` takes a `Song`. Export the song type or a view of it.
 4. Set `Platform.group` in `rust/crates/flutterplay-android/src/handle.rs`. It needs a clock on `CLOCK_MONOTONIC_RAW`, a publisher, and a browser.
-5. Implement the discovery publisher and browser on `NsdManager`, behind the core traits (`RUST_PLAN.md`).
+5. Implement the discovery publisher and browser on `NsdManager`, behind the core traits.
 6. Confirm the group transport for Android. Verified in code: `flutterplay-group` has the transport link. Not verified: an Android build of the transport and the TLS and socket rules on Android.
-7. Confirm that the player trait gives an exact position and small speed changes. The decision is in `RUST_PLAN.md` (Media3 or a Rust audio path, milestone A3).
-8. Check how the core routes the queue commands in a group. The desktop routes them in its glue (`DESIGN.md`, section 6.14). The core `Command` enum has no separate "Add" for a group. Verify before the UniFFI methods are named.
-9. Add the group texts to the Android string resources. The core sends codes and parameters only (`RUST_PLAN.md`).
+7. Confirm that the player trait gives an exact position and small speed changes (Media3 or a Rust audio path).
+8. Check how the core routes the queue commands in a group. The desktop routes them in its glue. The core `Command` enum has no separate "Add" for a group. Verify before the UniFFI methods are named.
+9. Add the group texts to the Android string resources. The core sends codes and parameters only.
 10. Add the new colour pairs of section 11 to the contrast tests.
-11. Test a real group with two Android devices and one desktop device. No test ran on two machines with a real network (`ROADMAP.md`).
+11. Test a real group with two Android devices and one desktop device. No test ran on two machines with a real network.

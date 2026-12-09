@@ -3,8 +3,6 @@
 
 This document gives the technical decisions for the Android app.
 The product and UX design is in [ANDROID_DESIGN.md](ANDROID_DESIGN.md).
-The plan for the Rust core is in `RUST_PLAN.md` (sections 4.2, 4.3, 8, 9, and 11) at the root of the repository.
-The state of the project is in `STATE.md`. Read both files before you start.
 
 Date of all version checks in this document: 2026-11-25.
 
@@ -22,7 +20,6 @@ Date of all version checks in this document: 2026-11-25.
 | Application ID | `local.arae.flutterplay` |
 | SDK | `minSdk` 36, `compileSdk` 37, `targetSdk` 37 |
 | Rust to Android build | `cargo-ndk`, called from a Gradle task |
-| Build place | Only the remote builder. Never on the laptop |
 | Google services | None. The app works on GrapheneOS without Google Play services |
 | Distribution | Sideload only (`adb install`) |
 
@@ -42,7 +39,7 @@ Sources are official. "Metadata" means the file `maven-metadata.xml` of the repo
 | JNA (needed by the UniFFI bindings) | 5.19.1 (`@aar`) | none | Maven Central metadata |
 | cargo-ndk | 4.1.2 | none | crates.io |
 | rust-android-gradle (not used) | v0.11.0 (2026-11-16) | none | GitHub release |
-| Rust | 1.100.0 | none | `rust/rust-toolchain.toml` and RUST_PLAN.md section 2.1 |
+| Rust | 1.100.0 | none | `rust/rust-toolchain.toml` |
 | Android NDK | r30, `30.0.16248370` | none | The newest `ndk;30.*` package in the SDK repository (`repository2-3.xml`). This version is installed in `~/Android/Sdk/ndk/` |
 | SDK platform | `android-37.2` (API 37) | none | SDK repository and `~/Android/Sdk/platforms/` |
 | Build tools | 37.0.0 | none | `~/Android/Sdk/build-tools/` (AGP 9.5 needs 36.0.0 or newer) |
@@ -110,18 +107,18 @@ Re-check the names after any update of Material3 (a new version can add `SplitBu
 ## 4. Project layout
 
 ```
-android/                      Gradle project (outside the Cargo workspace, see RUST_PLAN.md section 4.1)
+android/                      Gradle project (outside the Cargo workspace)
   settings.gradle.kts
   build.gradle.kts            top level (KGP classpath, plugin versions)
   gradle/libs.versions.toml   version catalog
   app/                        the application module (package local.arae.flutterplay)
-rust/crates/flutterplay-android  the UniFFI crate (cdylib). RUST_PLAN.md names it.
+rust/crates/flutterplay-android  the UniFFI crate (cdylib)
 rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed by UniFFI 0.32, see section 5.3)
 ```
 
 - The Rust workspace stays where it is. The crate `flutterplay-android` is a member of the workspace.
   It depends on `flutterplay_core` and on the platform crate `flutterplay_platform` (traits).
-  No other core crate depends on UniFFI (RUST_PLAN.md section 4.1, rule 1).
+  No other core crate depends on UniFFI.
 - The file `rust/rust-toolchain.toml` pins Rust 1.100.0. Add the targets `aarch64-linux-android` and `x86_64-linux-android`.
 - `flutterplay_theme` has the cargo feature `cxx` (on by default). It holds the cxx bridge for the desktop app.
   The types (`Hct`, `ColorSet`, `Scheme`, `Palette`, `QtPalette`) are plain Rust types in `types.rs`. The bridge (`bridge.rs`) holds copies
@@ -147,7 +144,7 @@ rust/crates/uniffi-bindgen    a small crate that runs the UniFFI bindgen (needed
 
 ### 5.1 The boundary
 
-Follow RUST_PLAN.md section 4.2. Short form:
+Core boundary rules:
 
 - Commands go in. State comes out as `Update` values. Lists go as diffs (`ListDiff`).
   The library queries are `suspend fun` in Kotlin (UniFFI turns an async Rust function into a Kotlin `suspend fun`).
@@ -159,7 +156,7 @@ Follow RUST_PLAN.md section 4.2. Short form:
   many crates). It exports the object `CoreHandle` with one method for each action of the UI (`sign_in`, `cancel_plain_http`,
   `sign_in_again`, `forget_server`), and the enum `CoreUpdate` with only the updates that the screens use. The first case is
   `Session` (a `SessionView`: phase, server, user, plain HTTP flag, and a `Problem` with a flat `ProblemKind`).
-  Each milestone adds the cases that its screens need. This differs from the sketch in RUST_PLAN.md section 4.2.
+  Each milestone adds the cases that its screens need.
   The thread `flutterplay-updates` reads the `UpdateStream` and calls `UpdateListener.on_update`. It sends a session view only when the view changes.
 - Decided at A4: the library queries are `suspend fun` methods of `CoreHandle`. They read the library cache of the core (SQLite), not the server.
   The rows are slim records (`AlbumRow`, `ArtistRow`, `SongRow`, `GenreRow`, `PlaylistRow`) with the id of the cover and the letter of the section
@@ -170,7 +167,7 @@ Follow RUST_PLAN.md section 4.2. Short form:
   `CoreUpdate` has a second case, `LibraryChanged { revision }`, and `SessionView` has `syncing`. A list reads its rows again at each revision.
   The core got three thin queries for this (`Core::album`, `Core::playlist`, `Core::cover_url`) and the store got `album_by_id`.
   A test polls the queries on an executor that is not tokio (`library_queries.rs`), as Kotlin does.
-  The lists are pages, not diffs (RUST_PLAN.md section 4.2): a library list is pulled. Kotlin keeps the pages in `PagedList` (100 rows a page, random access: see section 9.3).
+  The lists are pages, not diffs: a library list is pulled. Kotlin keeps the pages in `PagedList` (100 rows a page, random access: see section 9.3).
   Paging 3 is not used: the core gives the total and a stable order, so a small own class is enough and adds no library.
 - Decided at the fast scroller: `CoreHandle.sections(kind, filter)` gives the section index of a list: the letter and the offset of the first row of each section, in the order of the list
   (see section 9.3). The call is empty when the list is not sorted by name.
@@ -219,7 +216,7 @@ Follow RUST_PLAN.md section 4.2. Short form:
 
 ### 5.2 Platform traits that version 1 implements in Kotlin
 
-| Trait (RUST_PLAN.md 4.3) | Kotlin implementation |
+| Platform trait | Kotlin implementation |
 |---|---|
 | `AudioPlayer` and `PlayerEvents` | `ExoAudioPlayer`, on Media3 (section 6) |
 | `SecretStore` | `KeystoreSecretStore` (section 7.3) |
@@ -252,7 +249,7 @@ Reasons:
   The Gradle task is about 30 lines. It has no coupling to AGP internals.
 - `rust-android-gradle` v0.11.0 needs AGP 9 and Gradle 9.1. It works with AGP 9.5.2, but it is a plugin that reads AGP variant
   objects and changes with AGP versions. A failure in the plugin blocks the whole build. The Exec task fails with a clear cargo error.
-- The remote builder runs the same `cargo` commands as the tests (MOBILE_TESTING.md uses `cargo ndk` already).
+- The build runs the same `cargo` commands as the tests via `cargo-ndk`.
 
 Build steps (the Gradle task `buildRust` runs them from the `rust/` directory):
 
@@ -265,7 +262,6 @@ Build steps (the Gradle task `buildRust` runs them from the `rust/` directory):
 
 Rules for the task: declare the inputs (the Rust sources and `Cargo.lock`) and the outputs (the `.so` files and the generated Kotlin)
 so that Gradle skips the task when nothing changed. Make `preBuild` depend on `buildRust`. Use `--locked`.
-Use the same `CARGO_HOME` and `RUSTUP_HOME` as the other builds on the builder (see STATE.md, "BUILDERS").
 
 Dependencies of the app module: `net.java.dev.jna:jna:5.19.1@aar` (the UniFFI bindings need JNA 5.12.0 or newer),
 `org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0`.
@@ -284,7 +280,7 @@ The rules were checked against the libraries, not guessed:
   for these libraries, and `missing_rules.txt` is empty. The playback test of the release APK (plays through Media3 and OkHttp, with the notification) works.
 - The navigation keys (`@Serializable` objects of Navigation 3): see section 14 for the restore test of the release build.
 
-The check of a release APK is `tools/mobile/check-release.sh` (MOBILE_TESTING.md, "Release build"). The mapping file (`app/build/outputs/mapping/release/mapping.txt`)
+The check of a release APK is `tools/mobile/check-release.sh`. The mapping file (`app/build/outputs/mapping/release/mapping.txt`)
 is needed to read a stack trace of a release build. Keep it with the APK that you install.
 
 ## 6. Playback
@@ -295,7 +291,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
   (the application looper, the main thread). The `ExoAudioPlayer` receives calls from Rust threads and posts them to the main handler.
 - The core gives the stream URL and the next URL (gapless). Use two media items in the player playlist.
 - `PlayerEvents`: send `position` about every 250 ms while the song plays, and send `state` and `track_changed` from `Player.Listener`.
-  Version 1 does not need the exact position of RUST_PLAN.md section 8 (that is for group playing).
+  Version 1 does not need exact sub-millisecond position tracking (that is for group playing).
 - Audio attributes: `USAGE_MEDIA`, `CONTENT_TYPE_MUSIC`. Set `handleAudioFocus = true` and `handleAudioBecomingNoisy = true`.
   Set a wake mode (`setWakeMode(C.WAKE_MODE_NETWORK)`) so that the CPU and Wi-Fi stay on while the screen is off.
 - Data source: `DefaultDataSource.Factory(context, OkHttpDataSource.Factory(...))`. The OkHttp factory comes from `media3-datasource-okhttp` and loads the `http` and `https` streams.
@@ -314,7 +310,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
 - Decided at A5: the user interface reads the state from the core (`CoreSession.player`) and sends commands to the core. It uses no `MediaController`. A second path
   to the engine would need a second source of truth. The notification (A6) uses the session.
 - Engine events that the core does not know: audio focus and the headphones that are unplugged pause ExoPlayer by itself. `PlayerEvents` has no event for this.
-  `ExoAudioPlayer` reports such a change to its owner, and the `Application` sends `pause` or `resume` to the core. This is a gap of the trait (RUST_PLAN.md, section 4.3).
+  `ExoAudioPlayer` reports such a change to its owner, and the `Application` sends `pause` or `resume` to the core. This is a gap of the `AudioPlayer` trait.
   Tested at A6: a request for audio focus (`AUDIOFOCUS_GAIN`) from another component makes ExoPlayer pause, and the core shows "paused" (`PlaybackServiceTest`).
 - The sources of Media3 1.11.1 and the official page (developer.android.com/media/media3/session/background-playback) say:
   - Manifest: the permissions `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`.
@@ -364,7 +360,7 @@ is needed to read a stack trace of a release build. Keep it with the APK that yo
     notification, the system, this app) get the command in `onConnectAsync`, because the default commands have no custom command and the button would be disabled. The command calls
     `pause`, then `queue_clear` of the core (the core unloads the file, ExoPlayer clears its items, and the notification goes), then `pauseAllPlayersAndStopSelf()`.
     Not `stopSelf()`: the service stays in the foreground state for 10 minutes after a pause, and `stopSelf()` ends the service only when playback is not ongoing.
-  - `onTaskRemoved` is not overridden (tested, see "Done tests at A6" in MOBILE_TESTING.md).
+  - `onTaskRemoved` is not overridden (verified by automated tests).
   - Permission: `POST_NOTIFICATIONS` is asked once, before the first playback of a list (`rememberNotificationPermission`). Since A7 the fact "asked" is in DataStore (`notificationAsked`). The playback starts after the answer, also
     after a refusal. Notifications of media sessions are exempt from the permission (developer.android.com/develop/ui/views/notifications/notification-permission, "Exemptions"): tested with the
     permission denied, the service runs and the session plays (`PlaybackServiceTest`). Not checked by eye: the media controls of the system in that case.
@@ -514,7 +510,7 @@ Version 1 trusts the system CAs. It has no screen for custom CAs.
 - Create one AES-256 key in the `AndroidKeyStore` provider (`KeyGenParameterSpec`, `GCM`, no user authentication, key not exportable).
   Use a hardware-backed key (StrongBox where the device has it, otherwise the TEE). Pixel devices have both.
 - Encrypt each secret with AES-GCM (random IV for each value). Store IV and cipher text in a private file or in DataStore.
-  The core never writes a password to a file or to the SQLite database (RUST_PLAN.md section 9).
+  The core never writes a password to a file or to the SQLite database.
 - Use the platform API (`java.security.KeyStore`, `javax.crypto.Cipher`). Do not add a library.
 - Backup: exclude the secret file from the auto backup (`android:allowBackup="false"` for version 1).
 - Implementation (A3): `KeystoreSecretStore` uses `KeyGenerator` with `KeyGenParameterSpec` (GCM, no padding, 256 bits, StrongBox first, and the
@@ -709,7 +705,7 @@ Exceptions to the rule (each has a reason):
 - Wave, sheet, and dialog: see the table (Material3 code).
 
 Checks: `ThemeFadeTest` (the colours go through the middle frames), `ColorSchemeLerpTest` (every role of the scheme moves), `SeekTest` (a seek never shows the
-old position again), `PressSurfaceClipTest`. The stage for screenshots in the middle of a motion is `MotionStageTest` (MOBILE_TESTING.md, "Motion screenshots").
+old position again), `PressSurfaceClipTest`. The stage for screenshots in the middle of a motion is `MotionStageTest`.
 
 The seek of the progress line: `CoreSession.seek` starts a `SeekHold` (`data/SeekHold.kt`). The hold keeps the target as the shown position until a sample is
 within 250 ms of the target or 1.5 s have passed. Before the fix, the line showed the position of the player again when the finger lifted, and the player
@@ -768,7 +764,7 @@ Run Gradle in `android/` to build the debug APK:
 cd android && ./gradlew --no-daemon assembleDebug
 ```
 
-- The output file is `android/app/build/outputs/apk/debug/app-debug.apk`. Then run `adb install -r` (see MOBILE_TESTING.md).
+- The output file is `android/app/build/outputs/apk/debug/app-debug.apk`. Install it with `adb install -r`.
 - The build host needs: JDK 17 or newer, the Android SDK (platform `android-37.x`, build tools 37.0.0, NDK `30.0.16248370`),
   `cargo-ndk` 4.1.2, and a persistent `GRADLE_USER_HOME`.
   Set `ANDROID_HOME`, `ANDROID_NDK_HOME`, and `GRADLE_USER_HOME` in the environment.
@@ -815,7 +811,7 @@ cd android && ./gradlew --no-daemon assembleDebug
     The POM files of `coil-compose` and `coil-network-okhttp` 3.6.3 list OkHttp and Kotlin only.
   - Test at milestone A1 and milestone A6 on a GrapheneOS device. Check the `dependencies` output for any `com.google.android.gms` entry.
   - Checked at A4 (`./gradlew :app:dependencies --configuration releaseRuntimeClasspath`, with Coil and Navigation 3): no `com.google.android.gms`, no `play-services`, no `firebase` entry.
-- Wireless debugging works as on AOSP (MOBILE_TESTING.md). This was not tested on GrapheneOS.
+- Wireless debugging works as on AOSP. This was not tested on GrapheneOS.
 
 ## 12. Milestones for the implementation
 
@@ -824,10 +820,10 @@ Commit after each milestone (the main chat commits).
 
 | Id | Task | Done when |
 |---|---|---|
-| A0 | Builder check. Install or check JDK 17 or newer, the Android SDK, NDK r30, `cargo-ndk` 4.1.2, and the Gradle cache on the builder. Create the empty `android/` Gradle project with the versions of section 2 | `./gradlew --no-daemon assembleDebug` builds an APK on the builder. `tools/mobile/check-mobile-env.sh` passes on the laptop |
+| A0 | Environment check. Install or check JDK 17 or newer, the Android SDK, NDK r30, `cargo-ndk` 4.1.2, and the Gradle cache. Create the empty `android/` Gradle project with the versions of section 2 | `./gradlew --no-daemon assembleDebug` builds an APK. `tools/mobile/check-mobile-env.sh` passes |
 | A1 | Skeleton with a Hello screen that calls the Rust core. Create the crates `flutterplay-android` and `uniffi-bindgen`. Add the `buildRust` task. Show the core version string in a Compose screen | The APK installs on the emulator `flutterplay-api37` and on a Pixel. The screen shows the version from Rust. `cargo test` of the workspace stays green |
 | A2 | Theme and navigation shell. `MaterialExpressiveTheme`, the three colour sources, light, dark, pure black, the bottom bar of 56 dp, the More menu, the empty screens, the pill placeholder. Add the feature that switches off the `cxx` bridge of `flutterplay_theme` | Unit test of the contrast rule (4.5:1 for `primary` on `on-primary` and all text pairs) passes for all schemes. Screenshots match `docs/android/images/` in layout |
-| A3 | Sign in. The sign-in screen, the plain-HTTP card, the per-URL confirmation, `KeystoreSecretStore`, the local network permission flow, the core login call | Sign in works against `flutterplay-fakeserver` on the emulator (MOBILE_TESTING.md, "Fake server bridge"). No password in the files of the app (check with `adb shell run-as`) |
+| A3 | Sign in. The sign-in screen, the plain-HTTP card, the per-URL confirmation, `KeystoreSecretStore`, the local network permission flow, the core login call | Sign in works against `flutterplay-fakeserver` on the emulator. No password in the files of the app (check with `adb shell run-as`) |
 | A4 | Library browsing. Home with tiles and rows, Library, the list screens, the detail screens, Search | Instrumented tests list and scroll the fake server data. Paging works for 1000 items |
 | A5 | Player and queue. `ExoAudioPlayer`, the pill, the full-screen player, the expanded queue, the overflow sheet, the Queue screen, favourite and rating | An instrumented test plays a fake server stream. The play key and the pill keys change state. The queue edits reach the core |
 | A6 | Service and session. `PlaybackService`, the media notification, the Stop command, audio focus, continue after swipe-away | Manual check on a Pixel: playback continues with the screen off and after the swipe-away. The notification and the Stop command stop playback |
@@ -836,8 +832,8 @@ Commit after each milestone (the main chat commits).
 
 ## 13. Testing on a device
 
-Read [MOBILE_TESTING.md](../../MOBILE_TESTING.md). It covers the environment check, the core boundary check,
-the headless emulator, the fake server bridge, and wireless debugging on a Pixel.
+Run `tools/mobile/check-mobile-env.sh` and `tools/mobile/check-core-boundary.sh` to verify the environment and core dependency boundary.
+Use `./gradlew connectedDebugAndroidTest` to run instrumented tests on a connected device or emulator.
 
 ## 14. Open points
 
@@ -854,17 +850,17 @@ the headless emulator, the fake server bridge, and wireless debugging on a Pixel
 - Resolved at A5: the output device name and the output switcher (section 6.3).
 - Open after A5: the format chip has no bit depth (neither `Song` nor `StreamInfo` has it), and the chip for a transcoded stream has no data (the app sets no maximum bit rate before A7). The queue screen has no "Playing from" source (the core keeps no source of the queue). Drag in the queue with the shuffle on moves the entry in the list order, not in the play order. Audio focus and headphones: see section 6.2.
 - Open after A5: the song lists of Search and Favourites play only the tapped song (the screens hold rows, not the whole list).
-- Done at A8 (details in A8_CHECKLIST.md): TalkBack names, roles, and states; the 48 dp rule (tested with the Accessibility Test Framework and with the touch bounds of Compose);
+- Done at A8: TalkBack names, roles, and states; the 48 dp rule (tested with the Accessibility Test Framework and with the touch bounds of Compose);
   back handling with predictive back (`enableOnBackInvokedCallback`, `PredictiveBackHandler` for the player layer); release signing; R8 with keep rules; no `com.google.android.gms`
   in `releaseRuntimeClasspath`. The tests: `AccessibilityTest`, `AccessibilityValidatorTest`, `BackHandlingTest`, and the script `tools/mobile/check-release.sh`.
 - Decided after A8: the "Transcode format" row of Playback (Server default, MP3, Opus) is built (section 9, "Playback quality").
 - Open after A8: the dark `primary-container` and the `primary` colours are brighter than in the images of `images/dark/` and `images/`. The mockup uses an HSL formula, and the app uses
-  the Material 3 tonal palette of the shared Rust crate `flutterplay-theme`. A change in that crate also changes the desktop app, so it needs a decision (A8_CHECKLIST.md, section 4).
+  the Material 3 tonal palette of the shared Rust crate `flutterplay-theme`. A change in that crate also changes the desktop app, so it needs a decision.
 - Open after A8: the Queue screen has no "Playing from" line (the core keeps no source of the queue; open since A5).
 - Done at the fast scroller (section 9.3): `sections` of the core, random-access `PagedList`, `FastScrollbar`. Open: no thumb on Favourites, the Queue, and the search results (reasons in section 9.3);
   the pages that were loaded stay in memory until the list closes (3000 rows are small; a library of 100000 rows needs an eviction).
 - Open after A8: the colours of the album-art and wallpaper sources were not compared with the images (the fake server gives one flat cover and the emulator has another wallpaper).
-  The release APK was not run on the Pixels (none reachable): the steps are in MOBILE_TESTING.md.
+  The release APK was not run on physical Pixel devices.
 - Resolved at A2: `ShortNavigationBar` cannot have 56 dp or a wide active tab (see section 3). The app has a custom bar.
 - Resolved at A2: the icons are vector files (section 2). Navigation 3 is the navigation (section 9).
 - Resolved at A2: the seed colour and the album art colour use the Rust function `material_from_source` and `material_from_image` (section 4). The cxx bridge of `flutterplay_theme` is a cargo feature.
