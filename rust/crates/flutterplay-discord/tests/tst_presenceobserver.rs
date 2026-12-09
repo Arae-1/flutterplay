@@ -38,6 +38,7 @@ struct PlaybackState {
     base_ms: i64,
     since: Instant,
     speed: f64,
+    cover_art_url: Option<String>,
 }
 
 /// A playback with the events of the controller. The position runs in real time while the playback plays.
@@ -71,6 +72,10 @@ impl PlaybackSource for FakePlayback {
 
     fn engine_speed(&self) -> f64 {
         self.state.lock().unwrap().speed
+    }
+
+    fn cover_art_url(&self) -> Option<String> {
+        self.state.lock().unwrap().cover_art_url.clone()
     }
 }
 
@@ -204,6 +209,7 @@ fn make_fixture() -> Fixture {
             base_ms: 0,
             since: Instant::now(),
             speed: 1.0,
+            cover_art_url: None,
         }),
         events,
     });
@@ -499,4 +505,27 @@ async fn sent_data_holds_no_address() {
         assert!(!text.contains("://"));
         assert!(!text.contains(&folder));
     }
+}
+
+#[tokio::test]
+async fn cover_art_changed_updates_the_activity_large_image() {
+    let mut f = make_fixture();
+    f.discord.listen();
+    f.observer.set_settings(enabled_settings());
+    f.playback.add_songs(1);
+    f.playback.play();
+    commands_are(&f, 1).await;
+    assert_eq!(
+        last_activity(&f)["assets"]["large_image"].as_str(),
+        Some("flutterplay")
+    );
+
+    let url = "https://coverartarchive.org/release-group/b1392450-e666-3926-a536-22c65f834433/front-500";
+    f.playback.state.lock().unwrap().cover_art_url = Some(url.into());
+    f.playback.emit(&[PlaybackEvent::CoverArtChanged]);
+    commands_are(&f, 2).await;
+    assert_eq!(
+        last_activity(&f)["assets"]["large_image"].as_str(),
+        Some(url)
+    );
 }

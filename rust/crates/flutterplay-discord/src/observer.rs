@@ -53,6 +53,10 @@ pub trait PlaybackSource: Send + Sync + 'static {
     fn is_playing(&self) -> bool;
     fn position_ms(&self) -> i64;
     fn engine_speed(&self) -> f64;
+    /// Optional public HTTPS URL of the current track's album cover art.
+    fn cover_art_url(&self) -> Option<String> {
+        None
+    }
 }
 
 /// The events of the playback that the observer needs.
@@ -68,6 +72,8 @@ pub enum PlaybackEvent {
     DurationChanged,
     /// The speed of the engine changed. The value is the new speed.
     EngineSpeedChanged(f64),
+    /// The resolved album cover art URL for the current song changed.
+    CoverArtChanged,
 }
 
 /// The values of the placeholders for a song.
@@ -120,6 +126,7 @@ impl Shared {
                 track,
                 position_ms: self.source.position_ms(),
                 speed: self.current_speed(),
+                cover_art_url: self.source.cover_art_url(),
             },
             _ => PresenceState::default(),
         }
@@ -310,7 +317,8 @@ impl Worker {
             PlaybackEvent::PlayingChanged
             | PlaybackEvent::Seeked
             | PlaybackEvent::CurrentSongChanged
-            | PlaybackEvent::DurationChanged => self.schedule(),
+            | PlaybackEvent::DurationChanged
+            | PlaybackEvent::CoverArtChanged => self.schedule(),
             // The speed of a group moves a little all the time. Only a change of two decimals counts.
             PlaybackEvent::EngineSpeedChanged(speed) => {
                 if quantized(speed) != self.speed {

@@ -28,6 +28,7 @@ const PAUSED_DETAILS_KEY: &str = "PausedDetails";
 const PAUSED_STATE_KEY: &str = "PausedState";
 const PAUSED_LARGE_TEXT_KEY: &str = "PausedLargeText";
 const PAUSED_SMALL_TEXT_KEY: &str = "PausedSmallText";
+const SHOW_COVER_ART_KEY: &str = "ShowCoverArt";
 const SHOW_TIMER_KEY: &str = "ShowTimer";
 const TIMER_KEY: &str = "Timer";
 const STATUS_DISPLAY_KEY: &str = "StatusDisplay";
@@ -103,6 +104,7 @@ pub fn load_settings(store: &dyn DiscordSettingsStore) -> PresenceSettings {
         store.read_text(PAUSED_LARGE_TEXT_KEY, &settings.paused.large_image_text);
     settings.paused.small_image_text =
         store.read_text(PAUSED_SMALL_TEXT_KEY, &settings.paused.small_image_text);
+    settings.show_cover_art = store.read_bool(SHOW_COVER_ART_KEY, settings.show_cover_art);
     settings.show_timer = store.read_bool(SHOW_TIMER_KEY, settings.show_timer);
     settings.timer = timer_from_int(store.read_int(TIMER_KEY, timer_to_int(settings.timer)));
     settings.status_text = status_display_from_int(store.read_int(
@@ -125,6 +127,7 @@ pub fn store_settings(store: &mut dyn DiscordSettingsStore, settings: &PresenceS
     store.write_text(PAUSED_STATE_KEY, &settings.paused.state);
     store.write_text(PAUSED_LARGE_TEXT_KEY, &settings.paused.large_image_text);
     store.write_text(PAUSED_SMALL_TEXT_KEY, &settings.paused.small_image_text);
+    store.write_bool(SHOW_COVER_ART_KEY, settings.show_cover_art);
     store.write_bool(SHOW_TIMER_KEY, settings.show_timer);
     store.write_int(TIMER_KEY, timer_to_int(settings.timer));
     store.write_int(
@@ -213,6 +216,10 @@ impl Discord {
 
     pub fn paused_small_text(&self) -> &str {
         &self.settings.paused.small_image_text
+    }
+
+    pub fn show_cover_art(&self) -> bool {
+        self.settings.show_cover_art
     }
 
     pub fn show_timer(&self) -> bool {
@@ -312,6 +319,12 @@ impl Discord {
         self.apply(store, next)
     }
 
+    pub fn set_show_cover_art(&mut self, store: &mut dyn DiscordSettingsStore, show: bool) -> bool {
+        let mut next = self.settings.clone();
+        next.show_cover_art = show;
+        self.apply(store, next)
+    }
+
     pub fn set_show_timer(&mut self, store: &mut dyn DiscordSettingsStore, show: bool) -> bool {
         let mut next = self.settings.clone();
         next.show_timer = show;
@@ -397,6 +410,7 @@ struct MirrorState {
     position_ms: i64,
     player_speed: f64,
     engine_speed: f64,
+    cover_art_url: Option<String>,
 }
 
 impl Default for MirrorState {
@@ -409,6 +423,7 @@ impl Default for MirrorState {
             position_ms: 0,
             player_speed: 1.0,
             engine_speed: 1.0,
+            cover_art_url: None,
         }
     }
 }
@@ -476,6 +491,7 @@ impl DiscordPlaybackMirror {
             guard.position_ms = player.position_ms;
 
             if song_changed {
+                guard.cover_art_url = None;
                 to_send.push(PlaybackEvent::CurrentSongChanged);
                 preview_changed = true;
             }
@@ -524,10 +540,30 @@ impl DiscordPlaybackMirror {
             | PlaybackEvent::PlayEnded
             | PlaybackEvent::PlayingChanged
             | PlaybackEvent::Seeked
+            | PlaybackEvent::CoverArtChanged
             | PlaybackEvent::EngineSpeedChanged(_) => {}
         }
         let _ = self.events.send(event);
         preview_changed
+    }
+
+    /// Update the resolved album cover art URL for the current song and notify the observer when it changes.
+    pub fn set_cover_art_url(&self, url: Option<String>) {
+        let changed = {
+            let mut guard = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if guard.cover_art_url == url {
+                false
+            } else {
+                guard.cover_art_url = url;
+                true
+            }
+        };
+        if changed {
+            let _ = self.events.send(PlaybackEvent::CoverArtChanged);
+        }
     }
 }
 
@@ -566,6 +602,14 @@ impl PlaybackSource for DiscordPlaybackMirror {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .engine_speed
+    }
+
+    fn cover_art_url(&self) -> Option<String> {
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .cover_art_url
+            .clone()
     }
 }
 
@@ -652,6 +696,7 @@ mod tests {
         assert_eq!(discord.paused_state(), "Paused \u{00B7} {artist}");
         assert_eq!(discord.paused_large_text(), "{album}");
         assert_eq!(discord.paused_small_text(), "Paused");
+        assert!(discord.show_cover_art());
         assert!(discord.show_timer());
         assert_eq!(discord.timer(), 0);
         assert_eq!(discord.status_display(), 0);
@@ -694,6 +739,7 @@ mod tests {
             discord.set_paused_state(&mut store, "PS");
             discord.set_paused_large_text(&mut store, "PL");
             discord.set_paused_small_text(&mut store, "PM");
+            discord.set_show_cover_art(&mut store, false);
             discord.set_show_timer(&mut store, false);
             discord.set_timer(&mut store, 2);
             discord.set_status_display(&mut store, 2);
@@ -710,11 +756,12 @@ mod tests {
         assert_eq!(reloaded.paused_state(), "PS");
         assert_eq!(reloaded.paused_large_text(), "PL");
         assert_eq!(reloaded.paused_small_text(), "PM");
+        assert!(!reloaded.show_cover_art());
         assert!(!reloaded.show_timer());
         assert_eq!(reloaded.timer(), 2);
         assert_eq!(reloaded.status_display(), 2);
-        assert_eq!(store.values.len(), 14);
-        assert!(store.syncs >= 14);
+        assert_eq!(store.values.len(), 15);
+        assert!(store.syncs >= 15);
     }
 
     #[test]
@@ -838,11 +885,13 @@ mod tests {
         discord.set_enabled(&mut store, true);
         discord.set_playing_details(&mut store, "x");
         discord.set_large_image_key(&mut store, "other");
+        discord.set_show_cover_art(&mut store, false);
         discord.set_show_timer(&mut store, false);
 
         assert!(discord.reset_to_defaults(&mut store));
         assert_eq!(discord.playing_details(), "{title}");
         assert_eq!(discord.large_image_key(), "flutterplay");
+        assert!(discord.show_cover_art());
         assert!(discord.show_timer());
         assert_eq!(discord.application_id(), VALID_ID);
         assert!(discord.enabled());
@@ -901,5 +950,33 @@ mod tests {
         assert_eq!(rx.try_recv().ok(), Some(PlaybackEvent::PlayBegan));
         assert_eq!(rx.try_recv().ok(), Some(PlaybackEvent::Seeked));
         assert_eq!(rx.try_recv().ok(), Some(PlaybackEvent::PlayEnded));
+    }
+
+    #[test]
+    fn mirror_cover_art_url_emits_event_on_change_and_clears_on_song_change() {
+        let (mirror, mut rx) = DiscordPlaybackMirror::channel();
+        mirror.apply_player_state(&PlayerState {
+            song: Some(make_song(1)),
+            current_entry_id: 1,
+            ..PlayerState::default()
+        });
+        while rx.try_recv().is_ok() {}
+
+        let url = "https://coverartarchive.org/release-group/b1392450-e666-3926-a536-22c65f834433/front-500".to_owned();
+        mirror.set_cover_art_url(Some(url.clone()));
+        assert_eq!(mirror.cover_art_url().as_deref(), Some(url.as_str()));
+        assert_eq!(rx.try_recv().ok(), Some(PlaybackEvent::CoverArtChanged));
+
+        // Setting the same URL again is a no-op.
+        mirror.set_cover_art_url(Some(url));
+        assert!(rx.try_recv().is_err());
+
+        // Switching songs clears the previous cover art URL.
+        mirror.apply_player_state(&PlayerState {
+            song: Some(make_song(2)),
+            current_entry_id: 2,
+            ..PlayerState::default()
+        });
+        assert!(mirror.cover_art_url().is_none());
     }
 }

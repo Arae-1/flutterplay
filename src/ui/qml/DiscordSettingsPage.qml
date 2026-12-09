@@ -93,6 +93,14 @@ SettingsPage {
             onEditingFinished: Discord.smallImageKey = text
         }
 
+        QQC2.Switch {
+            objectName: "discordCoverArtBox"
+            Kirigami.FormData.label: i18nc("@label:switch", "Album art:")
+            text: i18nc("@option:check", "Show album cover")
+            checked: Discord.showCoverArt
+            onToggled: Discord.showCoverArt = checked
+        }
+
         RowLayout {
             Kirigami.FormData.isSection: true
             spacing: Kirigami.Units.smallSpacing

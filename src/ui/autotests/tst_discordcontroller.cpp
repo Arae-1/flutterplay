@@ -120,6 +120,7 @@ private Q_SLOTS:
         QVERIFY(f->discord->property("applicationId").toString().isEmpty());
         QCOMPARE(f->discord->property("largeImageKey").toString(), QStringLiteral("flutterplay"));
         QVERIFY(f->discord->property("smallImageKey").toString().isEmpty());
+        QVERIFY(f->discord->property("showCoverArt").toBool());
         QCOMPARE(f->discord->property("playingDetails").toString(), QStringLiteral("{title}"));
         QCOMPARE(f->discord->property("playingState").toString(), QStringLiteral("{artist}"));
         QVERIFY(f->discord->property("showTimer").toBool());
@@ -195,6 +196,7 @@ private Q_SLOTS:
             f->discord->setProperty("pausedState", QStringLiteral("PS"));
             f->discord->setProperty("pausedLargeText", QStringLiteral("PL"));
             f->discord->setProperty("pausedSmallText", QStringLiteral("PM"));
+            f->discord->setProperty("showCoverArt", false);
             f->discord->setProperty("showTimer", false);
             f->discord->setProperty("timer", 2);
             f->discord->setProperty("statusDisplay", 2);
@@ -212,6 +214,7 @@ private Q_SLOTS:
         QCOMPARE(g->discord->property("pausedState").toString(), QStringLiteral("PS"));
         QCOMPARE(g->discord->property("pausedLargeText").toString(), QStringLiteral("PL"));
         QCOMPARE(g->discord->property("pausedSmallText").toString(), QStringLiteral("PM"));
+        QVERIFY(!g->discord->property("showCoverArt").toBool());
         QVERIFY(!g->discord->property("showTimer").toBool());
         QCOMPARE(g->discord->property("timer").toInt(), 2);
         QCOMPARE(g->discord->property("statusDisplay").toInt(), 2);
@@ -283,12 +286,14 @@ private Q_SLOTS:
         f->discord->setProperty("enabled", true);
         f->discord->setProperty("playingDetails", QStringLiteral("x"));
         f->discord->setProperty("largeImageKey", QStringLiteral("other"));
+        f->discord->setProperty("showCoverArt", false);
         f->discord->setProperty("showTimer", false);
         QSignalSpy changed(f->discord, SIGNAL(changed()));
         f->discord->resetToDefaults();
         QVERIFY(!changed.isEmpty());
         QCOMPARE(f->discord->property("playingDetails").toString(), QStringLiteral("{title}"));
         QCOMPARE(f->discord->property("largeImageKey").toString(), QStringLiteral("flutterplay"));
+        QVERIFY(f->discord->property("showCoverArt").toBool());
         QVERIFY(f->discord->property("showTimer").toBool());
         QCOMPARE(f->discord->property("applicationId").toString(), kId);
         QVERIFY(f->discord->property("enabled").toBool());

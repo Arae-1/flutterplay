@@ -43,9 +43,8 @@ impl CoverArtArchiveClient {
         }
     }
 
-    /// Download front cover art for a MusicBrainz release-group MBID.
-    /// Returns `None` on 404, invalid MBID, non-image payload, oversized payload (> 10 MiB), or transport failure.
-    pub(crate) async fn fetch_release_group_front(&self, mbid: &str, size: i32) -> Option<Vec<u8>> {
+    /// Build the public HTTPS URL for a MusicBrainz release-group front cover thumbnail.
+    pub(crate) fn release_group_front_url(&self, mbid: &str, size: i32) -> Option<String> {
         let mbid = mbid.trim();
         if !is_uuid(mbid) {
             return None;
@@ -55,6 +54,14 @@ impl CoverArtArchiveClient {
         if !self.allow_plain_http && url.scheme() != "https" {
             return None;
         }
+        Some(url.to_string())
+    }
+
+    /// Download front cover art for a MusicBrainz release-group MBID.
+    /// Returns `None` on 404, invalid MBID, non-image payload, oversized payload (> 10 MiB), or transport failure.
+    pub(crate) async fn fetch_release_group_front(&self, mbid: &str, size: i32) -> Option<Vec<u8>> {
+        let url_str = self.release_group_front_url(mbid, size)?;
+        let url = Url::parse(&url_str).ok()?;
         // Keep follow_redirects = true because Cover Art Archive issues HTTP 307 to archive.org.
         let request = metadata_image_get(url, self.timeout);
         match self.transport.fetch(request, Gate::Respect).await {
@@ -69,6 +76,17 @@ impl CoverArtArchiveClient {
             Err(error) if error.kind == ErrorKind::Http && error.code == 404 => None,
             _ => None,
         }
+    }
+
+    /// Verify that Cover Art Archive has front cover art for `mbid` and return its public URL.
+    pub(crate) async fn verify_release_group_front_url(
+        &self,
+        mbid: &str,
+        size: i32,
+    ) -> Option<String> {
+        let url = self.release_group_front_url(mbid, size)?;
+        self.fetch_release_group_front(mbid, size).await?;
+        Some(url)
     }
 }
 

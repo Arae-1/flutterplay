@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Multi-provider metadata resolver for artist information, external portraits, and Cover Art Archive fallback.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flutterplay_api::{ApiTransport, Gate, HttpTransport, SubsonicClient, Url};
@@ -55,9 +56,13 @@ pub(crate) struct MetadataResolver {
     image_transport: Arc<ApiTransport>,
     allow_plain_http_images: bool,
     image_timeout: Duration,
+    /// In-memory cache of resolved Cover Art Archive URLs keyed by normalized `(album, artist)`.
+    cover_url_cache: Mutex<HashMap<(String, String), Option<String>>>,
 }
 
 impl MetadataResolver {
+    const MAX_COVER_URL_CACHE_ENTRIES: usize = 1024;
+
     pub(crate) fn new(transport: Arc<dyn HttpTransport>) -> Self {
         Self {
             musicbrainz: Arc::new(MusicBrainzClient::new(Arc::clone(&transport))),
@@ -68,6 +73,7 @@ impl MetadataResolver {
             image_transport: ApiTransport::new(transport),
             allow_plain_http_images: false,
             image_timeout: DEFAULT_TIMEOUT,
+            cover_url_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -351,6 +357,49 @@ impl MetadataResolver {
             .await
     }
 
+    /// Resolve and verify the public Cover Art Archive `front-500` URL for `(album_title, artist_name)`.
+    /// Results are cached in memory by normalized `(album, artist)` so repeated queries do not hit the network.
+    pub(crate) async fn resolve_album_cover_url(
+        &self,
+        album_title: &str,
+        artist_name: &str,
+    ) -> Option<String> {
+        let album = album_title.trim();
+        let artist = artist_name.trim();
+        if album.is_empty() {
+            return None;
+        }
+        let key = (album.to_lowercase(), artist.to_lowercase());
+        {
+            let cache = self
+                .cover_url_cache
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(cached) = cache.get(&key) {
+                return cached.clone();
+            }
+        }
+
+        let resolved = match self.musicbrainz.search_release_group(album, artist).await {
+            Some(rg_mbid) => {
+                self.coverartarchive
+                    .verify_release_group_front_url(&rg_mbid, 500)
+                    .await
+            }
+            None => None,
+        };
+
+        let mut cache = self
+            .cover_url_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cache.len() >= Self::MAX_COVER_URL_CACHE_ENTRIES {
+            cache.clear();
+        }
+        cache.insert(key, resolved.clone());
+        resolved
+    }
+
     /// Fetch an external artist portrait image URL through an isolated transport (no Subsonic credentials).
     pub(crate) async fn fetch_external_image(&self, raw_url: &str) -> ApiResult<Vec<u8>> {
         let Some(valid) = checked_web_address(raw_url) else {
@@ -424,6 +473,7 @@ impl MetadataResolver {
             image_transport: ApiTransport::new(transport),
             allow_plain_http_images: allow_plain_http,
             image_timeout: DEFAULT_TIMEOUT,
+            cover_url_cache: Mutex::new(HashMap::new()),
         }
     }
 }
@@ -591,5 +641,68 @@ mod tests {
         assert!(requests[0].headers.iter().all(|(k, _)| {
             !k.eq_ignore_ascii_case("authorization") && !k.eq_ignore_ascii_case("cookie")
         }));
+    }
+
+    #[tokio::test]
+    async fn resolve_album_cover_url_verifies_front_art_and_caches_by_album_and_artist() {
+        let transport = RecordingTransport::ok();
+        transport.route(
+            "",
+            r#"{
+                "release-groups": [
+                    {"id": "b1392450-e666-3926-a536-22c65f834433", "title": "OK Computer", "score": 100}
+                ]
+            }"#,
+        );
+        transport.route_typed("front-500", "GIF89a-fake-image", "image/gif");
+
+        let resolver = MetadataResolver::for_test(transport.clone(), false);
+        let expected =
+            "https://coverartarchive.org/release-group/b1392450-e666-3926-a536-22c65f834433/front-500";
+
+        let first = resolver
+            .resolve_album_cover_url("OK Computer", "Radiohead")
+            .await;
+        assert_eq!(first.as_deref(), Some(expected));
+        assert_eq!(transport.requests_of("").len(), 1);
+        assert_eq!(transport.requests_of("front-500").len(), 1);
+
+        // Second lookup with different casing/whitespace hits the in-memory cache without network calls.
+        let second = resolver
+            .resolve_album_cover_url(" ok computer ", "RADIOHEAD")
+            .await;
+        assert_eq!(second.as_deref(), Some(expected));
+        assert_eq!(transport.requests_of("").len(), 1);
+        assert_eq!(transport.requests_of("front-500").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn resolve_album_cover_url_returns_none_when_cover_art_archive_has_no_front_art() {
+        let transport = RecordingTransport::ok();
+        transport.route(
+            "",
+            r#"{
+                "release-groups": [
+                    {"id": "b1392450-e666-3926-a536-22c65f834433", "title": "OK Computer", "score": 100}
+                ]
+            }"#,
+        );
+        transport.route_status("front-500", "Not Found", 404);
+
+        let resolver = MetadataResolver::for_test(transport.clone(), false);
+        assert!(
+            resolver
+                .resolve_album_cover_url("OK Computer", "Radiohead")
+                .await
+                .is_none()
+        );
+        // Cached negative result does not re-query.
+        assert!(
+            resolver
+                .resolve_album_cover_url("OK Computer", "Radiohead")
+                .await
+                .is_none()
+        );
+        assert_eq!(transport.requests_of("").len(), 1);
     }
 }

@@ -46,6 +46,7 @@ pub struct PresenceSettings {
     pub small_image_key: String,
     pub playing: PresenceTemplates,
     pub paused: PresenceTemplates,
+    pub show_cover_art: bool,
     pub show_timer: bool,
     pub timer: PresenceTimer,
     pub status_text: PresenceStatusText,
@@ -70,6 +71,7 @@ impl Default for PresenceSettings {
                 large_image_text: "{album}".into(),
                 small_image_text: "Paused".into(),
             },
+            show_cover_art: true,
             show_timer: true,
             timer: PresenceTimer::Elapsed,
             status_text: PresenceStatusText::ApplicationName,
@@ -166,6 +168,8 @@ pub struct PresenceState {
     pub position_ms: i64,
     /// The factor by which the position moves in one second of real time.
     pub speed: f64,
+    /// Optional public HTTPS URL of the album cover art (e.g. from Cover Art Archive).
+    pub cover_art_url: Option<String>,
 }
 
 impl Default for PresenceState {
@@ -175,6 +179,7 @@ impl Default for PresenceState {
             track: TrackInfo::default(),
             position_ms: 0,
             speed: 1.0,
+            cover_art_url: None,
         }
     }
 }
@@ -186,6 +191,9 @@ fn seconds(ms: i64) -> i64 {
 
 /// The longest key that the application sends. Discord documents no limit for an image key, but a key is short.
 const MAX_IMAGE_KEY_LENGTH: usize = 64;
+
+/// Maximum length for an external cover art URL sent in `large_image`.
+const MAX_COVER_URL_LENGTH: usize = 256;
 
 /// An asset key has letters, digits, "_", "-", and "." only. Discord also accepts an address in this field (an external image), so any other
 /// text, and especially an address, is not sent: the result is empty.
@@ -201,6 +209,25 @@ fn clean_key(key: &str) -> String {
     } else {
         String::new()
     }
+}
+
+/// Validate an external album cover URL for Discord's `large_image` field.
+/// Must be a clean `https://` URL without whitespace or control characters and within `MAX_COVER_URL_LENGTH`.
+fn clean_cover_art_url(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > MAX_COVER_URL_LENGTH
+        || !trimmed.starts_with("https://")
+        || trimmed.chars().any(|c| c.is_whitespace() || c.is_control())
+    {
+        return None;
+    }
+    let rest = &trimmed["https://".len()..];
+    let host = rest.split('/').next().unwrap_or("");
+    if host.is_empty() || !host.contains('.') {
+        return None;
+    }
+    Some(trimmed.to_owned())
 }
 
 /// Make the activity for a state. Nothing for a stopped playback: the activity is cleared.
@@ -223,11 +250,21 @@ pub fn build_activity(
     let speed = if state.speed > 0.0 { state.speed } else { 1.0 };
     let render = |text: &str| render_field(text, &state.track, speed).unwrap_or_default();
 
+    let large_image = if settings.show_cover_art {
+        state
+            .cover_art_url
+            .as_deref()
+            .and_then(clean_cover_art_url)
+            .unwrap_or_else(|| clean_key(&settings.large_image_key))
+    } else {
+        clean_key(&settings.large_image_key)
+    };
+
     let mut activity = Activity {
         status_text: settings.status_text,
         details: render(&templates.details),
         state: render(&templates.state),
-        large_image: clean_key(&settings.large_image_key),
+        large_image,
         ..Activity::default()
     };
     if !activity.large_image.is_empty() {

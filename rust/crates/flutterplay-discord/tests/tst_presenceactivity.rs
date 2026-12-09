@@ -30,6 +30,7 @@ fn state(kind: Kind, position_ms: i64, speed: f64) -> PresenceState {
         },
         position_ms,
         speed,
+        cover_art_url: None,
     }
 }
 
@@ -45,6 +46,7 @@ fn defaults_are_off_and_empty() {
     assert!(!defaults.can_enable());
     assert_eq!(defaults.large_image_key, "flutterplay");
     assert!(defaults.small_image_key.is_empty());
+    assert!(defaults.show_cover_art);
 }
 
 #[test]
@@ -322,4 +324,41 @@ fn speed_placeholder_uses_the_speed_of_the_state() {
             .state,
         "1.5x"
     );
+}
+
+#[test]
+fn cover_art_url_overrides_large_image_key_when_valid_and_enabled() {
+    let url = "https://coverartarchive.org/release-group/b1392450-e666-3926-a536-22c65f834433/front-500";
+    let mut s = playing(0);
+    s.cover_art_url = Some(url.into());
+
+    let activity = build_activity(&settings(), &s, NOW).unwrap();
+    assert_eq!(activity.large_image, url);
+    assert_eq!(activity.large_text, "Album One");
+
+    // Disabled show_cover_art falls back to large_image_key.
+    let disabled = PresenceSettings {
+        show_cover_art: false,
+        ..settings()
+    };
+    let fallback = build_activity(&disabled, &s, NOW).unwrap();
+    assert_eq!(fallback.large_image, "flutterplay");
+}
+
+#[test]
+fn invalid_cover_art_url_falls_back_to_large_image_key() {
+    let too_long = format!("https://coverartarchive.org/{}", "a".repeat(250));
+    for bad in [
+        "http://coverartarchive.org/release-group/1/front-500",
+        "https://coverartarchive.org/has space/front-500",
+        "https://coverartarchive.org/has\nnewline",
+        "https://nohost",
+        "not-a-url",
+        too_long.as_str(),
+    ] {
+        let mut s = playing(0);
+        s.cover_art_url = Some(bad.into());
+        let activity = build_activity(&settings(), &s, NOW).unwrap();
+        assert_eq!(activity.large_image, "flutterplay", "bad url: {bad}");
+    }
 }

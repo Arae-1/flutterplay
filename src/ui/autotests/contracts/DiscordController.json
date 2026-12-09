@@ -43,6 +43,12 @@
             "writable": true
         },
         {
+            "name": "showCoverArt",
+            "notify": "changed()",
+            "type": "bool",
+            "writable": true
+        },
+        {
             "name": "playingDetails",
             "notify": "changed()",
             "type": "QString",

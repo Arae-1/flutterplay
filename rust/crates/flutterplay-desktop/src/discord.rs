@@ -72,6 +72,7 @@ mod ffi {
         #[qproperty(QString, application_id, READ = application_id_value, WRITE = set_application_id, NOTIFY = changed)]
         #[qproperty(QString, large_image_key, READ = large_image_key_value, WRITE = set_large_image_key, NOTIFY = changed)]
         #[qproperty(QString, small_image_key, READ = small_image_key_value, WRITE = set_small_image_key, NOTIFY = changed)]
+        #[qproperty(bool, show_cover_art, READ = show_cover_art_value, WRITE = set_show_cover_art, NOTIFY = changed)]
         #[qproperty(QString, playing_details, READ = playing_details_value, WRITE = set_playing_details, NOTIFY = changed)]
         #[qproperty(QString, playing_state, READ = playing_state_value, WRITE = set_playing_state, NOTIFY = changed)]
         #[qproperty(QString, playing_large_text, READ = playing_large_text_value, WRITE = set_playing_large_text, NOTIFY = changed)]
@@ -98,6 +99,7 @@ mod ffi {
         fn application_id_value(self: &DiscordController) -> QString;
         fn large_image_key_value(self: &DiscordController) -> QString;
         fn small_image_key_value(self: &DiscordController) -> QString;
+        fn show_cover_art_value(self: &DiscordController) -> bool;
         fn playing_details_value(self: &DiscordController) -> QString;
         fn playing_state_value(self: &DiscordController) -> QString;
         fn playing_large_text_value(self: &DiscordController) -> QString;
@@ -115,6 +117,7 @@ mod ffi {
         fn set_application_id(self: Pin<&mut DiscordController>, id: &QString);
         fn set_large_image_key(self: Pin<&mut DiscordController>, key: &QString);
         fn set_small_image_key(self: Pin<&mut DiscordController>, key: &QString);
+        fn set_show_cover_art(self: Pin<&mut DiscordController>, show: bool);
         fn set_playing_details(self: Pin<&mut DiscordController>, text: &QString);
         fn set_playing_state(self: Pin<&mut DiscordController>, text: &QString);
         fn set_playing_large_text(self: Pin<&mut DiscordController>, text: &QString);
@@ -268,6 +271,8 @@ pub struct DiscordControllerRust {
     preview_revision: i32,
     library_song: Option<TrackInfo>,
     library_generation: u64,
+    cover_art_generation: u64,
+    last_cover_key: Option<(String, String)>,
     last_session: Option<(u64, bool)>,
     registration: Option<Registration>,
 }
@@ -287,6 +292,8 @@ impl Default for DiscordControllerRust {
             preview_revision: 0,
             library_song: None,
             library_generation: 0,
+            cover_art_generation: 0,
+            last_cover_key: None,
             last_session: None,
             registration: None,
         }
@@ -374,6 +381,7 @@ impl DiscordController {
         if let Some(observer) = &self.rust().observer {
             observer.set_settings(settings);
         }
+        self.as_mut().maybe_resolve_cover_art();
     }
 
     fn shutdown(mut self: Pin<&mut Self>) {
@@ -420,6 +428,7 @@ impl DiscordController {
                     if self.rust().mirror.apply_player_state(&player) {
                         self.as_mut().change_preview();
                     }
+                    self.as_mut().maybe_resolve_cover_art();
                 }
                 Feed::Event(event) => {
                     if self.rust().mirror.apply_event(event) {
@@ -500,6 +509,71 @@ impl DiscordController {
         self.as_mut().change_preview();
     }
 
+    fn maybe_resolve_cover_art(mut self: Pin<&mut Self>) {
+        let should_resolve = {
+            let settings = self.rust().discord.settings();
+            settings.enabled && settings.can_enable() && settings.show_cover_art
+        };
+        if !should_resolve {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.cover_art_generation += 1;
+            state.last_cover_key = None;
+            state.mirror.set_cover_art_url(None);
+            return;
+        }
+
+        let song = self.rust().mirror.current_song();
+        let Some(song) = song else {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.cover_art_generation += 1;
+            state.last_cover_key = None;
+            state.mirror.set_cover_art_url(None);
+            return;
+        };
+
+        let album = song.album_name.trim().to_owned();
+        if album.is_empty() {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.cover_art_generation += 1;
+            state.last_cover_key = None;
+            state.mirror.set_cover_art_url(None);
+            return;
+        }
+
+        let artist = song.artist_name.trim().to_owned();
+        let key = (album.to_lowercase(), artist.to_lowercase());
+        if self.rust().last_cover_key.as_ref() == Some(&key) {
+            return;
+        }
+
+        let generation = {
+            let state = self.as_mut().rust_mut().get_mut();
+            state.last_cover_key = Some(key);
+            state.cover_art_generation += 1;
+            state.mirror.set_cover_art_url(None);
+            state.cover_art_generation
+        };
+
+        let Some(core) = runtime::core() else {
+            return;
+        };
+        let thread = self.qt_thread();
+        let handle = self.rust().handle.clone();
+        handle.spawn(async move {
+            let url = core.resolve_album_cover_url(album, artist).await;
+            let _ = thread.queue(move |controller| {
+                controller.finish_cover_art(generation, url);
+            });
+        });
+    }
+
+    fn finish_cover_art(self: Pin<&mut Self>, generation: u64, url: Option<String>) {
+        if generation != self.rust().cover_art_generation {
+            return;
+        }
+        self.rust().mirror.set_cover_art_url(url);
+    }
+
     fn change_with(
         mut self: Pin<&mut Self>,
         change: impl FnOnce(&mut Discord, &mut dyn DiscordSettingsStore) -> bool,
@@ -517,6 +591,7 @@ impl DiscordController {
             if let Some(observer) = &self.rust().observer {
                 observer.set_settings(settings);
             }
+            self.as_mut().maybe_resolve_cover_art();
             self.as_mut().changed();
         }
     }
@@ -539,6 +614,10 @@ impl DiscordController {
 
     fn small_image_key_value(&self) -> QString {
         QString::from(self.rust().discord.small_image_key())
+    }
+
+    fn show_cover_art_value(&self) -> bool {
+        self.rust().discord.show_cover_art()
     }
 
     fn playing_details_value(&self) -> QString {
@@ -606,6 +685,10 @@ impl DiscordController {
     fn set_small_image_key(self: Pin<&mut Self>, key: &QString) {
         let key = key.to_string();
         self.change_with(|discord, store| discord.set_small_image_key(store, &key));
+    }
+
+    fn set_show_cover_art(self: Pin<&mut Self>, show: bool) {
+        self.change_with(|discord, store| discord.set_show_cover_art(store, show));
     }
 
     fn set_playing_details(self: Pin<&mut Self>, text: &QString) {

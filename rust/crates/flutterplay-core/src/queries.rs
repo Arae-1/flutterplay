@@ -1023,6 +1023,31 @@ impl Core {
         .flatten()
     }
 
+    /// Resolve and verify the public Cover Art Archive `front-500` URL for `(album_name, artist_name)`.
+    /// Returns `None` in private mode, while offline, or when no front cover exists.
+    pub async fn resolve_album_cover_url(
+        &self,
+        album_name: String,
+        artist_name: String,
+    ) -> Option<String> {
+        if self.shared_handle().private_mode() {
+            return None;
+        }
+        let server = self.current_server()?;
+        if is_offline(&server) {
+            return None;
+        }
+        let resolver = server.metadata.as_ref()?.clone();
+        self.on_runtime(async move {
+            Ok(resolver
+                .resolve_album_cover_url(&album_name, &artist_name)
+                .await)
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+
     async fn page<T: Send + 'static>(
         &self,
         entity: LibraryEntity,
