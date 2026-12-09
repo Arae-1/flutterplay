@@ -12,3 +12,12 @@
 __pycache__/
 *.pyc
 /rust/target/
+
+.claude/
+*.log
+AUDIT.md
+usernotes/
+android/.gradle/
+android/app/build/
+android/local.properties
+android/build/
