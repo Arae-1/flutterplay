@@ -12,8 +12,8 @@ pub use apierror::{ApiError, ApiResult, ErrorKind, network_code};
 pub use artistinfo::{ArtistInfo, musicbrainz_artist_url};
 pub use metadata::{MetadataConfig, MetadataProvider};
 pub use records::{
-    Album, AlbumDetail, Artist, Bookmark, Genre, InternetRadioStation, ItemKind, LyricCue,
-    LyricLine, Page, Playlist, PlaylistDetail, ScanStatus, SearchResults, ServerCapabilities,
-    ServerInfo, ServerPlayQueue, Song, StarredItems, StructuredLyrics,
+    Album, AlbumDetail, Artist, ArtistDetail, Bookmark, Genre, InternetRadioStation, ItemKind,
+    LyricCue, LyricLine, Page, Playlist, PlaylistDetail, ScanStatus, SearchResults,
+    ServerCapabilities, ServerInfo, ServerPlayQueue, Song, StarredItems, StructuredLyrics,
 };
 pub use serverprofile::{ServerProfile, address_parts};

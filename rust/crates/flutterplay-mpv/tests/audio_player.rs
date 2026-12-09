@@ -509,3 +509,31 @@ fn superseded_load_does_not_emit_idle_or_ended_for_replaced_track() {
             .any(|s| matches!(s, Seen::State(EngineState::Ended)))
     }));
 }
+
+#[test]
+fn audio_output_devices_and_settings_round_trip() {
+    let recorder = Arc::new(Recorder::default());
+    let engine = player(&recorder);
+
+    let initial = engine.audio_output_settings();
+    assert_eq!(initial.device, "auto");
+    assert!(!initial.exclusive);
+    assert!(initial.gapless);
+
+    let devices = engine.list_audio_devices();
+    assert!(
+        devices.iter().any(|d| d.name == "auto"),
+        "expected 'auto' in audio-device-list: {devices:?}"
+    );
+
+    engine.set_audio_device("null");
+    engine.set_audio_exclusive(true);
+    engine.set_gapless_audio(false);
+    let updated = engine.audio_output_settings();
+    assert_eq!(updated.device, "null");
+    assert!(updated.exclusive);
+    assert!(!updated.gapless);
+
+    engine.set_audio_device("");
+    assert_eq!(engine.audio_output_settings().device, "auto");
+}

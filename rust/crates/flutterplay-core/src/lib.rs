@@ -35,10 +35,11 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use core::{Core, UpdateStream, is_plain_http, is_valid_address};
 pub use flutterplay_offline::OfflinePin;
+pub use flutterplay_platform::{AudioDeviceInfo, AudioOutputSettings};
 pub use flutterplay_playback::TrackerClock;
 pub use flutterplay_playback::equalizer;
 pub use flutterplay_queue::PlayOrderEntry;
-pub use flutterplay_types::{MetadataConfig, MetadataProvider};
+pub use flutterplay_types::{MetadataConfig, MetadataProvider, ServerProfile};
 pub use listdiff::ListDiff;
 pub use lyrics::{Lyrics, LyricsRequest, LyricsResult, LyricsSource, current_line_index};
 pub use metadata::{

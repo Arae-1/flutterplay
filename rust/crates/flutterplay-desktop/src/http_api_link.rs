@@ -169,6 +169,7 @@ impl HttpApiLink {
             port: clamped_port,
             token: token.to_string(),
             cors_enabled,
+            webui_assets: None,
         };
         let handle = self.rust().handle.clone();
         if let Some(handle) = handle {

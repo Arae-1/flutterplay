@@ -162,6 +162,31 @@ impl StreamInfo {
     }
 }
 
+/// An available audio output device.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct AudioDeviceInfo {
+    pub name: String,
+    pub description: String,
+}
+
+/// Current audio output device and mode settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioOutputSettings {
+    pub device: String,
+    pub exclusive: bool,
+    pub gapless: bool,
+}
+
+impl Default for AudioOutputSettings {
+    fn default() -> Self {
+        Self {
+            device: String::new(),
+            exclusive: false,
+            gapless: true,
+        }
+    }
+}
+
 /// Platform audio playback engine.
 pub trait AudioPlayer: Send + Sync {
     fn capabilities(&self) -> PlayerCaps;
@@ -209,6 +234,25 @@ pub trait AudioPlayer: Send + Sync {
     fn can_seek_to(&self, _position_ms: u64) -> bool {
         true
     }
+
+    /// Return the audio output devices known to the engine.
+    fn list_audio_devices(&self) -> Vec<AudioDeviceInfo> {
+        Vec::new()
+    }
+
+    /// Return the active audio output device and mode settings.
+    fn audio_output_settings(&self) -> AudioOutputSettings {
+        AudioOutputSettings::default()
+    }
+
+    /// Select an audio output device by engine-specific name (empty selects the default device).
+    fn set_audio_device(&self, _device: &str) {}
+
+    /// Enable or disable exclusive audio output mode.
+    fn set_audio_exclusive(&self, _enabled: bool) {}
+
+    /// Enable or disable gapless audio playback.
+    fn set_gapless_audio(&self, _enabled: bool) {}
 }
 
 /// Sink that receives events pushed from the platform audio engine.

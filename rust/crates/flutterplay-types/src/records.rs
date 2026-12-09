@@ -196,6 +196,13 @@ pub struct AlbumDetail {
     pub songs: Vec<Song>,
 }
 
+/// An artist with its albums, as getArtist returns it.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ArtistDetail {
+    pub artist: Artist,
+    pub albums: Vec<Album>,
+}
+
 /// A playlist with its songs, as getPlaylist returns it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlaylistDetail {

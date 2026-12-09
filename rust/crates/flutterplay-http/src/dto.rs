@@ -298,6 +298,7 @@ fn error_code_str(code: ErrorCode) -> &'static str {
         ErrorCode::TaskFailed => "task_failed",
         ErrorCode::PlaysNotSaved => "plays_not_saved",
         ErrorCode::NoCachedLibrary => "no_cached_library",
+        ErrorCode::NotFound => "not_found",
     }
 }
 

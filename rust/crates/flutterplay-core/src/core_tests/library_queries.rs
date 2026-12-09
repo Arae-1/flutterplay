@@ -182,6 +182,52 @@ fn the_home_list_sends_no_request_in_offline_mode_and_a_failure_changes_nothing(
     assert_eq!(transport.queries_of("getAlbumList2").len(), count);
 }
 
+#[test]
+fn home_albums_page_forwards_offset_and_clamps_bounds_without_touching_cache() {
+    let transport = list_transport();
+    let mut harness = Harness::connected(Arc::clone(&transport));
+
+    let page = block_on(harness.core.home_albums_page("newest".to_owned(), 25, 20))
+        .expect("page call");
+    assert_eq!(page.albums.len(), 2);
+    assert!(page.fetched_at_ms > 0);
+
+    // Bounds are clamped: limit to [1, 500], offset to >= 0.
+    block_on(harness.core.home_albums_page("recent".to_owned(), 999, -5))
+        .expect("clamped page call");
+
+    let queries = transport.queries_of("getAlbumList2");
+    assert_eq!(queries.len(), 2);
+    assert!(
+        queries[0].contains("type=newest")
+            && queries[0].contains("size=25")
+            && queries[0].contains("offset=20"),
+        "{}",
+        queries[0]
+    );
+    assert!(
+        queries[1].contains("type=recent")
+            && queries[1].contains("size=500")
+            && queries[1].contains("offset=0"),
+        "{}",
+        queries[1]
+    );
+
+    // Paged calls must not overwrite the home cache.
+    let cached = block_on(harness.core.home_albums("newest".to_owned())).expect("cached");
+    assert!(cached.albums.is_empty() && cached.fetched_at_ms == 0);
+
+    // Empty kind or offline mode returns an empty list without calling the server.
+    let empty_kind = block_on(harness.core.home_albums_page(String::new(), 20, 20))
+        .expect("empty kind");
+    assert!(empty_kind.albums.is_empty() && empty_kind.fetched_at_ms == 0);
+    go_offline(&mut harness);
+    let offline_page = block_on(harness.core.home_albums_page("newest".to_owned(), 20, 20))
+        .expect("offline page");
+    assert!(offline_page.albums.is_empty() && offline_page.fetched_at_ms == 0);
+    assert_eq!(transport.queries_of("getAlbumList2").len(), 2);
+}
+
 // The statistics.
 
 #[test]

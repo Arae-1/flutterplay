@@ -257,6 +257,15 @@ fn album_detail_has_songs() {
 }
 
 #[test]
+fn artist_detail_has_albums() {
+    let result = parser::parse_artist_detail(&object(r#"{"artist":{"id":"ar1","name":"Miles","album":[{"id":"al1","name":"Blue"},{"id":"al2","name":"Kind"}]}}"#)).unwrap();
+    assert_eq!(result.artist.id, "ar1");
+    assert_eq!(result.artist.name, "Miles");
+    assert_eq!(result.albums.len(), 2);
+    assert_eq!(result.albums[1].name, "Kind");
+}
+
+#[test]
 fn genres() {
     let result = parser::parse_genres(&object(
         r#"{"genres":{"genre":[{"value":"Pop","songCount":5,"albumCount":2}]}}"#,

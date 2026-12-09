@@ -24,8 +24,8 @@ use flutterplay_offline::{
     ReqwestDownloader, RootProblem, StorageMoveError, TokioRuntime, WriteQueue, WriteQueueEvent,
 };
 use flutterplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
-    PositionSample, SecretError, SecretStore, StreamInfo,
+    AudioDeviceInfo, AudioOutputSettings, AudioPlayer, EngineState, EqSettings, LoadRequest,
+    NextTrack, PlayerCaps, PlayerEvents, PositionSample, SecretError, SecretStore, StreamInfo,
 };
 use flutterplay_playback::{
     AudioPlayerDeck, ControllerEvent, ControllerTimerCommand, DeckId, EngineEvent, EqualizerPreset,
@@ -115,6 +115,7 @@ struct Inner {
     sleep_clock: TrackerClockHandle,
     /// The clock of the play tracker. A play or pause command takes its time here, at the moment of the call.
     tracker_clock: TrackerClockHandle,
+    primary_player: Arc<dyn AudioPlayer>,
     runtime: Mutex<Option<Runtime>>,
 }
 
@@ -285,10 +286,11 @@ impl Core {
         let (updates, update_receiver) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared::default());
 
-        let primary = DeckRecorder::new((platform.player)(Arc::new(EventSink(
+        let primary_player = (platform.player)(Arc::new(EventSink(
             commands.clone(),
             DeckId::Primary,
-        ))));
+        )));
+        let primary = DeckRecorder::new(Arc::clone(&primary_player));
         let secondary = platform.secondary_player.map(|factory| {
             DeckRecorder::new(factory(Arc::new(EventSink(
                 commands.clone(),
@@ -632,6 +634,7 @@ impl Core {
                 shared,
                 sleep_clock: platform.sleep_clock.clone(),
                 tracker_clock: platform.tracker_clock.clone(),
+                primary_player,
                 runtime: Mutex::new(Some(runtime)),
             }),
         };
@@ -778,6 +781,40 @@ impl Core {
     pub fn runtime_handle(&self) -> &Handle {
         &self.inner.handle
     }
+
+    /// Return the audio output devices known to the primary audio engine.
+    pub fn list_audio_devices(&self) -> Vec<AudioDeviceInfo> {
+        self.inner.primary_player.list_audio_devices()
+    }
+
+    /// Return the active audio output device and mode settings of the primary audio engine.
+    pub fn audio_output_settings(&self) -> AudioOutputSettings {
+        self.inner.primary_player.audio_output_settings()
+    }
+
+    /// Select an audio output device by engine-specific name (empty selects the default device).
+    pub fn set_audio_device(&self, device: String) {
+        self.inner.primary_player.set_audio_device(&device);
+    }
+
+    /// Enable or disable exclusive audio output mode on the primary audio engine.
+    pub fn set_audio_exclusive(&self, enabled: bool) {
+        self.inner.primary_player.set_audio_exclusive(enabled);
+    }
+
+    /// Enable or disable gapless audio playback on the primary audio engine.
+    pub fn set_gapless_audio(&self, enabled: bool) {
+        self.inner.primary_player.set_gapless_audio(enabled);
+    }
+
+    /// Return all saved server profiles, most recently used first.
+    pub async fn profiles(&self) -> Vec<ServerProfile> {
+        let (tx, rx) = oneshot::channel();
+        if self.inner.commands.send(Msg::ListProfiles(tx)).is_err() {
+            return Vec::new();
+        }
+        rx.await.unwrap_or_default()
+    }
 }
 
 /// The server clients and the library of one set-up server. They live and end together.
@@ -814,6 +851,8 @@ enum Msg {
     Shutdown(oneshot::Sender<()>),
     /// The end of the scrobbles only (`Core::wait_for_scrobbles`).
     ScrobblesShutdown(oneshot::Sender<()>),
+    /// Return all saved server profiles.
+    ListProfiles(oneshot::Sender<Vec<ServerProfile>>),
     /// Start a group and send the state of the new group back. The desktop object waits for it, as the C++ `host` returns the start.
     GroupHostNow {
         group_name: String,
@@ -1041,6 +1080,7 @@ impl PlayerEvents for EventSink {
 /// A deck of the controller and the last pause request of its player. The deck adapter needs the request to read the engine state.
 struct DeckRecorder {
     deck: Arc<AudioPlayerDeck<SharedPlayer>>,
+    player: Arc<dyn AudioPlayer>,
     paused: Arc<AtomicBool>,
 }
 
@@ -1049,9 +1089,10 @@ impl DeckRecorder {
         let paused = Arc::new(AtomicBool::new(false));
         Self {
             deck: Arc::new(AudioPlayerDeck::new(SharedPlayer {
-                inner: player,
+                inner: Arc::clone(&player),
                 paused: Arc::clone(&paused),
             })),
+            player,
             paused,
         }
     }
@@ -1133,6 +1174,26 @@ impl AudioPlayer for SharedPlayer {
 
     fn request_analysis(&self) {
         self.inner.request_analysis();
+    }
+
+    fn list_audio_devices(&self) -> Vec<AudioDeviceInfo> {
+        self.inner.list_audio_devices()
+    }
+
+    fn audio_output_settings(&self) -> AudioOutputSettings {
+        self.inner.audio_output_settings()
+    }
+
+    fn set_audio_device(&self, device: &str) {
+        self.inner.set_audio_device(device);
+    }
+
+    fn set_audio_exclusive(&self, enabled: bool) {
+        self.inner.set_audio_exclusive(enabled);
+    }
+
+    fn set_gapless_audio(&self, enabled: bool) {
+        self.inner.set_gapless_audio(enabled);
     }
 }
 
@@ -2562,6 +2623,9 @@ impl Actor {
                 };
                 let _ = answer.send(state);
             }
+            Msg::ListProfiles(reply) => {
+                let _ = reply.send(self.profiles.profiles().unwrap_or_default());
+            }
             Msg::Command { id, command } => self.command(id, command),
             Msg::SleepCommand {
                 id,
@@ -3008,6 +3072,15 @@ impl Actor {
             Command::SetSpeed(speed) => self.controller.lock().set_speed(speed),
             Command::SetPitchCorrection(enabled) => {
                 self.controller.lock().set_pitch_correction(enabled);
+            }
+            Command::SetAudioDevice(device) => {
+                self.primary.player.set_audio_device(&device);
+            }
+            Command::SetAudioExclusive(enabled) => {
+                self.primary.player.set_audio_exclusive(enabled);
+            }
+            Command::SetGaplessAudio(enabled) => {
+                self.primary.player.set_gapless_audio(enabled);
             }
             Command::SetShuffle(shuffle) => {
                 self.controller.lock().set_shuffle(shuffle);

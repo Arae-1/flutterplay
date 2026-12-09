@@ -10,8 +10,8 @@ use flutterplay_core::{
     SessionPhase, SessionState, SleepTimerMode, SleepTimerState, Update, system_tracker_clock,
 };
 use flutterplay_platform::{
-    AudioPlayer, BoxFuture, EqSettings, LoadRequest, Paths, PlayerCaps, PlayerEvents, SecretError,
-    SecretStore, StreamInfo,
+    AudioDeviceInfo, AudioOutputSettings, AudioPlayer, BoxFuture, EqSettings, LoadRequest, Paths,
+    PlayerCaps, PlayerEvents, SecretError, SecretStore, StreamInfo,
 };
 use flutterplay_queue::{QueueCode, QueueEntry};
 use flutterplay_types::Song;
@@ -23,7 +23,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 
 use flutterplay_http::auth::constant_time_eq;
-use flutterplay_http::{ApiSnapshot, HttpServerConfig, HttpServerHandle};
+use flutterplay_http::{ApiSnapshot, HttpServerConfig, HttpServerHandle, WebUiAssets};
 
 struct MemorySecrets(Mutex<HashMap<String, String>>);
 
@@ -64,7 +64,21 @@ impl Paths for TempPaths {
     }
 }
 
-struct SilentPlayer;
+struct SilentPlayer {
+    output: Mutex<AudioOutputSettings>,
+}
+
+impl SilentPlayer {
+    fn new() -> Self {
+        Self {
+            output: Mutex::new(AudioOutputSettings {
+                device: "auto".to_owned(),
+                exclusive: false,
+                gapless: true,
+            }),
+        }
+    }
+}
 
 impl AudioPlayer for SilentPlayer {
     fn capabilities(&self) -> PlayerCaps {
@@ -76,6 +90,35 @@ impl AudioPlayer for SilentPlayer {
     fn set_speed(&self, _speed: f64) {}
     fn set_volume(&self, _volume: f32) {}
     fn set_equalizer(&self, _eq: Option<EqSettings>) {}
+    fn list_audio_devices(&self) -> Vec<AudioDeviceInfo> {
+        vec![
+            AudioDeviceInfo {
+                name: "auto".to_owned(),
+                description: "Autoselect device".to_owned(),
+            },
+            AudioDeviceInfo {
+                name: "alsa/hw:0,0".to_owned(),
+                description: "USB DAC".to_owned(),
+            },
+        ]
+    }
+    fn audio_output_settings(&self) -> AudioOutputSettings {
+        self.output.lock().expect("lock").clone()
+    }
+    fn set_audio_device(&self, device: &str) {
+        let mut guard = self.output.lock().expect("lock");
+        guard.device = if device.is_empty() {
+            "auto".to_owned()
+        } else {
+            device.to_owned()
+        };
+    }
+    fn set_audio_exclusive(&self, enabled: bool) {
+        self.output.lock().expect("lock").exclusive = enabled;
+    }
+    fn set_gapless_audio(&self, enabled: bool) {
+        self.output.lock().expect("lock").gapless = enabled;
+    }
 }
 
 fn start_test_core() -> (TempDir, Core) {
@@ -83,7 +126,7 @@ fn start_test_core() -> (TempDir, Core) {
     let platform = Platform {
         paths: Arc::new(TempPaths(dir.path().to_path_buf())),
         secrets: Arc::new(MemorySecrets(Mutex::default())),
-        player: Box::new(|_events: Arc<dyn PlayerEvents>| Arc::new(SilentPlayer)),
+        player: Box::new(|_events: Arc<dyn PlayerEvents>| Arc::new(SilentPlayer::new())),
         secondary_player: None,
         transport: None,
         group: None,
@@ -316,6 +359,7 @@ async fn rest_auth_cors_and_endpoints_work_over_tcp() {
         port: 0,
         token: "top-secret".to_owned(),
         cors_enabled: true,
+        webui_assets: None,
     });
     assert!(status.running);
     assert!(status.bound_address.starts_with("127.0.0.1:"));
@@ -462,6 +506,7 @@ async fn websocket_delivers_snapshot_and_live_events() {
         port: 0,
         token: "ws-secret".to_owned(),
         cors_enabled: false,
+        webui_assets: None,
     });
     assert!(status.running);
     let addr = status.bound_address.clone();
@@ -506,6 +551,7 @@ async fn web_remote_routes_are_not_served() {
         port: 0,
         token: "remote-secret".to_owned(),
         cors_enabled: false,
+        webui_assets: None,
     });
     assert!(status.running);
     let addr = status.bound_address.clone();
@@ -524,6 +570,201 @@ async fn web_remote_routes_are_not_served() {
         .await;
         assert_eq!(code, 404, "expected 404 for authorized GET {path}");
     }
+
+    handle.shutdown();
+    core.shutdown().await;
+}
+
+#[tokio::test]
+async fn audio_device_endpoints_list_and_update() {
+    let (_dir, core) = start_test_core();
+    let handle = HttpServerHandle::new(core.clone(), tokio::runtime::Handle::current());
+    let status = handle.reconfigure(HttpServerConfig {
+        enabled: true,
+        lan: false,
+        port: 0,
+        token: "audio-secret".to_owned(),
+        cors_enabled: false,
+        webui_assets: None,
+    });
+    assert!(status.running);
+    let addr = status.bound_address.clone();
+    let auth = [("Authorization", "Bearer audio-secret")];
+
+    let (code, _, body) = send_raw_http(&addr, "GET", "/api/v1/audio/devices", &auth, "").await;
+    assert_eq!(code, 200);
+    let parsed: Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(parsed["active_device"], "auto");
+    assert_eq!(parsed["exclusive"], false);
+    assert_eq!(parsed["gapless"], true);
+    assert_eq!(parsed["devices"].as_array().expect("devices").len(), 2);
+    assert_eq!(parsed["devices"][1]["name"], "alsa/hw:0,0");
+
+    let (code, _, body) = send_raw_http(
+        &addr,
+        "PUT",
+        "/api/v1/audio/device",
+        &auth,
+        r#"{"device":"alsa/hw:0,0","exclusive":true,"gapless":false}"#,
+    )
+    .await;
+    assert_eq!(code, 200);
+    let updated: Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(updated["active_device"], "alsa/hw:0,0");
+    assert_eq!(updated["exclusive"], true);
+    assert_eq!(updated["gapless"], false);
+
+    // Empty body should fail with 400.
+    let (code, _, _) = send_raw_http(&addr, "PUT", "/api/v1/audio/device", &auth, "{}").await;
+    assert_eq!(code, 400);
+
+    handle.shutdown();
+    core.shutdown().await;
+}
+
+#[tokio::test]
+async fn profile_and_session_connect_endpoints() {
+    let (_dir, core) = start_test_core();
+    let handle = HttpServerHandle::new(core.clone(), tokio::runtime::Handle::current());
+    let status = handle.reconfigure(HttpServerConfig {
+        enabled: true,
+        lan: false,
+        port: 0,
+        token: "session-secret".to_owned(),
+        cors_enabled: false,
+        webui_assets: None,
+    });
+    assert!(status.running);
+    let addr = status.bound_address.clone();
+    let auth = [("Authorization", "Bearer session-secret")];
+
+    let (code, _, body) = send_raw_http(&addr, "GET", "/api/v1/profiles", &auth, "").await;
+    assert_eq!(code, 200);
+    let parsed: Value = serde_json::from_str(&body).expect("json");
+    assert!(parsed["profiles"].as_array().expect("profiles").is_empty());
+
+    let (code, _, _) = send_raw_http(
+        &addr,
+        "POST",
+        "/api/v1/profiles/login",
+        &auth,
+        r#"{"url":"","user_name":"alice","password":"pw"}"#,
+    )
+    .await;
+    assert_eq!(code, 400);
+
+    let (code, _, body) = send_raw_http(
+        &addr,
+        "POST",
+        "/api/v1/session/connect",
+        &auth,
+        r#"{"name":"Home","url":"https://music.example.com","user_name":"alice","password":"pw"}"#,
+    )
+    .await;
+    assert_eq!(code, 200);
+    let ok_json: Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(ok_json["ok"], true);
+
+    handle.shutdown();
+    core.shutdown().await;
+}
+
+#[tokio::test]
+async fn webui_assets_serves_static_files_without_auth() {
+    let (_dir, core) = start_test_core();
+    let handle = HttpServerHandle::new(core.clone(), tokio::runtime::Handle::current());
+    let assets = WebUiAssets::new(|path| match path {
+        "index.html" => Some(("", b"<html><body>WebUI</body></html>")),
+        "style.css" => Some(("", b"body { color: #fff; }")),
+        "app.js" => Some(("", b"console.log('ok');")),
+        "icon.svg" => Some(("", b"<svg></svg>")),
+        "manifest.json" => Some(("", b"{\"name\":\"flutterplay\"}")),
+        _ => None,
+    });
+    let status = handle.reconfigure(HttpServerConfig {
+        enabled: true,
+        lan: false,
+        port: 0,
+        token: "ui-secret".to_owned(),
+        cors_enabled: false,
+        webui_assets: Some(assets),
+    });
+    assert!(status.running);
+    let addr = status.bound_address.clone();
+
+    let (code, headers, body) = send_raw_http(&addr, "GET", "/", &[], "").await;
+    assert_eq!(code, 200);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("text/html; charset=utf-8")
+    );
+    assert_eq!(body, "<html><body>WebUI</body></html>");
+
+    for (path, expected_ct) in [
+        ("/index.html", "text/html; charset=utf-8"),
+        ("/style.css", "text/css; charset=utf-8"),
+        ("/app.js", "application/javascript; charset=utf-8"),
+        ("/icon.svg", "image/svg+xml"),
+        ("/manifest.json", "application/json; charset=utf-8"),
+    ] {
+        let (code, headers, _) = send_raw_http(&addr, "GET", path, &[], "").await;
+        assert_eq!(code, 200, "GET {path}");
+        assert_eq!(
+            headers.get("content-type").map(String::as_str),
+            Some(expected_ct),
+            "content-type for {path}"
+        );
+    }
+
+    let (code, headers, body) = send_raw_http(&addr, "HEAD", "/app.js", &[], "").await;
+    assert_eq!(code, 200);
+    assert_eq!(
+        headers.get("content-type").map(String::as_str),
+        Some("application/javascript; charset=utf-8")
+    );
+    assert!(body.is_empty());
+
+    let (code, _, _) = send_raw_http(&addr, "GET", "/missing.txt", &[], "").await;
+    assert_eq!(code, 404);
+
+    // API endpoints still require bearer auth.
+    let (code, _, _) = send_raw_http(&addr, "GET", "/api/v1/status", &[], "").await;
+    assert_eq!(code, 401);
+
+    handle.shutdown();
+    core.shutdown().await;
+}
+
+#[tokio::test]
+async fn library_sync_accepts_default_query_and_body_force() {
+    let (_dir, core) = start_test_core();
+    let handle = HttpServerHandle::new(core.clone(), tokio::runtime::Handle::current());
+    let status = handle.reconfigure(HttpServerConfig {
+        enabled: true,
+        lan: false,
+        port: 0,
+        token: "sync-secret".to_owned(),
+        cors_enabled: false,
+        webui_assets: None,
+    });
+    assert!(status.running);
+    let addr = status.bound_address.clone();
+    let auth = [("Authorization", "Bearer sync-secret")];
+
+    for (path, body) in [
+        ("/api/v1/library/sync", ""),
+        ("/api/v1/library/sync?force=false", ""),
+        ("/api/v1/library/sync", r#"{"force":false}"#),
+    ] {
+        let (code, _, resp) = send_raw_http(&addr, "POST", path, &auth, body).await;
+        assert_eq!(code, 200, "POST {path}");
+        let v: Value = serde_json::from_str(&resp).expect("json");
+        assert_eq!(v["ok"], true);
+        assert!(v["command_id"].as_u64().unwrap_or(0) > 0);
+    }
+
+    let (code, _, _) = send_raw_http(&addr, "POST", "/api/v1/library/sync", &auth, "{bad").await;
+    assert_eq!(code, 400);
 
     handle.shutdown();
     core.shutdown().await;

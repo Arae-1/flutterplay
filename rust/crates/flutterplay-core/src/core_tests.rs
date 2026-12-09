@@ -3885,3 +3885,54 @@ fn group_queue_clear_resends_queue_after_ack_until_group_clears() {
     pair.host
         .until("host queue cleared", |h| h.queue.is_empty());
 }
+
+#[test]
+fn detail_queries_fall_back_to_server_when_uncached_and_map_not_found() {
+    let transport = RecordingTransport::ok();
+    transport.route_matching(
+        "getAlbum",
+        "id=al_new",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","album":{"id":"al_new","name":"Fresh Album","artistId":"ar_new","artist":"Fresh Artist","song":[{"id":"s_new","title":"Track 1","albumId":"al_new","artistId":"ar_new"}]}}}"#,
+    );
+    transport.route_matching("getAlbum", "id=al_missing", SERVER_REFUSAL);
+    transport.route(
+        "getArtist",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artist":{"id":"ar_new","name":"Fresh Artist","album":[{"id":"al_new","name":"Fresh Album","artistId":"ar_new"}]}}}"#,
+    );
+    transport.route(
+        "getPlaylist",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlist":{"id":"pl_new","name":"Fresh Mix","entry":[{"id":"s_new","title":"Track 1"}]}}}"#,
+    );
+
+    let mut harness = Harness::connected(transport);
+    harness.until("ready", |h| h.session.phase == SessionPhase::Ready);
+
+    let (album, album_songs) =
+        block_on(harness.core.album_detail("al_new".to_owned())).expect("uncached album_detail succeeds");
+    assert_eq!(album.id, "al_new");
+    assert_eq!(album_songs.len(), 1);
+    assert_eq!(album_songs[0].id, "s_new");
+
+    let (artist, artist_albums) =
+        block_on(harness.core.artist_detail("ar_new".to_owned())).expect("uncached artist_detail succeeds");
+    assert_eq!(artist.id, "ar_new");
+    assert_eq!(artist_albums.len(), 1);
+    assert_eq!(artist_albums[0].id, "al_new");
+
+    let (playlist, playlist_songs) =
+        block_on(harness.core.playlist_detail("pl_new".to_owned())).expect("uncached playlist_detail succeeds");
+    assert_eq!(playlist.id, "pl_new");
+    assert_eq!(playlist_songs.len(), 1);
+    assert_eq!(playlist_songs[0].id, "s_new");
+
+    let err = block_on(harness.core.album_detail("al_missing".to_owned()))
+        .expect_err("missing album returns NotFound");
+    assert_eq!(err.code, ErrorCode::NotFound);
+
+    // Offline mode with uncached id returns NotFound without hitting the server.
+    harness.core.send(Command::SetOfflineMode(true));
+    harness.until("offline", |h| h.offline.kind == OfflineKind::Manual);
+    let offline_err = block_on(harness.core.artist_detail("ar_missing".to_owned()))
+        .expect_err("offline uncached artist returns NotFound");
+    assert_eq!(offline_err.code, ErrorCode::NotFound);
+}

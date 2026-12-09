@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use flutterplay_platform::{AnalysisFrame, EqSettings};
+use flutterplay_platform::{AnalysisFrame, AudioDeviceInfo, AudioOutputSettings, EqSettings};
 use flutterplay_playback::equalizer::{
     EqualizerSettingsExt, VALUES, band_filter_name, filter_label, volume_filter_name,
 };
@@ -65,15 +65,31 @@ const PAUSE_REPLY: u64 = 12;
 const BIT_RATE_INTERVAL: Duration = Duration::from_millis(1000);
 
 /// Options for the creation of the player.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Options {
     /// Value for the mpv option `ao`, for example `"null"`. An empty value selects the default output.
     pub audio_output: String,
     /// Value for the mpv option `audio-device`. An empty value selects the default device.
     pub audio_device: String,
+    /// Enable exclusive audio output mode (`audio-exclusive=yes`).
+    pub audio_exclusive: bool,
+    /// Enable gapless audio playback (`gapless-audio=yes`). Defaults to `true`.
+    pub gapless_audio: bool,
     /// More mpv options by name. This is for tests.
     /// An option set here wins over the options that the wrapper sets.
     pub extra_options: BTreeMap<String, String>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            audio_output: String::new(),
+            audio_device: String::new(),
+            audio_exclusive: false,
+            gapless_audio: true,
+            extra_options: BTreeMap::new(),
+        }
+    }
 }
 
 /// An event of the player. These are the signals of the C++ `MpvPlayer`.
@@ -194,6 +210,9 @@ pub struct MpvPlayer {
     bit_rate_deadline: Option<Instant>,
     /// The events that the owner has not taken yet, tagged with whether they belong to the current load/stop generation.
     out: Vec<(bool, PlayerEvent)>,
+    audio_device: String,
+    audio_exclusive: bool,
+    gapless_audio: bool,
 }
 
 /// The filter "amerge" of FFmpeg warns each time it joins streams that have no channel layout.
@@ -257,7 +276,13 @@ impl MpvPlayer {
         set("idle", "yes");
         set("vid", "no");
         set("audio-display", "no");
-        set("gapless-audio", "yes");
+        set(
+            "gapless-audio",
+            if options.gapless_audio { "yes" } else { "no" },
+        );
+        if options.audio_exclusive {
+            set("audio-exclusive", "yes");
+        }
         // Open the next file of the playlist as soon as the current file is read.
         // A stream then has no start delay.
         set("prefetch-playlist", "yes");
@@ -318,6 +343,13 @@ impl MpvPlayer {
             stream_open: false,
             bit_rate_deadline: None,
             out,
+            audio_device: if options.audio_device.is_empty() {
+                "auto".to_owned()
+            } else {
+                options.audio_device.clone()
+            },
+            audio_exclusive: options.audio_exclusive,
+            gapless_audio: options.gapless_audio,
         })
     }
 
@@ -443,6 +475,70 @@ impl MpvPlayer {
     /// Mute the output. The volume stays as it is.
     pub fn set_muted(&mut self, muted: bool) {
         let _ = self.handle.set_flag_async(COMMAND_REPLY, "mute", muted);
+    }
+
+    /// Return the audio output devices reported by mpv's `audio-device-list` property.
+    pub fn list_audio_devices(&self) -> Vec<AudioDeviceInfo> {
+        let Some(Node::Array(entries)) = self.handle.get_node("audio-device-list") else {
+            return Vec::new();
+        };
+        entries
+            .into_iter()
+            .filter_map(|entry| {
+                let Node::Map(fields) = entry else {
+                    return None;
+                };
+                let mut name = None;
+                let mut description = String::new();
+                for (key, value) in fields {
+                    if let Node::String(text) = value {
+                        match key.as_str() {
+                            "name" => name = Some(text),
+                            "description" => description = text,
+                            _ => {}
+                        }
+                    }
+                }
+                Some(AudioDeviceInfo {
+                    name: name?,
+                    description,
+                })
+            })
+            .collect()
+    }
+
+    /// Return the current audio output device and mode settings.
+    pub fn audio_output_settings(&self) -> AudioOutputSettings {
+        AudioOutputSettings {
+            device: self.audio_device.clone(),
+            exclusive: self.audio_exclusive,
+            gapless: self.gapless_audio,
+        }
+    }
+
+    /// Set the active audio output device (`"auto"` when `device` is empty).
+    pub fn set_audio_device(&mut self, device: &str) {
+        let target = if device.is_empty() { "auto" } else { device };
+        self.audio_device = target.to_owned();
+        self.send_command(&["set", "audio-device", target], COMMAND_REPLY);
+    }
+
+    /// Enable or disable exclusive audio output mode (`audio-exclusive`).
+    pub fn set_audio_exclusive(&mut self, enabled: bool) {
+        self.audio_exclusive = enabled;
+        self.send_command(
+            &["set", "audio-exclusive", if enabled { "yes" } else { "no" }],
+            COMMAND_REPLY,
+        );
+    }
+
+    /// Enable or disable gapless audio playback (`gapless-audio`).
+    pub fn set_gapless_audio(&mut self, enabled: bool) {
+        self.gapless_audio = enabled;
+        self.send_command(
+            &["set", "gapless-audio", if enabled { "yes" } else { "no" }],
+            COMMAND_REPLY,
+        );
     }
 
     /// Set the gain of the file that plays now, in dB.

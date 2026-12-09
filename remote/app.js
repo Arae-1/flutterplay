@@ -1,1255 +1,1790 @@
-(() => {
-  "use strict";
+import {
+  ApiClient,
+  ApiError,
+  defaultServerUrl,
+  loadConfig,
+  loadTheme,
+  resetServerUrl,
+  saveConfig,
+  saveTheme,
+} from "/api.js";
 
-  const STORAGE_URL_KEY = "flutterplay_remote_url";
-  const STORAGE_TOKEN_KEY = "flutterplay_remote_token";
+const EQ_BAND_LABELS = ["31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
 
-  function defaultServerUrl() {
-    if (window.location.protocol === "http:" || window.location.protocol === "https:") {
-      return window.location.origin;
-    }
-    return "http://127.0.0.1:8765";
-  }
-
-  function readInitialConfig() {
-    const params = new URLSearchParams(window.location.search);
-    const urlToken = params.get("token");
-    if (urlToken !== null) {
-      localStorage.setItem(STORAGE_TOKEN_KEY, urlToken);
-    }
-    const serverUrl = (localStorage.getItem(STORAGE_URL_KEY) || defaultServerUrl()).replace(/\/+$/, "");
-    const token = localStorage.getItem(STORAGE_TOKEN_KEY) || "";
-    return { serverUrl, token };
-  }
-
-  const state = {
-    config: readInitialConfig(),
-    ws: null,
-    wsTimer: null,
-    wsBackoffMs: 1000,
-    connStatus: "disconnected",
-    activeTab: "now-playing",
-    browseSubtab: "home",
-    homeKind: "recent",
-    browseDetail: null,
-    searchQuery: "",
-    isSeeking: false,
-    lastVolume: 80,
-    eqPresets: [],
-    snapshot: {
-      player: {
-        playing: false,
-        loading: false,
-        song: null,
-        current_entry_id: 0,
-        queue_index: null,
-        position_ms: 0,
-        duration_ms: 0,
-        volume: 100,
-        muted: false,
-        speed: 1.0,
-        shuffle: false,
-        repeat: "off",
-        stop_after_current: false,
-      },
-      stream_info: { codec: "", bit_rate: 0, sample_rate: 0, channels: 0 },
-      queue: [],
-      equalizer: { enabled: false, current_preset: null },
-      replay_gain: { mode: "off" },
-      sleep_timer: { mode: "off", remaining_seconds: 0 },
-      offline: { kind: "online", probing: false },
+const state = {
+  config: loadConfig(),
+  theme: loadTheme(),
+  ws: null,
+  wsTimer: null,
+  wsBackoffMs: 1000,
+  httpConnected: false,
+  pollTimer: null,
+  connStatus: "offline",
+  activeTab: "queue",
+  libSubtab: "home",
+  homeKind: "recent",
+  searchQuery: "",
+  libView: "list",
+  libCurrentView: { type: "list" },
+  libStack: [],
+  libPage: {
+    mode: "home",
+    offset: 0,
+    totalCount: null,
+    items: [],
+    searchArtists: [],
+    searchAlbums: [],
+    searchSongs: [],
+    loading: false,
+    hasMore: false,
+  },
+  isSeeking: false,
+  lastVolume: 80,
+  lastSyncAtMs: Date.now(),
+  lastQueueKey: null,
+  lastQueueCurrentKey: null,
+  lastAudioDeviceKey: null,
+  audioOutput: { active_device: "", exclusive: false, gapless: false, devices: [] },
+  eqPresets: [],
+  profiles: [],
+  snapshot: {
+    session: {
+      phase: "no_server",
+      server_url: "",
+      profile_name: "",
+      user_name: "",
+      server_name: "",
+      uses_plain_http: false,
+      awaiting_plain_http: false,
+      sync_phase: "idle",
+      sync_done: 0,
+      sync_total: 0,
+      syncing: false,
+      error: null,
     },
-    lastSyncAtMs: Date.now(),
-  };
+    player: {
+      playing: false,
+      loading: false,
+      song: null,
+      current_entry_id: 0,
+      queue_index: null,
+      position_ms: 0,
+      duration_ms: 0,
+      volume: 100,
+      muted: false,
+      shuffle: false,
+      repeat: "off",
+      stop_after_current: false,
+    },
+    stream_info: { codec: "", bit_rate: 0, sample_rate: 0, channels: 0 },
+    queue: [],
+    equalizer: {
+      enabled: false,
+      auto_headroom: false,
+      preamp_db: 0,
+      gains_db: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+      current_preset: null,
+    },
+    replay_gain: {
+      mode: "off",
+      preamp_db: 0,
+      fallback_db: 0,
+      prevent_clipping: false,
+    },
+    sleep_timer: {
+      mode: "off",
+      remaining_seconds: 0,
+      fading: false,
+    },
+    scrobble: {
+      enabled: false,
+      private_mode: false,
+      pending_count: 0,
+      error: null,
+    },
+  },
+};
 
-  // DOM refs
-  const $ = (id) => document.getElementById(id);
+const api = new ApiClient(state.config);
+const $ = (id) => document.getElementById(id);
 
-  const connDot = $("conn-dot");
-  const connLabel = $("conn-label");
-  const connBtn = $("conn-btn");
-  const connPopover = $("conn-popover");
-  const connForm = $("conn-form");
-  const connClose = $("conn-close");
-  const connReset = $("conn-reset");
-  const inputServerUrl = $("input-server-url");
-  const inputToken = $("input-token");
-  const toastEl = $("toast");
+// DOM references
+const dom = {
+  btnConnection: $("btn-connection"),
+  connLed: $("conn-led"),
+  connLabel: $("conn-label"),
+  btnOutputPill: $("btn-output-pill"),
+  outputPillLabel: $("output-pill-label"),
+  streamReadout: $("stream-readout"),
+  btnMute: $("btn-mute"),
+  volumeSlider: $("volume-slider"),
+  volumeReadout: $("volume-readout"),
+  btnTheme: $("btn-theme"),
 
-  const npCover = $("np-cover");
-  const npCoverPlaceholder = $("np-cover-placeholder");
-  const npTitle = $("np-title");
-  const npArtist = $("np-artist");
-  const npAlbum = $("np-album");
-  const npStreamBadge = $("np-stream-badge");
-  const btnStar = $("btn-star");
-  const seekSlider = $("seek-slider");
-  const timeElapsed = $("time-elapsed");
-  const timeTotal = $("time-total");
-  const btnPrev = $("btn-prev");
-  const btnPlayPause = $("btn-play-pause");
-  const btnNext = $("btn-next");
-  const btnStop = $("btn-stop");
-  const btnShuffle = $("btn-shuffle");
-  const btnRepeat = $("btn-repeat");
-  const btnStopAfter = $("btn-stop-after");
-  const btnMute = $("btn-mute");
-  const volumeSlider = $("volume-slider");
-  const volumeLabel = $("volume-label");
+  npCover: $("np-cover"),
+  npCoverPlaceholder: $("np-cover-placeholder"),
+  npTitle: $("np-title"),
+  npArtist: $("np-artist"),
+  npAlbum: $("np-album"),
+  btnStar: $("btn-star"),
+  seekSlider: $("seek-slider"),
+  timeElapsed: $("time-elapsed"),
+  timeTotal: $("time-total"),
+  btnPrev: $("btn-prev"),
+  btnPlayPause: $("btn-play-pause"),
+  btnStop: $("btn-stop"),
+  btnNext: $("btn-next"),
+  btnShuffle: $("btn-shuffle"),
+  btnRepeat: $("btn-repeat"),
+  btnStopAfter: $("btn-stop-after"),
 
-  const queueBadge = $("queue-badge");
-  const queueTitle = $("queue-title");
-  const queueList = $("queue-list");
-  const queueCodePanel = $("queue-code-panel");
-  const queueCodeInput = $("queue-code-input");
-  const queueImportMode = $("queue-import-mode");
+  queueTabCount: $("queue-tab-count"),
+  btnQueueShuffle: $("btn-queue-shuffle"),
+  btnQueueClear: $("btn-queue-clear"),
+  queueList: $("queue-list"),
 
-  const searchForm = $("search-form");
-  const searchInput = $("search-input");
-  const browseSubtabs = $("browse-subtabs");
-  const browseHomeKinds = $("browse-home-kinds");
-  const browseContent = $("browse-content");
+  searchForm: $("search-form"),
+  searchInput: $("search-input"),
+  btnSearchClear: $("btn-search-clear"),
+  btnLibSync: $("btn-lib-sync"),
+  libHomeKinds: $("lib-home-kinds"),
+  libContent: $("lib-content"),
 
-  const speedSlider = $("speed-slider");
-  const speedLabel = $("speed-label");
-  const sleepLabel = $("sleep-label");
-  const eqToggle = $("eq-toggle");
-  const eqPreset = $("eq-preset");
-  const offlineToggle = $("offline-toggle");
-  const offlineStatus = $("offline-status");
+  audioDeviceSelect: $("audio-device-select"),
+  btnAudioRefresh: $("btn-audio-refresh"),
+  audioExclusiveToggle: $("audio-exclusive-toggle"),
+  audioGaplessToggle: $("audio-gapless-toggle"),
+  eqEnableToggle: $("eq-enable-toggle"),
+  eqAutoHeadroomToggle: $("eq-auto-headroom-toggle"),
+  eqPresetSelect: $("eq-preset-select"),
+  eqBank: $("eq-bank"),
+  rgPreampSlider: $("rg-preamp-slider"),
+  rgPreampVal: $("rg-preamp-val"),
+  rgFallbackSlider: $("rg-fallback-slider"),
+  rgFallbackVal: $("rg-fallback-val"),
+  rgClipToggle: $("rg-clip-toggle"),
 
-  let toastTimer = null;
-  function showToast(msg) {
-    toastEl.textContent = msg;
-    toastEl.classList.remove("hidden");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 2500);
+  sysPhase: $("sys-phase"),
+  sysServerName: $("sys-server-name"),
+  sysServerUrl: $("sys-server-url"),
+  sysUserName: $("sys-user-name"),
+  sysSyncStatus: $("sys-sync-status"),
+  sysPlainHttpBanner: $("sys-plain-http-banner"),
+  btnConfirmPlainHttp: $("btn-confirm-plain-http"),
+  btnCancelPlainHttp: $("btn-cancel-plain-http"),
+  sysProfilesList: $("sys-profiles-list"),
+  subsonicLoginForm: $("subsonic-login-form"),
+  loginUrl: $("login-url"),
+  loginUser: $("login-user"),
+  loginPass: $("login-pass"),
+  loginPlainHttp: $("login-plain-http"),
+  btnSubsonicDisconnect: $("btn-subsonic-disconnect"),
+  btnSubsonicForget: $("btn-subsonic-forget"),
+
+  sleepReadout: $("sleep-readout"),
+  btnSleepCancel: $("btn-sleep-cancel"),
+  scrobbleEnabled: $("scrobble-enabled"),
+  scrobblePrivate: $("scrobble-private"),
+  scrobblePending: $("scrobble-pending"),
+  scrobbleErrorRow: $("scrobble-error-row"),
+  scrobbleError: $("scrobble-error"),
+  sysConnUrl: $("sys-conn-url"),
+  sysConnToken: $("sys-conn-token"),
+  btnOpenConnModal: $("btn-open-conn-modal"),
+
+  authModal: $("auth-modal"),
+  authForm: $("auth-form"),
+  authTokenInput: $("auth-token-input"),
+  authError: $("auth-error"),
+  btnAuthAdvanced: $("btn-auth-advanced"),
+
+  connModal: $("conn-modal"),
+  connForm: $("conn-form"),
+  connUrlInput: $("conn-url-input"),
+  connTokenInput: $("conn-token-input"),
+  btnConnClose: $("btn-conn-close"),
+  btnConnReset: $("btn-conn-reset"),
+
+  toast: $("toast"),
+};
+
+// Utilities
+function escHtml(str) {
+  return String(str ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
+function fmtTimeMs(ms) {
+  const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
+  const hrs = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  const pad = (n) => String(n).padStart(2, "0");
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${mins}:${pad(secs)}`;
+}
+
+function fmtSec(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const mins = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${mins}:${String(rem).padStart(2, "0")}`;
+}
+
+function fmtDb(val) {
+  const n = Number(val) || 0;
+  return `${n > 0 ? "+" : ""}${n.toFixed(1)}`;
+}
+
+function setSliderFill(el, value, min = 0, max = 100) {
+  const span = max - min;
+  const pct = span > 0 ? Math.max(0, Math.min(100, ((value - min) / span) * 100)) : 0;
+  el.style.setProperty("--fill-pct", `${pct.toFixed(1)}%`);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  dom.toast.textContent = msg;
+  dom.toast.classList.remove("hidden");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => dom.toast.classList.add("hidden"), 2600);
+}
+
+function applyTheme(theme) {
+  state.theme = theme === "light" ? "light" : "dark";
+  if (state.theme === "light") {
+    document.documentElement.setAttribute("data-theme", "light");
+    dom.btnTheme.textContent = "Dark";
+  } else {
+    document.documentElement.removeAttribute("data-theme");
+    dom.btnTheme.textContent = "Light";
+  }
+}
+
+function setConnStatus(status, label) {
+  state.connStatus = status;
+  dom.connLed.className = `led ${status}`;
+  dom.connLabel.textContent = label;
+}
+
+function switchTab(tabName) {
+  state.activeTab = tabName;
+  document.querySelectorAll(".rack-tab").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.tab === tabName);
+  });
+  document.querySelectorAll(".rack-view").forEach((panel) => {
+    panel.classList.toggle("active", panel.id === `tab-${tabName}`);
+  });
+}
+
+// Modals
+function openAuthModal(errMsg = "") {
+  dom.authTokenInput.value = state.config.token || "";
+  if (errMsg) {
+    dom.authError.textContent = errMsg;
+    dom.authError.classList.remove("hidden");
+  } else {
+    dom.authError.classList.add("hidden");
+  }
+  dom.authModal.classList.remove("hidden");
+  dom.authTokenInput.focus();
+}
+
+function closeAuthModal() {
+  dom.authModal.classList.add("hidden");
+}
+
+function openConnModal() {
+  dom.connUrlInput.value = state.config.serverUrl;
+  dom.connTokenInput.value = state.config.token;
+  dom.connModal.classList.remove("hidden");
+  dom.connUrlInput.focus();
+}
+
+function closeConnModal() {
+  dom.connModal.classList.add("hidden");
+}
+
+// Renderers
+function renderStatusStrip() {
+  const p = state.snapshot.player;
+  const si = state.snapshot.stream_info;
+
+  const parts = [];
+  if (si && si.codec) parts.push(si.codec.toUpperCase());
+  if (si && si.sample_rate > 0) parts.push(`${(si.sample_rate / 1000).toFixed(1)} kHz`);
+  if (si && si.bit_rate > 0) {
+    const kbps = Math.round(si.bit_rate / 1000);
+    if (kbps > 0) parts.push(`${kbps} kbps`);
+  }
+  if (si && si.channels > 0) parts.push(`${si.channels} ch`);
+  if (parts.length > 0) {
+    dom.streamReadout.textContent = parts.join(" · ");
+    dom.streamReadout.classList.remove("hidden");
+  } else {
+    dom.streamReadout.textContent = "";
+    dom.streamReadout.classList.add("hidden");
   }
 
-  function setConnStatus(status, label) {
-    state.connStatus = status;
-    connDot.className = `conn-dot ${status}`;
-    connLabel.textContent = label;
-  }
+  const activeDev = state.audioOutput.active_device;
+  const devObj = state.audioOutput.devices.find((d) => d.name === activeDev);
+  dom.outputPillLabel.textContent = devObj ? devObj.description || devObj.name : activeDev || "Default";
 
-  function coverUrl(coverArtId, size = 512) {
-    if (!coverArtId) return "";
-    const base = `${state.config.serverUrl}/api/v1/covers/${encodeURIComponent(coverArtId)}?size=${size}`;
-    return state.config.token ? `${base}&token=${encodeURIComponent(state.config.token)}` : base;
-  }
+  const vol = p.muted ? 0 : (p.volume ?? 100);
+  dom.volumeSlider.value = String(vol);
+  dom.volumeReadout.textContent = p.muted ? "Muted" : `${vol}%`;
+  dom.btnMute.classList.toggle("active", Boolean(p.muted) || vol === 0);
+}
 
-  async function api(path, options = {}) {
-    const url = `${state.config.serverUrl}${path}`;
-    const headers = new Headers(options.headers || {});
-    if (state.config.token) {
-      headers.set("Authorization", `Bearer ${state.config.token}`);
-    }
-    if (options.body !== undefined && !headers.has("Content-Type")) {
-      headers.set("Content-Type", "application/json");
-    }
-    const resp = await fetch(url, { ...options, headers });
-    if (resp.status === 401) {
-      setConnStatus("unauthorized", "Auth Required");
-      throw new Error("Unauthorized");
-    }
-    const text = await resp.text();
-    let data = null;
-    if (text) {
-      try {
-        data = JSON.parse(text);
-      } catch {
-        data = text;
+function getInterpolatedPositionMs() {
+  const p = state.snapshot.player;
+  const dur = p.duration_ms || 0;
+  let pos = p.position_ms || 0;
+  if (p.playing && !p.loading) {
+    pos += Date.now() - state.lastSyncAtMs;
+  }
+  if (dur > 0 && pos > dur) pos = dur;
+  return Math.max(0, pos);
+}
+
+function renderProgress() {
+  const p = state.snapshot.player;
+  const dur = p.duration_ms || 0;
+  const pos = state.isSeeking ? (Number(dom.seekSlider.value) / 1000) * dur : getInterpolatedPositionMs();
+  if (!state.isSeeking) {
+    const ratio = dur > 0 ? Math.round((pos / dur) * 1000) : 0;
+    dom.seekSlider.value = String(ratio);
+    setSliderFill(dom.seekSlider, ratio, 0, 1000);
+  } else {
+    setSliderFill(dom.seekSlider, Number(dom.seekSlider.value), 0, 1000);
+  }
+  dom.timeElapsed.textContent = fmtTimeMs(pos);
+  dom.timeTotal.textContent = fmtTimeMs(dur);
+}
+
+function renderDeck() {
+  const p = state.snapshot.player;
+  const song = p.song;
+
+  if (song) {
+    dom.npTitle.textContent = song.title || "Untitled";
+    dom.npArtist.textContent = song.artist_name || "—";
+    dom.npAlbum.textContent = song.album_name || "—";
+    const isStarred = Boolean(song.starred_at);
+    dom.btnStar.textContent = isStarred ? "★" : "☆";
+    dom.btnStar.classList.toggle("active", isStarred);
+    dom.btnStar.disabled = false;
+
+    const url = api.coverUrl(song.cover_art_id, 512);
+    if (url) {
+      if (dom.npCover.dataset.coverSrc !== url) {
+        dom.npCover.dataset.coverSrc = url;
+        dom.npCover.src = url;
       }
-    }
-    if (!resp.ok) {
-      const msg = data && data.error ? data.error : `HTTP ${resp.status}`;
-      throw new Error(msg);
-    }
-    return data;
-  }
-
-  function formatMs(ms) {
-    const totalSec = Math.max(0, Math.floor((ms || 0) / 1000));
-    const h = Math.floor(totalSec / 3600);
-    const m = Math.floor((totalSec % 3600) / 60);
-    const s = totalSec % 60;
-    if (h > 0) {
-      return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-    }
-    return `${m}:${String(s).padStart(2, "0")}`;
-  }
-
-  function formatSec(sec) {
-    const total = Math.max(0, Math.floor(sec || 0));
-    const m = Math.floor(total / 60);
-    const s = total % 60;
-    return `${m}:${String(s).padStart(2, "0")}`;
-  }
-
-  function currentPositionMs() {
-    const p = state.snapshot.player;
-    const base = Number(p.position_ms || 0);
-    if (!p.playing) return base;
-    const elapsed = Math.max(0, Date.now() - state.lastSyncAtMs);
-    const speed = Number(p.speed || 1);
-    const pos = base + elapsed * speed;
-    return p.duration_ms > 0 ? Math.min(pos, p.duration_ms) : pos;
-  }
-
-  // Rendering
-  function renderNowPlaying() {
-    const p = state.snapshot.player;
-    const song = p.song;
-    const si = state.snapshot.stream_info || {};
-
-    if (song) {
-      npTitle.textContent = song.title || "Unknown title";
-      npArtist.textContent = song.artist_name || "Unknown artist";
-      npAlbum.textContent = song.album_name || "";
-      const starred = Boolean(song.starred_at);
-      btnStar.textContent = starred ? "★" : "☆";
-      btnStar.classList.toggle("starred", starred);
-      btnStar.disabled = false;
-
-      if (song.cover_art_id) {
-        const src = coverUrl(song.cover_art_id, 512);
-        if (npCover.dataset.src !== src) {
-          npCover.dataset.src = src;
-          npCover.src = src;
-        }
-        npCover.classList.remove("hidden");
-        npCoverPlaceholder.classList.add("hidden");
-      } else {
-        npCover.classList.add("hidden");
-        npCoverPlaceholder.classList.remove("hidden");
-      }
+      dom.npCover.classList.remove("hidden");
+      dom.npCoverPlaceholder.classList.add("hidden");
     } else {
-      npTitle.textContent = "Nothing playing";
-      npArtist.textContent = "—";
-      npAlbum.textContent = "—";
-      btnStar.textContent = "☆";
-      btnStar.classList.remove("starred");
-      btnStar.disabled = true;
-      npCover.classList.add("hidden");
-      npCoverPlaceholder.classList.remove("hidden");
+      dom.npCover.dataset.coverSrc = "";
+      dom.npCover.removeAttribute("src");
+      dom.npCover.classList.add("hidden");
+      dom.npCoverPlaceholder.classList.remove("hidden");
     }
-
-    const badgeParts = [];
-    if (si.codec) badgeParts.push(si.codec.toUpperCase());
-    if (si.sample_rate > 0) badgeParts.push(`${(si.sample_rate / 1000).toFixed(1)} kHz`);
-    if (si.channels > 0) badgeParts.push(`${si.channels}ch`);
-    if (si.bit_rate > 0) badgeParts.push(`${si.bit_rate} kbps`);
-    if (badgeParts.length > 0) {
-      npStreamBadge.textContent = badgeParts.join(" • ");
-      npStreamBadge.classList.remove("hidden");
-    } else {
-      npStreamBadge.classList.add("hidden");
-    }
-
-    btnPlayPause.textContent = p.playing ? "⏸" : "▶";
-    btnShuffle.classList.toggle("active", Boolean(p.shuffle));
-    btnStopAfter.classList.toggle("active", Boolean(p.stop_after_current));
-
-    const repeat = p.repeat || "off";
-    btnRepeat.textContent = `Repeat: ${repeat === "all" ? "All" : repeat === "one" ? "One" : "Off"}`;
-    btnRepeat.classList.toggle("active", repeat !== "off");
-
-    const vol = Number(p.volume ?? 100);
-    if (vol > 0) state.lastVolume = vol;
-    volumeSlider.value = String(vol);
-    volumeLabel.textContent = `${vol}%`;
-    btnMute.textContent = p.muted || vol === 0 ? "🔇" : "🔊";
-
-    renderSeek();
+  } else {
+    dom.npTitle.textContent = "Nothing playing";
+    dom.npArtist.textContent = "—";
+    dom.npAlbum.textContent = "—";
+    dom.btnStar.textContent = "☆";
+    dom.btnStar.classList.remove("active");
+    dom.btnStar.disabled = true;
+    dom.npCover.dataset.coverSrc = "";
+    dom.npCover.removeAttribute("src");
+    dom.npCover.classList.add("hidden");
+    dom.npCoverPlaceholder.classList.remove("hidden");
   }
 
-  function renderSeek() {
-    const p = state.snapshot.player;
-    const dur = Number(p.duration_ms || 0);
-    const pos = currentPositionMs();
-    timeElapsed.textContent = formatMs(pos);
-    timeTotal.textContent = formatMs(dur);
-    if (!state.isSeeking) {
-      seekSlider.max = String(Math.max(dur, 1));
-      seekSlider.value = String(Math.min(pos, Math.max(dur, 1)));
+  dom.btnPlayPause.textContent = p.playing ? "Pause" : "Play";
+  dom.btnPlayPause.classList.toggle("signal-active", Boolean(p.playing));
+
+  dom.btnShuffle.classList.toggle("active", Boolean(p.shuffle));
+  const repeatLabels = { off: "Off", all: "All", one: "One" };
+  dom.btnRepeat.textContent = `Repeat: ${repeatLabels[p.repeat] || "Off"}`;
+  dom.btnRepeat.classList.toggle("active", p.repeat && p.repeat !== "off");
+  dom.btnStopAfter.classList.toggle("active", Boolean(p.stop_after_current));
+
+  renderProgress();
+}
+
+function renderQueue() {
+  const queue = state.snapshot.queue || [];
+  const p = state.snapshot.player || {};
+  dom.queueTabCount.textContent = String(queue.length);
+  dom.queueTabCount.classList.toggle("hidden", queue.length === 0);
+
+  const queueKey = queue.map((e) => e.id).join(",");
+  const currentKey = `${p.current_entry_id}:${p.queue_index}`;
+
+  if (dom.queueList.children.length > 0 && state.lastQueueKey === queueKey) {
+    if (queue.length > 0 && state.lastQueueCurrentKey !== currentKey) {
+      const rows = dom.queueList.querySelectorAll(".list-row");
+      rows.forEach((row, idx) => {
+        const entry = queue[idx];
+        if (!entry) return;
+        const isCurrent = entry.id === p.current_entry_id || idx === p.queue_index;
+        row.classList.toggle("current", isCurrent);
+      });
+      state.lastQueueCurrentKey = currentKey;
     }
+    return;
   }
 
-  function renderQueue() {
-    const entries = state.snapshot.queue || [];
-    const currentId = state.snapshot.player.current_entry_id;
-    const currentIdx = state.snapshot.player.queue_index;
+  state.lastQueueKey = queueKey;
+  state.lastQueueCurrentKey = currentKey;
 
-    queueTitle.textContent = `Queue (${entries.length})`;
-    if (entries.length > 0) {
-      queueBadge.textContent = String(entries.length);
-      queueBadge.classList.remove("hidden");
-    } else {
-      queueBadge.classList.add("hidden");
-    }
+  if (queue.length === 0) {
+    dom.queueList.innerHTML = `<div class="empty-state">Queue is empty. Add tracks from Library.</div>`;
+    return;
+  }
 
-    queueList.innerHTML = "";
-    if (entries.length === 0) {
-      const empty = document.createElement("div");
-      empty.className = "muted-text";
-      empty.textContent = "Queue is empty.";
-      queueList.appendChild(empty);
-      return;
-    }
-
-    entries.forEach((entry, idx) => {
-      const song = entry.song || {};
-      const isCurrent = (currentId && entry.id === currentId) || currentIdx === idx;
-      const row = document.createElement("div");
-      row.className = `list-row${isCurrent ? " active-track" : ""}`;
-
-      const main = document.createElement("div");
-      main.className = "row-main";
-      main.innerHTML = `
-        <div class="row-title">${idx + 1}. ${escapeHtml(song.title || "Unknown")}</div>
-        <div class="row-sub">${escapeHtml(song.artist_name || "")}${song.duration_ms ? " • " + formatMs(song.duration_ms) : ""}</div>
+  dom.queueList.innerHTML = queue
+    .map((entry, idx) => {
+      const s = entry.song || {};
+      const isCurrent = entry.id === p.current_entry_id || idx === p.queue_index;
+      return `
+        <div class="list-row ${isCurrent ? "current" : ""}" data-entry-id="${entry.id}" data-index="${idx}">
+          <span class="row-num mono-num">${idx + 1}</span>
+          <div class="row-main" data-action="play-index">
+            <div class="row-title">${escHtml(s.title || "Untitled")}</div>
+            <div class="row-sub">${escHtml(s.artist_name || "")}${s.album_name ? ` — ${escHtml(s.album_name)}` : ""}</div>
+          </div>
+          <div class="row-actions">
+            <span class="row-dur mono-num">${fmtTimeMs(s.duration_ms)}</span>
+            <button class="key icon xs" type="button" data-action="move-up" title="Move up" ${idx === 0 ? "disabled" : ""}>▲</button>
+            <button class="key icon xs" type="button" data-action="move-down" title="Move down" ${idx === queue.length - 1 ? "disabled" : ""}>▼</button>
+            <button class="key icon xs danger" type="button" data-action="remove" title="Remove">✕</button>
+          </div>
+        </div>
       `;
-      main.addEventListener("click", () => {
-        api(`/api/v1/queue/${idx}/play`, { method: "POST" }).catch((e) => showToast(e.message));
-      });
+    })
+    .join("");
+}
 
-      const actions = document.createElement("div");
-      actions.className = "row-actions";
+function renderAudioDsp() {
+  // Audio Output
+  const ao = state.audioOutput;
+  const deviceKey = (ao.devices || []).map((d) => `${d.name}:${d.description || ""}`).join("|");
+  if (dom.audioDeviceSelect.options.length === 0 || state.lastAudioDeviceKey !== deviceKey) {
+    const options = [
+      `<option value="">System Default</option>`,
+      ...(ao.devices || []).map(
+        (d) => `<option value="${escHtml(d.name)}">${escHtml(d.description || d.name)}</option>`
+      ),
+    ];
+    dom.audioDeviceSelect.innerHTML = options.join("");
+    state.lastAudioDeviceKey = deviceKey;
+  }
+  dom.audioDeviceSelect.value = ao.active_device || "";
+  dom.audioExclusiveToggle.checked = Boolean(ao.exclusive);
+  dom.audioGaplessToggle.checked = Boolean(ao.gapless);
 
-      const upBtn = makeIconBtn("↑", "Move up", () => {
-        if (idx === 0) return;
-        api("/api/v1/queue/move", {
-          method: "POST",
-          body: JSON.stringify({ entry_id: entry.id, to: idx - 1 }),
-        }).catch((e) => showToast(e.message));
-      });
-      upBtn.disabled = idx === 0;
+  // Equalizer
+  const eq = state.snapshot.equalizer || {};
+  dom.eqEnableToggle.checked = Boolean(eq.enabled);
+  dom.eqAutoHeadroomToggle.checked = Boolean(eq.auto_headroom);
 
-      const downBtn = makeIconBtn("↓", "Move down", () => {
-        if (idx >= entries.length - 1) return;
-        api("/api/v1/queue/move", {
-          method: "POST",
-          body: JSON.stringify({ entry_id: entry.id, to: idx + 1 }),
-        }).catch((e) => showToast(e.message));
-      });
-      downBtn.disabled = idx >= entries.length - 1;
-
-      const delBtn = makeIconBtn("✕", "Remove", () => {
-        api(`/api/v1/queue/${idx}`, { method: "DELETE" }).catch((e) => showToast(e.message));
-      });
-
-      actions.append(upBtn, downBtn, delBtn);
-      row.append(main, actions);
-      queueList.appendChild(row);
-    });
+  if (state.eqPresets.length > 0) {
+    const presetOpts = [
+      `<option value="">Custom</option>`,
+      ...state.eqPresets.map(
+        (p) =>
+          `<option value="${escHtml(p.id)}" ${p.id === eq.current_preset ? "selected" : ""}>${escHtml(
+            p.name
+          )}</option>`
+      ),
+    ];
+    dom.eqPresetSelect.innerHTML = presetOpts.join("");
   }
 
-  function renderAudio() {
-    const p = state.snapshot.player;
-    const eq = state.snapshot.equalizer || {};
-    const rg = state.snapshot.replay_gain || {};
-    const sleep = state.snapshot.sleep_timer || {};
-    const offline = state.snapshot.offline || {};
+  const preampEl = dom.eqBank.querySelector('[data-eq-band="preamp"]');
+  if (preampEl) {
+    const val = Number(eq.preamp_db) || 0;
+    preampEl.value = String(val);
+    const valLabel = dom.eqBank.querySelector('[data-eq-val="preamp"]');
+    if (valLabel) valLabel.textContent = fmtDb(val);
+  }
+  const gains = eq.gains_db || [];
+  for (let i = 0; i < 10; i++) {
+    const fader = dom.eqBank.querySelector(`[data-eq-band="${i}"]`);
+    const valLabel = dom.eqBank.querySelector(`[data-eq-val="${i}"]`);
+    const val = Number(gains[i]) || 0;
+    if (fader) fader.value = String(val);
+    if (valLabel) valLabel.textContent = fmtDb(val);
+  }
 
-    const speed = Number(p.speed || 1);
-    speedSlider.value = String(speed);
-    speedLabel.textContent = `${speed.toFixed(2)}x`;
-    document.querySelectorAll(".speed-preset").forEach((btn) => {
-      btn.classList.toggle("active", Math.abs(Number(btn.dataset.speed) - speed) < 0.01);
-    });
+  // ReplayGain
+  const rg = state.snapshot.replay_gain || {};
+  document.querySelectorAll(".rg-mode").forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.rg === (rg.mode || "off"));
+  });
+  const rgPreamp = Number(rg.preamp_db) || 0;
+  const rgFallback = Number(rg.fallback_db) || 0;
+  dom.rgPreampSlider.value = String(rgPreamp);
+  dom.rgPreampVal.textContent = `${fmtDb(rgPreamp)} dB`;
+  dom.rgFallbackSlider.value = String(rgFallback);
+  dom.rgFallbackVal.textContent = `${fmtDb(rgFallback)} dB`;
+  dom.rgClipToggle.checked = Boolean(rg.prevent_clipping);
+}
 
-    const sleepMode = sleep.mode || "off";
-    if (sleepMode === "off") {
-      sleepLabel.textContent = "Off";
-    } else if (sleepMode === "time") {
-      sleepLabel.textContent = formatSec(sleep.remaining_seconds);
-    } else if (sleepMode === "end_of_song") {
-      sleepLabel.textContent = "End of song";
-    } else if (sleepMode === "end_of_album") {
-      sleepLabel.textContent = "End of album";
-    } else {
-      sleepLabel.textContent = sleepMode;
+function formatSessionPhase(phase) {
+  switch (phase) {
+    case "no_server":
+      return "Not connected";
+    case "connecting":
+      return "Connecting";
+    case "connected":
+      return "Connected";
+    case "awaiting_plain_http":
+      return "HTTP confirmation required";
+    case "error":
+      return "Error";
+    default:
+      return String(phase || "Not connected").replaceAll("_", " ");
+  }
+}
+
+function formatSyncPhase(phase) {
+  switch (phase) {
+    case "idle":
+      return "Idle";
+    case "syncing":
+      return "Syncing";
+    case "done":
+      return "Up to date";
+    case "error":
+      return "Error";
+    default:
+      return String(phase || "Idle").replaceAll("_", " ");
+  }
+}
+
+function renderSystem() {
+  const sess = state.snapshot.session || {};
+  dom.sysPhase.textContent = formatSessionPhase(sess.phase || "no_server");
+  dom.sysServerName.textContent = sess.server_name || sess.profile_name || "—";
+  dom.sysServerUrl.textContent = sess.server_url || "—";
+  dom.sysUserName.textContent = sess.user_name || "—";
+  dom.sysSyncStatus.textContent = sess.syncing
+    ? `${formatSyncPhase(sess.sync_phase)} (${sess.sync_done}/${sess.sync_total})`
+    : formatSyncPhase(sess.sync_phase || "idle");
+
+  dom.sysPlainHttpBanner.classList.toggle("hidden", !sess.awaiting_plain_http);
+
+  if (state.profiles.length > 0) {
+    dom.sysProfilesList.innerHTML = state.profiles
+      .map(
+        (prof) =>
+          `<button class="key xs profile-chip" type="button" data-url="${escHtml(prof.base_url)}" data-user="${escHtml(
+            prof.user_name
+          )}" data-plain="${prof.uses_plain_http ? "1" : "0"}">${escHtml(prof.name || prof.user_name)}</button>`
+      )
+      .join("");
+  } else {
+    dom.sysProfilesList.innerHTML = "";
+  }
+
+  // Sleep Timer
+  const st = state.snapshot.sleep_timer || {};
+  if (st.mode === "off") {
+    dom.sleepReadout.textContent = "Off";
+  } else if (st.mode === "time") {
+    dom.sleepReadout.textContent = `${fmtSec(st.remaining_seconds)}${st.fading ? " · Fading" : ""}`;
+  } else if (st.mode === "end_of_song") {
+    dom.sleepReadout.textContent = "End of track";
+  } else {
+    dom.sleepReadout.textContent = String(st.mode || "Off").replaceAll("_", " ");
+  }
+
+  // Scrobbling
+  const scr = state.snapshot.scrobble || {};
+  dom.scrobbleEnabled.textContent = scr.enabled ? "Enabled" : "Disabled";
+  dom.scrobblePrivate.textContent = scr.private_mode ? "Yes" : "No";
+  dom.scrobblePending.textContent = String(scr.pending_count ?? 0);
+  if (scr.error && scr.error.detail) {
+    dom.scrobbleError.textContent = scr.error.detail;
+    dom.scrobbleErrorRow.classList.remove("hidden");
+  } else {
+    dom.scrobbleErrorRow.classList.add("hidden");
+  }
+
+  // Remote Connection
+  dom.sysConnUrl.textContent = state.config.serverUrl;
+  dom.sysConnToken.textContent = state.config.token ? "Set" : "None";
+}
+
+function renderAll() {
+  renderStatusStrip();
+  renderDeck();
+  renderQueue();
+  renderAudioDsp();
+  renderSystem();
+}
+
+// Equalizer Bank Setup
+function initEqBank() {
+  const preampHtml = `
+    <div class="eq-band preamp">
+      <span class="eq-db mono-num" data-eq-val="preamp">0.0</span>
+      <div class="eq-fader-wrap">
+        <input class="eq-fader" type="range" min="-12" max="12" step="0.5" value="0" data-eq-band="preamp" aria-label="EQ Preamp">
+      </div>
+      <span class="eq-freq">Pre</span>
+    </div>
+  `;
+  const bandsHtml = EQ_BAND_LABELS.map(
+    (label, idx) => `
+      <div class="eq-band">
+        <span class="eq-db mono-num" data-eq-val="${idx}">0.0</span>
+        <div class="eq-fader-wrap">
+          <input class="eq-fader" type="range" min="-12" max="12" step="0.5" value="0" data-eq-band="${idx}" aria-label="EQ ${label} Hz">
+        </div>
+        <span class="eq-freq">${label}</span>
+      </div>
+    `
+  ).join("");
+  dom.eqBank.innerHTML = preampHtml + bandsHtml;
+}
+
+// Library Rendering & Navigation
+function renderSongList(songs) {
+  if (!songs || songs.length === 0) {
+    return `<div class="empty-state">No tracks found.</div>`;
+  }
+  return `
+    <div class="list-frame">
+      ${songs
+        .map(
+          (s, idx) => `
+        <div class="list-row" data-song-id="${escHtml(s.id)}">
+          <span class="row-num mono-num">${s.track_number > 0 ? s.track_number : idx + 1}</span>
+          <div class="row-main" data-lib-action="play-song" data-song-index="${idx}">
+            <div class="row-title">${escHtml(s.title)}</div>
+            <div class="row-sub">${escHtml(s.artist_name)}${s.album_name ? ` — ${escHtml(s.album_name)}` : ""}</div>
+          </div>
+          <div class="row-actions">
+            <span class="row-dur mono-num">${fmtTimeMs(s.duration_ms)}</span>
+            <button class="key xs" type="button" data-lib-action="next-song" title="Play next">+ Next</button>
+            <button class="key xs" type="button" data-lib-action="append-song" title="Append to queue">+ Queue</button>
+          </div>
+        </div>
+      `
+        )
+        .join("")}
+    </div>
+  `;
+}
+
+function renderAlbumGrid(albums) {
+  if (!albums || albums.length === 0) {
+    return `<div class="empty-state">No albums found.</div>`;
+  }
+  return `
+    <div class="album-grid">
+      ${albums
+        .map((a) => {
+          const cover = api.coverUrl(a.cover_art_id, 256);
+          return `
+            <button class="album-card" type="button" data-lib-action="open-album" data-id="${escHtml(a.id)}">
+              ${
+                cover
+                  ? `<img class="album-card-cover" src="${escHtml(cover)}" alt="" loading="lazy">`
+                  : `<div class="album-card-cover"></div>`
+              }
+              <div class="album-card-title">${escHtml(a.name)}</div>
+              <div class="album-card-sub">${escHtml(a.artist_name || "")}${a.year > 0 ? ` · ${a.year}` : ""}</div>
+            </button>
+          `;
+        })
+        .join("")}
+    </div>
+  `;
+}
+
+let currentSongsContext = [];
+let libObserver = null;
+let libLoadSeq = 0;
+
+const LIB_PAGE_LIMITS = {
+  home: 20,
+  albums: 60,
+  artists: 100,
+  playlists: 100,
+  search: 30,
+};
+
+function disconnectLibObserver() {
+  if (libObserver) {
+    libObserver.disconnect();
+    libObserver = null;
+  }
+}
+
+function resetLibPage(mode) {
+  state.libPage = {
+    mode,
+    offset: 0,
+    totalCount: null,
+    items: [],
+    searchArtists: [],
+    searchAlbums: [],
+    searchSongs: [],
+    loading: false,
+    hasMore: false,
+  };
+}
+
+function appendUniqueById(target, incoming) {
+  const seen = new Set(target.map((x) => x.id));
+  for (const item of incoming || []) {
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    target.push(item);
+  }
+}
+
+function renderLibFooter() {
+  const lp = state.libPage;
+  if (lp.mode === "search") {
+    if (!lp.hasMore) return "";
+    const count = lp.searchArtists.length + lp.searchAlbums.length + lp.searchSongs.length;
+    return `
+      <div class="lib-footer">
+        <span class="mono-num">Showing ${count} results</span>
+        <button id="btn-lib-more" class="key sm" type="button"${lp.loading ? " disabled" : ""}>${
+          lp.loading ? "Loading..." : "Load more"
+        }</button>
+      </div>
+      <div id="lib-scroll-sentinel" class="lib-scroll-sentinel" aria-hidden="true"></div>
+    `;
+  }
+
+  const count = lp.items.length;
+  if (count === 0) return "";
+  const countText =
+    lp.totalCount !== null ? `Showing ${count} of ${lp.totalCount}` : `Showing ${count}`;
+  return `
+    <div class="lib-footer">
+      <span class="mono-num">${countText}</span>
+      ${
+        lp.hasMore
+          ? `<button id="btn-lib-more" class="key sm" type="button"${lp.loading ? " disabled" : ""}>${
+              lp.loading ? "Loading..." : "Load more"
+            }</button>`
+          : ""
+      }
+    </div>
+    ${lp.hasMore ? `<div id="lib-scroll-sentinel" class="lib-scroll-sentinel" aria-hidden="true"></div>` : ""}
+  `;
+}
+
+function observeLibSentinel() {
+  disconnectLibObserver();
+  if (!state.libPage.hasMore || state.libView !== "list") return;
+  const sentinel = dom.libContent.querySelector("#lib-scroll-sentinel");
+  if (!sentinel || !("IntersectionObserver" in window)) return;
+  const rackBody = dom.libContent.closest(".rack-body");
+  libObserver = new IntersectionObserver(
+    (entries) => {
+      if (entries.some((e) => e.isIntersecting)) {
+        loadMoreLibrary();
+      }
+    },
+    { root: rackBody || null, rootMargin: "160px" }
+  );
+  libObserver.observe(sentinel);
+}
+
+function renderPaginatedLibrary({ preserveScroll = false } = {}) {
+  const rackBody = dom.libContent.closest(".rack-body");
+  const prevScroll = preserveScroll && rackBody ? rackBody.scrollTop : 0;
+  const lp = state.libPage;
+  let html = "";
+
+  if (lp.mode === "search") {
+    currentSongsContext = lp.searchSongs;
+    if (lp.searchArtists.length > 0) {
+      html += `<div class="lib-section-label">Artists</div>`;
+      html += `<div class="preset-row">${lp.searchArtists
+        .map(
+          (ar) =>
+            `<button class="key sm" type="button" data-lib-action="open-artist" data-id="${escHtml(ar.id)}">${escHtml(
+              ar.name
+            )}</button>`
+        )
+        .join("")}</div>`;
     }
-
-    document.querySelectorAll(".sleep-btn").forEach((btn) => {
-      const val = btn.dataset.sleep;
-      const active =
-        (val === "off" && sleepMode === "off") ||
-        (val === sleepMode) ||
-        (sleepMode === "time" && Number(val) === Number(sleep.last_minutes));
-      btn.classList.toggle("active", active);
-    });
-
-    eqToggle.checked = Boolean(eq.enabled);
-    if (eq.current_preset && eqPreset.options.length > 0) {
-      eqPreset.value = eq.current_preset;
+    if (lp.searchAlbums.length > 0) {
+      html += `<div class="lib-section-label">Albums</div>`;
+      html += renderAlbumGrid(lp.searchAlbums);
     }
-
-    const rgMode = rg.mode || "off";
-    document.querySelectorAll(".rg-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.rg === rgMode);
-    });
-
-    const isOffline = offline.kind === "manual" || offline.kind === "automatic";
-    offlineToggle.checked = offline.kind === "manual";
-    offlineStatus.textContent = isOffline ? `Offline (${offline.kind})` : "Online";
-  }
-
-  function renderAll() {
-    renderNowPlaying();
-    renderQueue();
-    renderAudio();
-  }
-
-  // Helpers
-  function escapeHtml(str) {
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  function makeIconBtn(label, title, onClick) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "icon-btn";
-    btn.textContent = label;
-    btn.title = title;
-    btn.setAttribute("aria-label", title);
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      onClick();
-    });
-    return btn;
-  }
-
-  function makeActionBtn(label, title, onClick) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "btn secondary small";
-    btn.textContent = label;
-    btn.title = title;
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      onClick();
-    });
-    return btn;
-  }
-
-  // Queue actions for songs / albums / playlists
-  function queueSong(songId, mode) {
-    if (mode === "play") {
-      return api("/api/v1/queue/play", {
-        method: "POST",
-        body: JSON.stringify({ song_ids: [songId], start: 0 }),
-      });
+    if (lp.searchSongs.length > 0) {
+      html += `<div class="lib-section-label">Songs</div>`;
+      html += renderSongList(lp.searchSongs);
     }
-    if (mode === "next") {
-      return api("/api/v1/queue/play-next", {
-        method: "POST",
-        body: JSON.stringify({ song_ids: [songId] }),
-      });
-    }
-    return api("/api/v1/queue/append", {
-      method: "POST",
-      body: JSON.stringify({ song_ids: [songId] }),
-    });
-  }
-
-  async function queueAlbum(albumId, mode, preloadedSongs = null) {
-    let songs = preloadedSongs;
-    if (!songs) {
-      const detail = await api(`/api/v1/library/albums/${encodeURIComponent(albumId)}`);
-      songs = detail.songs || [];
-    }
-    const songIds = songs.map((s) => s.id);
-    if (songIds.length === 0) {
-      showToast("Album has no songs");
+    if (!html) {
+      dom.libContent.innerHTML = `<div class="empty-state">No results for "${escHtml(state.searchQuery)}".</div>`;
+      disconnectLibObserver();
       return;
     }
-    if (mode === "play") {
-      await api("/api/v1/queue/play", {
-        method: "POST",
-        body: JSON.stringify({ song_ids: songIds, start: 0 }),
-      });
-    } else if (mode === "next") {
-      await api("/api/v1/queue/play-next", {
-        method: "POST",
-        body: JSON.stringify({ song_ids: songIds }),
-      });
-    } else {
-      await api("/api/v1/queue/append", {
-        method: "POST",
-        body: JSON.stringify({ song_ids: songIds }),
-      });
+    dom.libContent.innerHTML = html + renderLibFooter();
+  } else if (lp.mode === "home") {
+    if (lp.items.length === 0) {
+      dom.libContent.innerHTML = `<div class="empty-state">No albums found.</div>`;
+      disconnectLibObserver();
+      return;
     }
-  }
-
-  function queuePlaylist(playlistId, mode) {
-    if (mode === "play") {
-      return api(`/api/v1/playlists/${encodeURIComponent(playlistId)}/play`, {
-        method: "POST",
-        body: JSON.stringify({ start: 0 }),
-      });
+    dom.libContent.innerHTML = renderAlbumGrid(lp.items) + renderLibFooter();
+  } else if (lp.mode === "albums") {
+    dom.libContent.innerHTML = renderAlbumGrid(lp.items) + renderLibFooter();
+  } else if (lp.mode === "artists") {
+    if (lp.items.length === 0) {
+      dom.libContent.innerHTML = `<div class="empty-state">No artists found.</div>`;
+      disconnectLibObserver();
+      return;
     }
-    return api(`/api/v1/playlists/${encodeURIComponent(playlistId)}/queue`, {
-      method: "POST",
-      body: JSON.stringify({ next: mode === "next" }),
-    });
-  }
-
-  function makeSongRow(song, index = null) {
-    const row = document.createElement("div");
-    row.className = "list-row";
-    const main = document.createElement("div");
-    main.className = "row-main";
-    main.innerHTML = `
-      <div class="row-title">${index !== null ? `${index + 1}. ` : ""}${escapeHtml(song.title || "Unknown")}</div>
-      <div class="row-sub">${escapeHtml(song.artist_name || "")}${song.album_name ? " • " + escapeHtml(song.album_name) : ""}${song.duration_ms ? " • " + formatMs(song.duration_ms) : ""}</div>
+    dom.libContent.innerHTML = `
+      <div class="list-frame">
+        ${lp.items
+          .map(
+            (ar, idx) => `
+          <div class="list-row">
+            <span class="row-num mono-num">${idx + 1}</span>
+            <div class="row-main" data-lib-action="open-artist" data-id="${escHtml(ar.id)}">
+              <div class="row-title">${escHtml(ar.name)}</div>
+              <div class="row-sub">${ar.album_count} album${ar.album_count === 1 ? "" : "s"}</div>
+            </div>
+            <div class="row-actions">
+              <button class="key xs" type="button" data-lib-action="open-artist" data-id="${escHtml(ar.id)}">Open</button>
+            </div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+      ${renderLibFooter()}
     `;
-    main.addEventListener("click", () => {
-      queueSong(song.id, "play").catch((e) => showToast(e.message));
-    });
-
-    const actions = document.createElement("div");
-    actions.className = "row-actions";
-    actions.append(
-      makeActionBtn("▶", "Play Now", () => queueSong(song.id, "play").catch((e) => showToast(e.message))),
-      makeActionBtn("Next", "Play Next", () => queueSong(song.id, "next").then(() => showToast("Queued next")).catch((e) => showToast(e.message))),
-      makeActionBtn("+Q", "Append to Queue", () => queueSong(song.id, "append").then(() => showToast("Appended")).catch((e) => showToast(e.message))),
-    );
-    row.append(main, actions);
-    return row;
-  }
-
-  function makeAlbumRow(album) {
-    const row = document.createElement("div");
-    row.className = "list-row";
-    if (album.cover_art_id) {
-      const img = document.createElement("img");
-      img.className = "thumb";
-      img.src = coverUrl(album.cover_art_id, 128);
-      img.alt = "";
-      row.appendChild(img);
+  } else if (lp.mode === "playlists") {
+    if (lp.items.length === 0) {
+      dom.libContent.innerHTML = `<div class="empty-state">No playlists found.</div>`;
+      disconnectLibObserver();
+      return;
     }
-    const main = document.createElement("div");
-    main.className = "row-main";
-    main.innerHTML = `
-      <div class="row-title">${escapeHtml(album.name || "Unknown album")}</div>
-      <div class="row-sub">${escapeHtml(album.artist_name || "")}${album.year ? " • " + album.year : ""}</div>
+    dom.libContent.innerHTML = `
+      <div class="list-frame">
+        ${lp.items
+          .map(
+            (pl, idx) => `
+          <div class="list-row">
+            <span class="row-num mono-num">${idx + 1}</span>
+            <div class="row-main" data-lib-action="open-playlist" data-id="${escHtml(pl.id)}">
+              <div class="row-title">${escHtml(pl.name)}</div>
+              <div class="row-sub">${pl.song_count} tracks · ${fmtTimeMs(pl.duration_ms)}</div>
+            </div>
+            <div class="row-actions">
+              <button class="key xs" type="button" data-lib-action="play-playlist" data-id="${escHtml(pl.id)}">Play</button>
+              <button class="key xs" type="button" data-lib-action="queue-playlist" data-id="${escHtml(pl.id)}">+ Queue</button>
+            </div>
+          </div>
+        `
+          )
+          .join("")}
+      </div>
+      ${renderLibFooter()}
     `;
-    main.addEventListener("click", () => openAlbum(album.id));
-
-    const actions = document.createElement("div");
-    actions.className = "row-actions";
-    actions.append(
-      makeActionBtn("▶", "Play Now", () => queueAlbum(album.id, "play").catch((e) => showToast(e.message))),
-      makeActionBtn("Next", "Play Next", () => queueAlbum(album.id, "next").then(() => showToast("Queued next")).catch((e) => showToast(e.message))),
-      makeActionBtn("+Q", "Append to Queue", () => queueAlbum(album.id, "append").then(() => showToast("Appended")).catch((e) => showToast(e.message))),
-    );
-    row.append(main, actions);
-    return row;
   }
 
-  function makePlaylistRow(pl) {
-    const row = document.createElement("div");
-    row.className = "list-row";
-    const main = document.createElement("div");
-    main.className = "row-main";
-    main.innerHTML = `
-      <div class="row-title">${escapeHtml(pl.name || "Playlist")}</div>
-      <div class="row-sub">${pl.song_count || 0} songs${pl.owner ? " • " + escapeHtml(pl.owner) : ""}</div>
-    `;
-    main.addEventListener("click", () => openPlaylist(pl.id));
-
-    const actions = document.createElement("div");
-    actions.className = "row-actions";
-    actions.append(
-      makeActionBtn("▶", "Play Now", () => queuePlaylist(pl.id, "play").catch((e) => showToast(e.message))),
-      makeActionBtn("Next", "Play Next", () => queuePlaylist(pl.id, "next").then(() => showToast("Queued next")).catch((e) => showToast(e.message))),
-      makeActionBtn("+Q", "Append to Queue", () => queuePlaylist(pl.id, "append").then(() => showToast("Appended")).catch((e) => showToast(e.message))),
-    );
-    row.append(main, actions);
-    return row;
+  if (preserveScroll && rackBody) {
+    rackBody.scrollTop = prevScroll;
   }
+  observeLibSentinel();
+}
 
-  // Browse loading
-  async function loadBrowse() {
-    state.browseDetail = null;
-    browseHomeKinds.classList.toggle("hidden", state.browseSubtab !== "home" || Boolean(state.searchQuery));
-    browseContent.innerHTML = `<div class="muted-text">Loading...</div>`;
-
-    try {
-      if (state.searchQuery) {
-        const res = await api(`/api/v1/search?q=${encodeURIComponent(state.searchQuery)}`);
-        renderSearchResults(res);
-        return;
-      }
-
-      if (state.browseSubtab === "home") {
-        const home = await api(`/api/v1/library/home?kind=${encodeURIComponent(state.homeKind)}`);
-        const list = document.createElement("div");
-        list.className = "item-list";
-        (home.albums || []).forEach((a) => list.appendChild(makeAlbumRow(a)));
-        if (!home.albums || home.albums.length === 0) {
-          list.innerHTML = `<div class="muted-text">No albums found.</div>`;
-        }
-        browseContent.innerHTML = "";
-        browseContent.appendChild(list);
-      } else if (state.browseSubtab === "playlists") {
-        const page = await api("/api/v1/playlists?limit=200");
-        const list = document.createElement("div");
-        list.className = "item-list";
-        (page.items || []).forEach((p) => list.appendChild(makePlaylistRow(p)));
-        if (!page.items || page.items.length === 0) {
-          list.innerHTML = `<div class="muted-text">No playlists found.</div>`;
-        }
-        browseContent.innerHTML = "";
-        browseContent.appendChild(list);
-      } else if (state.browseSubtab === "radio") {
-        const stations = await api("/api/v1/radio");
-        const list = document.createElement("div");
-        list.className = "item-list";
-        (stations || []).forEach((st) => {
-          const row = document.createElement("div");
-          row.className = "list-row";
-          const main = document.createElement("div");
-          main.className = "row-main";
-          main.innerHTML = `
-            <div class="row-title">${escapeHtml(st.name || "Radio")}</div>
-            <div class="row-sub">${escapeHtml(st.stream_url || "")}</div>
-          `;
-          main.addEventListener("click", () => {
-            api(`/api/v1/radio/${encodeURIComponent(st.id)}/play`, { method: "POST" }).catch((e) => showToast(e.message));
-          });
-          const actions = document.createElement("div");
-          actions.className = "row-actions";
-          actions.appendChild(makeActionBtn("▶", "Play", () => {
-            api(`/api/v1/radio/${encodeURIComponent(st.id)}/play`, { method: "POST" }).catch((e) => showToast(e.message));
-          }));
-          row.append(main, actions);
-          list.appendChild(row);
-        });
-        if (!stations || stations.length === 0) {
-          list.innerHTML = `<div class="muted-text">No radio stations found.</div>`;
-        }
-        browseContent.innerHTML = "";
-        browseContent.appendChild(list);
-      }
-    } catch (err) {
-      browseContent.innerHTML = `<div class="muted-text">${escapeHtml(err.message)}</div>`;
-    }
-  }
-
-  function renderSearchResults(res) {
-    browseContent.innerHTML = "";
+async function fetchLibraryPage(mode, offset, seq, { force = false } = {}) {
+  const limit = LIB_PAGE_LIMITS[mode];
+  if (mode === "search") {
+    const res = await api.search(state.searchQuery, limit, offset);
+    if (seq !== libLoadSeq || state.libView !== "list") return;
     const artists = res.artists || [];
     const albums = res.albums || [];
     const songs = res.songs || [];
+    appendUniqueById(state.libPage.searchArtists, artists);
+    appendUniqueById(state.libPage.searchAlbums, albums);
+    appendUniqueById(state.libPage.searchSongs, songs);
+    state.libPage.offset = offset + limit;
+    state.libPage.hasMore =
+      artists.length === limit || albums.length === limit || songs.length === limit;
+    return;
+  }
 
-    if (artists.length === 0 && albums.length === 0 && songs.length === 0) {
-      browseContent.innerHTML = `<div class="muted-text">No results.</div>`;
+  if (mode === "home") {
+    const res = await api.home(state.homeKind, offset === 0 ? force : false, offset, limit);
+    if (seq !== libLoadSeq || state.libView !== "list") return;
+    const albums = res.albums || [];
+    if (offset === 0) state.libPage.items = [];
+    appendUniqueById(state.libPage.items, albums);
+    state.libPage.offset = offset + albums.length;
+    state.libPage.hasMore = albums.length === limit;
+    return;
+  }
+
+  const res =
+    mode === "albums"
+      ? await api.albums(offset, limit)
+      : mode === "artists"
+        ? await api.artists(offset, limit)
+        : await api.playlists(offset, limit);
+  if (seq !== libLoadSeq || state.libView !== "list") return;
+  const items = res.items || [];
+  const totalCount = typeof res.total_count === "number" ? res.total_count : null;
+  state.libPage.items = offset === 0 ? items : [...state.libPage.items, ...items];
+  state.libPage.totalCount = totalCount;
+  state.libPage.offset = offset + items.length;
+  state.libPage.hasMore =
+    items.length > 0 &&
+    (totalCount !== null ? state.libPage.items.length < totalCount : items.length === limit);
+}
+
+async function loadMoreLibrary() {
+  const lp = state.libPage;
+  if (lp.loading || !lp.hasMore || state.libView !== "list") return;
+  const mode = lp.mode;
+  if (!LIB_PAGE_LIMITS[mode]) return;
+
+  const seq = libLoadSeq;
+  lp.loading = true;
+  const moreBtn = dom.libContent.querySelector("#btn-lib-more");
+  if (moreBtn) {
+    moreBtn.disabled = true;
+    moreBtn.textContent = "Loading...";
+  }
+
+  try {
+    await fetchLibraryPage(mode, lp.offset, seq);
+    if (seq !== libLoadSeq || state.libView !== "list") return;
+    lp.loading = false;
+    renderPaginatedLibrary({ preserveScroll: true });
+  } catch (err) {
+    if (seq !== libLoadSeq) return;
+    lp.loading = false;
+    showToast(err.message);
+    if (moreBtn && moreBtn.isConnected) {
+      moreBtn.disabled = false;
+      moreBtn.textContent = "Load more";
+    }
+  }
+}
+
+async function loadLibraryView({ force = false } = {}) {
+  state.libView = "list";
+  state.libCurrentView = { type: "list" };
+  disconnectLibObserver();
+  const seq = ++libLoadSeq;
+
+  dom.libHomeKinds.classList.toggle("hidden", Boolean(state.searchQuery) || state.libSubtab !== "home");
+  dom.btnSearchClear.classList.toggle("hidden", !state.searchQuery);
+
+  try {
+    if (state.searchQuery) {
+      resetLibPage("search");
+      state.libPage.loading = true;
+      await fetchLibraryPage("search", 0, seq);
+      if (seq !== libLoadSeq || state.libView !== "list") return;
+      state.libPage.loading = false;
+      renderPaginatedLibrary();
       return;
     }
 
-    if (artists.length > 0) {
-      const h = document.createElement("h3");
-      h.className = "section-title";
-      h.textContent = "Artists";
-      const list = document.createElement("div");
-      list.className = "item-list";
-      artists.forEach((ar) => {
-        const row = document.createElement("div");
-        row.className = "list-row";
-        const main = document.createElement("div");
-        main.className = "row-main";
-        main.innerHTML = `
-          <div class="row-title">${escapeHtml(ar.name)}</div>
-          <div class="row-sub">${ar.album_count || 0} albums</div>
-        `;
-        main.addEventListener("click", () => openArtist(ar.id));
-        row.appendChild(main);
-        list.appendChild(row);
-      });
-      browseContent.append(h, list);
-    }
-
-    if (albums.length > 0) {
-      const h = document.createElement("h3");
-      h.className = "section-title";
-      h.textContent = "Albums";
-      const list = document.createElement("div");
-      list.className = "item-list";
-      albums.forEach((al) => list.appendChild(makeAlbumRow(al)));
-      browseContent.append(h, list);
-    }
-
-    if (songs.length > 0) {
-      const h = document.createElement("h3");
-      h.className = "section-title";
-      h.textContent = "Songs";
-      const list = document.createElement("div");
-      list.className = "item-list";
-      songs.forEach((s) => list.appendChild(makeSongRow(s)));
-      browseContent.append(h, list);
-    }
-  }
-
-  async function openAlbum(albumId) {
-    browseHomeKinds.classList.add("hidden");
-    browseContent.innerHTML = `<div class="muted-text">Loading...</div>`;
-    try {
-      const detail = await api(`/api/v1/library/albums/${encodeURIComponent(albumId)}`);
-      const album = detail.album || {};
-      const songs = detail.songs || [];
-      browseContent.innerHTML = "";
-
-      const header = document.createElement("div");
-      header.className = "detail-header";
-      header.appendChild(makeActionBtn("← Back", "Back", () => loadBrowse()));
-
-      if (album.cover_art_id) {
-        const img = document.createElement("img");
-        img.className = "detail-cover";
-        img.src = coverUrl(album.cover_art_id, 256);
-        img.alt = "";
-        header.appendChild(img);
+    if (state.libSubtab === "home") {
+      resetLibPage("home");
+      state.libPage.loading = true;
+      await fetchLibraryPage("home", 0, seq, { force });
+      if (seq !== libLoadSeq || state.libView !== "list") return;
+      state.libPage.loading = false;
+      renderPaginatedLibrary();
+    } else if (state.libSubtab === "albums" || state.libSubtab === "artists" || state.libSubtab === "playlists") {
+      resetLibPage(state.libSubtab);
+      state.libPage.loading = true;
+      await fetchLibraryPage(state.libSubtab, 0, seq);
+      if (seq !== libLoadSeq || state.libView !== "list") return;
+      state.libPage.loading = false;
+      renderPaginatedLibrary();
+    } else if (state.libSubtab === "radio") {
+      resetLibPage("radio");
+      const stations = await api.radio();
+      if (seq !== libLoadSeq || state.libView !== "list") return;
+      if (!stations || stations.length === 0) {
+        dom.libContent.innerHTML = `<div class="empty-state">No internet radio stations configured.</div>`;
+        return;
       }
-
-      const meta = document.createElement("div");
-      meta.className = "detail-meta";
-      meta.innerHTML = `<h2>${escapeHtml(album.name || "Album")}</h2><div class="muted-text">${escapeHtml(album.artist_name || "")}</div>`;
-      header.appendChild(meta);
-
-      const actions = document.createElement("div");
-      actions.className = "row-actions";
-      actions.append(
-        makeActionBtn("▶ Play", "Play Now", () => queueAlbum(album.id, "play", songs).catch((e) => showToast(e.message))),
-        makeActionBtn("Next", "Play Next", () => queueAlbum(album.id, "next", songs).then(() => showToast("Queued next")).catch((e) => showToast(e.message))),
-        makeActionBtn("+Q", "Append", () => queueAlbum(album.id, "append", songs).then(() => showToast("Appended")).catch((e) => showToast(e.message))),
-      );
-      header.appendChild(actions);
-
-      const list = document.createElement("div");
-      list.className = "item-list";
-      songs.forEach((s, i) => list.appendChild(makeSongRow(s, i)));
-
-      browseContent.append(header, list);
-    } catch (err) {
-      browseContent.innerHTML = `<div class="muted-text">${escapeHtml(err.message)}</div>`;
+      dom.libContent.innerHTML = `
+        <div class="list-frame">
+          ${stations
+            .map(
+              (st, idx) => `
+            <div class="list-row">
+              <span class="row-num mono-num">${idx + 1}</span>
+              <div class="row-main" data-lib-action="play-radio" data-id="${escHtml(st.id)}">
+                <div class="row-title">${escHtml(st.name)}</div>
+                <div class="row-sub mono-num">${escHtml(st.stream_url)}</div>
+              </div>
+              <div class="row-actions">
+                <button class="key xs" type="button" data-lib-action="play-radio" data-id="${escHtml(st.id)}">Play</button>
+              </div>
+            </div>
+          `
+            )
+            .join("")}
+        </div>
+      `;
     }
+  } catch (err) {
+    if (seq !== libLoadSeq) return;
+    state.libPage.loading = false;
+    dom.libContent.innerHTML = `<div class="empty-state">${escHtml(err.message)}</div>`;
   }
+}
 
-  async function openArtist(artistId) {
-    browseHomeKinds.classList.add("hidden");
-    browseContent.innerHTML = `<div class="muted-text">Loading...</div>`;
-    try {
-      const detail = await api(`/api/v1/library/artists/${encodeURIComponent(artistId)}`);
-      const artist = detail.artist || { name: "Artist" };
-      const albums = detail.albums || [];
-      browseContent.innerHTML = "";
+function renderDetailError(message) {
+  dom.libContent.innerHTML = `
+    <div class="toolbar">
+      <button class="key sm" type="button" data-lib-action="back">&lt; Back</button>
+    </div>
+    <div class="empty-state">${escHtml(message || "Failed to load details.")}</div>
+  `;
+}
 
-      const header = document.createElement("div");
-      header.className = "detail-header";
-      header.appendChild(makeActionBtn("← Back", "Back", () => loadBrowse()));
-      const meta = document.createElement("div");
-      meta.className = "detail-meta";
-      meta.innerHTML = `<h2>${escapeHtml(artist.name || "Artist")}</h2><div class="muted-text">${albums.length} albums</div>`;
-      header.appendChild(meta);
-
-      const list = document.createElement("div");
-      list.className = "item-list";
-      albums.forEach((a) => list.appendChild(makeAlbumRow(a)));
-      browseContent.append(header, list);
-    } catch (err) {
-      browseContent.innerHTML = `<div class="muted-text">${escapeHtml(err.message)}</div>`;
-    }
+async function openAlbumDetail(albumId, { push = true } = {}) {
+  if (push) {
+    state.libStack.push(state.libCurrentView || { type: "list" });
   }
+  state.libView = "detail";
+  state.libCurrentView = { type: "album", id: albumId };
+  disconnectLibObserver();
 
-  async function openPlaylist(playlistId) {
-    browseHomeKinds.classList.add("hidden");
-    browseContent.innerHTML = `<div class="muted-text">Loading...</div>`;
-    try {
-      const detail = await api(`/api/v1/playlists/${encodeURIComponent(playlistId)}`);
-      const pl = detail.playlist || {};
-      const songs = detail.songs || [];
-      browseContent.innerHTML = "";
-
-      const header = document.createElement("div");
-      header.className = "detail-header";
-      header.appendChild(makeActionBtn("← Back", "Back", () => loadBrowse()));
-
-      const meta = document.createElement("div");
-      meta.className = "detail-meta";
-      meta.innerHTML = `<h2>${escapeHtml(pl.name || "Playlist")}</h2><div class="muted-text">${songs.length} songs</div>`;
-      header.appendChild(meta);
-
-      const actions = document.createElement("div");
-      actions.className = "row-actions";
-      actions.append(
-        makeActionBtn("▶ Play", "Play Now", () => queuePlaylist(pl.id, "play").catch((e) => showToast(e.message))),
-        makeActionBtn("Next", "Play Next", () => queuePlaylist(pl.id, "next").then(() => showToast("Queued next")).catch((e) => showToast(e.message))),
-        makeActionBtn("+Q", "Append", () => queuePlaylist(pl.id, "append").then(() => showToast("Appended")).catch((e) => showToast(e.message))),
-      );
-      header.appendChild(actions);
-
-      const list = document.createElement("div");
-      list.className = "item-list";
-      songs.forEach((s, i) => list.appendChild(makeSongRow(s, i)));
-
-      browseContent.append(header, list);
-    } catch (err) {
-      browseContent.innerHTML = `<div class="muted-text">${escapeHtml(err.message)}</div>`;
-    }
+  try {
+    const res = await api.albumDetail(albumId);
+    const album = res.album;
+    const songs = res.songs || [];
+    currentSongsContext = songs;
+    const cover = api.coverUrl(album.cover_art_id, 256);
+    dom.libContent.innerHTML = `
+      <div class="toolbar">
+        <button class="key sm" type="button" data-lib-action="back">&lt; Back</button>
+        <div class="toolbar-actions">
+          <button class="key sm signal-active" type="button" data-lib-action="play-all">Play all</button>
+          <button class="key sm" type="button" data-lib-action="shuffle-all">Shuffle</button>
+          <button class="key sm" type="button" data-lib-action="append-all">+ Queue</button>
+        </div>
+      </div>
+      <div class="detail-banner">
+        ${cover ? `<img class="detail-cover" src="${escHtml(cover)}" alt="">` : `<div class="detail-cover"></div>`}
+        <div class="detail-info">
+          <div class="np-title">${escHtml(album.name)}</div>
+          <div class="np-artist">${escHtml(album.artist_name)}</div>
+          <div class="np-album mono-num">${album.year > 0 ? `${album.year} · ` : ""}${songs.length} tracks · ${fmtTimeMs(album.duration_ms)}</div>
+        </div>
+      </div>
+      ${renderSongList(songs)}
+    `;
+  } catch (err) {
+    renderDetailError(err.message);
   }
+}
 
-  // WebSocket & Initial Sync
-  function applyWsEvent(msg) {
-    if (!msg || !msg.event) return;
-    const { event, data } = msg;
-    switch (event) {
-      case "snapshot":
-        state.snapshot = data;
-        state.lastSyncAtMs = Date.now();
-        renderAll();
-        break;
-      case "player":
-        state.snapshot.player = data;
-        state.lastSyncAtMs = Date.now();
-        renderNowPlaying();
+async function openArtistDetail(artistId, { push = true } = {}) {
+  if (push) {
+    state.libStack.push(state.libCurrentView || { type: "list" });
+  }
+  state.libView = "detail";
+  state.libCurrentView = { type: "artist", id: artistId };
+  disconnectLibObserver();
+
+  try {
+    const res = await api.artistDetail(artistId);
+    const artist = res.artist;
+    const albums = res.albums || [];
+    const bio =
+      ((res.info && ((res.info.info && res.info.info.biography) || res.info.biography)) || "").trim();
+    dom.libContent.innerHTML = `
+      <div class="toolbar">
+        <button class="key sm" type="button" data-lib-action="back">&lt; Back</button>
+        <span class="section-title">${escHtml((artist && artist.name) || "Artist")}</span>
+      </div>
+      ${bio ? `<div class="artist-bio">${escHtml(bio)}</div>` : ""}
+      ${renderAlbumGrid(albums)}
+    `;
+  } catch (err) {
+    renderDetailError(err.message);
+  }
+}
+
+async function openPlaylistDetail(playlistId, { push = true } = {}) {
+  if (push) {
+    state.libStack.push(state.libCurrentView || { type: "list" });
+  }
+  state.libView = "detail";
+  state.libCurrentView = { type: "playlist", id: playlistId };
+  disconnectLibObserver();
+
+  try {
+    const res = await api.playlistDetail(playlistId);
+    const pl = res.playlist;
+    const songs = res.songs || [];
+    currentSongsContext = songs;
+    dom.libContent.innerHTML = `
+      <div class="toolbar">
+        <button class="key sm" type="button" data-lib-action="back">&lt; Back</button>
+        <div class="toolbar-actions">
+          <button class="key sm signal-active" type="button" data-lib-action="play-playlist" data-id="${escHtml(pl.id)}">Play all</button>
+          <button class="key sm" type="button" data-lib-action="shuffle-all">Shuffle</button>
+          <button class="key sm" type="button" data-lib-action="queue-playlist" data-id="${escHtml(pl.id)}">+ Queue</button>
+        </div>
+      </div>
+      <div class="detail-banner">
+        <div class="detail-info">
+          <div class="np-title">${escHtml(pl.name)}</div>
+          <div class="np-album mono-num">${songs.length} tracks · ${fmtTimeMs(pl.duration_ms)}</div>
+        </div>
+      </div>
+      ${renderSongList(songs)}
+    `;
+  } catch (err) {
+    renderDetailError(err.message);
+  }
+}
+
+// WebSocket & Bootstrap
+function handleWsEvent(msg) {
+  if (!msg || !msg.event) return;
+  const { event, data } = msg;
+  switch (event) {
+    case "snapshot":
+      state.snapshot = { ...state.snapshot, ...data };
+      state.lastSyncAtMs = Date.now();
+      renderAll();
+      break;
+    case "session":
+      state.snapshot.session = data;
+      renderSystem();
+      break;
+    case "player": {
+      const prev = state.snapshot.player || {};
+      state.snapshot.player = data;
+      state.lastSyncAtMs = Date.now();
+      renderStatusStrip();
+      renderDeck();
+      if (
+        !data ||
+        prev.current_entry_id !== data.current_entry_id ||
+        prev.queue_index !== data.queue_index
+      ) {
         renderQueue();
-        renderAudio();
-        break;
-      case "stream_info":
-        state.snapshot.stream_info = data;
-        renderNowPlaying();
-        break;
-      case "play_began":
-        state.snapshot.player.song = data;
-        state.snapshot.player.position_ms = 0;
+      }
+      break;
+    }
+    case "play_began":
+      if (data) state.snapshot.player.song = data;
+      state.snapshot.player.playing = true;
+      state.lastSyncAtMs = Date.now();
+      renderDeck();
+      break;
+    case "play_ended":
+      state.snapshot.player.playing = false;
+      renderDeck();
+      break;
+    case "seeked":
+      if (data && typeof data.position_ms === "number") {
+        state.snapshot.player.position_ms = data.position_ms;
         state.lastSyncAtMs = Date.now();
-        renderNowPlaying();
-        break;
-      case "play_ended":
-        state.snapshot.player.playing = false;
-        renderNowPlaying();
-        break;
-      case "seeked":
-        if (data && typeof data.position_ms === "number") {
-          state.snapshot.player.position_ms = data.position_ms;
-          state.lastSyncAtMs = Date.now();
-          renderSeek();
-        }
-        break;
-      case "queue":
-        if (data && Array.isArray(data.entries)) {
-          state.snapshot.queue = data.entries;
-          renderQueue();
-        }
-        break;
-      case "equalizer":
-        state.snapshot.equalizer = data;
-        renderAudio();
-        break;
-      case "replay_gain":
-        state.snapshot.replay_gain = data;
-        renderAudio();
-        break;
-      case "sleep_timer":
-        state.snapshot.sleep_timer = data;
-        renderAudio();
-        break;
-      case "sleep_timer_finished":
-        state.snapshot.sleep_timer = { mode: "off", remaining_seconds: 0 };
-        renderAudio();
-        break;
-      case "offline":
-        state.snapshot.offline = data;
-        renderAudio();
-        break;
-      default:
-        break;
+        renderProgress();
+      }
+      break;
+    case "stream_info":
+      state.snapshot.stream_info = data;
+      renderStatusStrip();
+      break;
+    case "queue":
+      state.snapshot.queue = (data && data.entries) || [];
+      renderQueue();
+      break;
+    case "equalizer":
+      state.snapshot.equalizer = data;
+      renderAudioDsp();
+      break;
+    case "replay_gain":
+      state.snapshot.replay_gain = data;
+      renderAudioDsp();
+      break;
+    case "sleep_timer":
+      state.snapshot.sleep_timer = data;
+      renderSystem();
+      break;
+    case "sleep_timer_finished":
+      state.snapshot.sleep_timer = { mode: "off", remaining_seconds: 0, fading: false };
+      renderSystem();
+      break;
+    case "scrobble":
+      state.snapshot.scrobble = data;
+      renderSystem();
+      break;
+    case "library_changed":
+      if (state.activeTab === "library" && state.libView === "list") {
+        loadLibraryView();
+      }
+      break;
+    case "notice":
+      if (data && data.detail) showToast(data.detail);
+      break;
+    default:
+      break;
+  }
+}
+
+async function refreshSnapshot() {
+  try {
+    const snap = await api.status();
+    state.snapshot = { ...state.snapshot, ...snap };
+    state.lastSyncAtMs = Date.now();
+    state.httpConnected = true;
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+      setConnStatus("ok", "Connected (HTTP)");
+    }
+    renderAll();
+  } catch (err) {
+    state.httpConnected = false;
+    if (err instanceof ApiError && err.status === 401) {
+      setConnStatus("err", "Auth required");
+      openAuthModal("Invalid or missing Bearer token");
+    } else {
+      setConnStatus("err", "Offline");
     }
   }
+}
 
-  async function loadEqPresets() {
-    try {
-      const res = await api("/api/v1/equalizer");
-      state.eqPresets = res.presets || [];
-      eqPreset.innerHTML = "";
-      const customOpt = document.createElement("option");
-      customOpt.value = "";
-      customOpt.textContent = "Custom";
-      eqPreset.appendChild(customOpt);
-      state.eqPresets.forEach((p) => {
-        const opt = document.createElement("option");
-        opt.value = p.id;
-        opt.textContent = p.name;
-        eqPreset.appendChild(opt);
-      });
-      if (res.state) {
-        state.snapshot.equalizer = res.state;
-        renderAudio();
-      }
-    } catch {
-      // Ignore if not connected yet
+function startPolling() {
+  if (state.pollTimer) return;
+  state.pollTimer = setInterval(() => {
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+      refreshSnapshot();
     }
+  }, 2000);
+}
+
+function stopPolling() {
+  if (state.pollTimer) {
+    clearInterval(state.pollTimer);
+    state.pollTimer = null;
   }
+}
 
-  function connectWs() {
-    clearTimeout(state.wsTimer);
-    if (state.ws) {
-      try {
-        state.ws.onclose = null;
-        state.ws.close();
-      } catch {
-        // ignore
+function syncAfterCommand(promise) {
+  return promise
+    .then(() => {
+      if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+        setTimeout(refreshSnapshot, 120);
       }
-    }
+    })
+    .catch((e) => showToast(e.message));
+}
 
-    setConnStatus("connecting", "Connecting...");
-    let wsBase;
-    try {
-      const u = new URL(state.config.serverUrl);
-      u.protocol = u.protocol === "https:" ? "wss:" : "ws:";
-      u.pathname = "/api/v1/ws";
-      if (state.config.token) {
-        u.searchParams.set("token", state.config.token);
-      }
-      wsBase = u.toString();
-    } catch {
-      setConnStatus("disconnected", "Invalid URL");
+function disconnectWs() {
+  clearTimeout(state.wsTimer);
+  state.wsTimer = null;
+  if (state.ws) {
+    state.ws.close();
+    state.ws = null;
+  }
+}
+
+function handleWsUnavailable() {
+  if (state.httpConnected) {
+    setConnStatus("ok", "Connected (HTTP)");
+    startPolling();
+  } else {
+    setConnStatus("err", "Offline");
+  }
+  if (!state.wsTimer) {
+    scheduleWsReconnect();
+  }
+}
+
+function connectWs() {
+  disconnectWs();
+  if (!state.httpConnected) {
+    setConnStatus("warn", "Connecting");
+  }
+  state.ws = api.openWebSocket({
+    onOpen: () => {
+      stopPolling();
+      state.wsBackoffMs = 1000;
+      setConnStatus("ok", "Connected");
+    },
+    onEvent: handleWsEvent,
+    onClose: handleWsUnavailable,
+    onError: handleWsUnavailable,
+  });
+}
+
+function scheduleWsReconnect() {
+  clearTimeout(state.wsTimer);
+  const delay = state.wsBackoffMs;
+  state.wsBackoffMs = Math.min(15000, Math.round(state.wsBackoffMs * 1.5));
+  state.wsTimer = setTimeout(() => {
+    connectWs();
+  }, delay);
+}
+
+async function loadAuxiliaryData() {
+  try {
+    const [ao, eq, profs] = await Promise.all([
+      api.getAudioDevices().catch(() => null),
+      api.getEqualizer().catch(() => null),
+      api.getProfiles().catch(() => null),
+    ]);
+    if (ao) state.audioOutput = ao;
+    if (eq && eq.presets) state.eqPresets = eq.presets;
+    if (profs && profs.profiles) state.profiles = profs.profiles;
+    renderStatusStrip();
+    renderAudioDsp();
+    renderSystem();
+  } catch {
+    // Non-fatal
+  }
+}
+
+async function bootstrap() {
+  applyTheme(state.theme);
+  initEqBank();
+  renderAll();
+  setConnStatus("warn", "Checking");
+
+  try {
+    const health = await api.health();
+    if (health && health.auth_required && !state.config.token) {
+      setConnStatus("err", "Auth required");
+      openAuthModal();
       return;
     }
-
-    const ws = new WebSocket(wsBase);
-    state.ws = ws;
-
-    ws.onopen = () => {
-      state.wsBackoffMs = 1000;
-      setConnStatus("connected", "Connected");
-      loadEqPresets();
-      if (state.activeTab === "browse") {
-        loadBrowse();
-      }
-    };
-
-    ws.onmessage = (ev) => {
-      try {
-        const msg = JSON.parse(ev.data);
-        applyWsEvent(msg);
-      } catch {
-        // ignore malformed frame
-      }
-    };
-
-    ws.onerror = () => {
-      // Check health/status to distinguish auth failure
-      api("/api/v1/status").catch(() => {});
-    };
-
-    ws.onclose = () => {
-      if (state.connStatus !== "unauthorized") {
-        setConnStatus("disconnected", "Disconnected");
-      }
-      const delay = state.wsBackoffMs;
-      state.wsBackoffMs = Math.min(state.wsBackoffMs * 2, 15000);
-      state.wsTimer = setTimeout(connectWs, delay);
-    };
+  } catch {
+    setConnStatus("err", "Offline");
+    showToast("Server unreachable");
+    return;
   }
 
-  // Event listeners: Tabs
-  document.querySelectorAll(".tab-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const tab = btn.dataset.tab;
-      state.activeTab = tab;
-      document.querySelectorAll(".tab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      document.querySelectorAll(".tab-panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${tab}`));
-      if (tab === "browse" && !browseContent.hasChildNodes()) {
-        loadBrowse();
-      }
-    });
-  });
-
-  // Connection popover
-  connBtn.addEventListener("click", () => {
-    inputServerUrl.value = state.config.serverUrl;
-    inputToken.value = state.config.token;
-    connPopover.classList.remove("hidden");
-    connBtn.setAttribute("aria-expanded", "true");
-  });
-
-  function closePopover() {
-    connPopover.classList.add("hidden");
-    connBtn.setAttribute("aria-expanded", "false");
-  }
-
-  connClose.addEventListener("click", closePopover);
-  connPopover.addEventListener("click", (e) => {
-    if (e.target === connPopover) closePopover();
-  });
-
-  connReset.addEventListener("click", () => {
-    localStorage.removeItem(STORAGE_URL_KEY);
-    localStorage.removeItem(STORAGE_TOKEN_KEY);
-    state.config = { serverUrl: defaultServerUrl(), token: "" };
-    inputServerUrl.value = state.config.serverUrl;
-    inputToken.value = "";
-    closePopover();
-    connectWs();
-  });
-
-  connForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const url = inputServerUrl.value.trim().replace(/\/+$/, "");
-    const token = inputToken.value.trim();
-    localStorage.setItem(STORAGE_URL_KEY, url);
-    localStorage.setItem(STORAGE_TOKEN_KEY, token);
-    state.config = { serverUrl: url, token };
-    closePopover();
-    connectWs();
-  });
-
-  // Now Playing controls
-  btnPrev.addEventListener("click", () => api("/api/v1/player/previous", { method: "POST" }).catch((e) => showToast(e.message)));
-  btnPlayPause.addEventListener("click", () => api("/api/v1/player/toggle", { method: "POST" }).catch((e) => showToast(e.message)));
-  btnNext.addEventListener("click", () => api("/api/v1/player/next", { method: "POST" }).catch((e) => showToast(e.message)));
-  btnStop.addEventListener("click", () => api("/api/v1/player/stop", { method: "POST" }).catch((e) => showToast(e.message)));
-
-  seekSlider.addEventListener("pointerdown", () => {
-    state.isSeeking = true;
-  });
-  seekSlider.addEventListener("input", () => {
-    timeElapsed.textContent = formatMs(Number(seekSlider.value));
-  });
-  seekSlider.addEventListener("change", () => {
-    const pos = Math.round(Number(seekSlider.value));
-    state.isSeeking = false;
-    state.snapshot.player.position_ms = pos;
+  try {
+    const snap = await api.status();
+    state.snapshot = { ...state.snapshot, ...snap };
     state.lastSyncAtMs = Date.now();
-    api("/api/v1/player/seek", {
-      method: "POST",
-      body: JSON.stringify({ position_ms: pos }),
-    }).catch((e) => showToast(e.message));
+    state.httpConnected = true;
+    closeAuthModal();
+    renderAll();
+    connectWs();
+    loadAuxiliaryData();
+    loadLibraryView();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      setConnStatus("err", "Auth required");
+      openAuthModal("Invalid or missing Bearer token");
+    } else {
+      setConnStatus("err", "Offline");
+      showToast(err.message);
+    }
+  }
+}
+
+// Event Wiring
+function bindEvents() {
+  // Theme
+  dom.btnTheme.addEventListener("click", () => {
+    const next = state.theme === "light" ? "dark" : "light";
+    applyTheme(next);
+    saveTheme(next);
   });
 
-  let volTimer = null;
-  volumeSlider.addEventListener("input", () => {
-    const v = Number(volumeSlider.value);
-    volumeLabel.textContent = `${v}%`;
-    clearTimeout(volTimer);
-    volTimer = setTimeout(() => {
-      api("/api/v1/player/volume", {
-        method: "PUT",
-        body: JSON.stringify({ volume: v }),
-      }).catch((e) => showToast(e.message));
-    }, 60);
+  // Status strip pills
+  dom.btnConnection.addEventListener("click", openConnModal);
+  dom.btnOpenConnModal.addEventListener("click", openConnModal);
+  dom.btnOutputPill.addEventListener("click", () => switchTab("audio"));
+
+  // Tabs
+  document.querySelectorAll(".rack-tab").forEach((btn) => {
+    btn.addEventListener("click", () => switchTab(btn.dataset.tab));
   });
 
-  btnMute.addEventListener("click", () => {
-    const cur = Number(state.snapshot.player.volume ?? 100);
-    const target = cur > 0 ? 0 : state.lastVolume || 80;
-    api("/api/v1/player/volume", {
-      method: "PUT",
-      body: JSON.stringify({ volume: target }),
-    }).catch((e) => showToast(e.message));
+  // Volume & Mute
+  dom.volumeSlider.addEventListener("input", () => {
+    const vol = Number(dom.volumeSlider.value);
+    setSliderFill(dom.volumeSlider, vol, 0, 100);
+    dom.volumeReadout.textContent = `${vol}%`;
+  });
+  dom.volumeSlider.addEventListener("change", () => {
+    const vol = Number(dom.volumeSlider.value);
+    if (vol > 0) state.lastVolume = vol;
+    api.setVolume(vol).catch((e) => showToast(e.message));
+  });
+  dom.btnMute.addEventListener("click", () => {
+    const p = state.snapshot.player;
+    const isMuted = Boolean(p.muted) || p.volume === 0;
+    const target = isMuted ? Math.max(10, state.lastVolume || 80) : 0;
+    if (!isMuted && p.volume > 0) state.lastVolume = p.volume;
+    api.setVolume(target).catch((e) => showToast(e.message));
   });
 
-  btnShuffle.addEventListener("click", () => {
-    const next = !state.snapshot.player.shuffle;
-    api("/api/v1/player/modes", {
-      method: "PUT",
-      body: JSON.stringify({ shuffle: next }),
-    }).catch((e) => showToast(e.message));
-  });
+  // Deck Transport
+  dom.btnPrev.addEventListener("click", () => syncAfterCommand(api.previous()));
+  dom.btnPlayPause.addEventListener("click", () => syncAfterCommand(api.toggle()));
+  dom.btnStop.addEventListener("click", () => syncAfterCommand(api.stop()));
+  dom.btnNext.addEventListener("click", () => syncAfterCommand(api.next()));
 
-  btnRepeat.addEventListener("click", () => {
+  dom.btnShuffle.addEventListener("click", () => {
+    syncAfterCommand(api.setModes({ shuffle: !state.snapshot.player.shuffle }));
+  });
+  dom.btnRepeat.addEventListener("click", () => {
     const order = ["off", "all", "one"];
     const cur = state.snapshot.player.repeat || "off";
     const next = order[(order.indexOf(cur) + 1) % order.length];
-    api("/api/v1/player/modes", {
-      method: "PUT",
-      body: JSON.stringify({ repeat: next }),
-    }).catch((e) => showToast(e.message));
+    syncAfterCommand(api.setModes({ repeat: next }));
   });
-
-  btnStopAfter.addEventListener("click", () => {
-    const next = !state.snapshot.player.stop_after_current;
-    api("/api/v1/player/modes", {
-      method: "PUT",
-      body: JSON.stringify({ stop_after_current: next }),
-    }).catch((e) => showToast(e.message));
+  dom.btnStopAfter.addEventListener("click", () => {
+    syncAfterCommand(api.setModes({ stop_after_current: !state.snapshot.player.stop_after_current }));
   });
-
-  btnStar.addEventListener("click", () => {
+  dom.btnStar.addEventListener("click", () => {
     const song = state.snapshot.player.song;
     if (!song) return;
-    const next = !song.starred_at;
-    api("/api/v1/star", {
-      method: "POST",
-      body: JSON.stringify({ kind: "song", id: song.id, starred: next }),
-    })
-      .then(() => {
-        song.starred_at = next ? new Date().toISOString() : "";
-        renderNowPlaying();
-      })
-      .catch((e) => showToast(e.message));
+    const starred = !Boolean(song.starred_at);
+    api.star("song", song.id, starred).catch((e) => showToast(e.message));
   });
 
-  // Queue controls
-  $("btn-queue-clear").addEventListener("click", () => {
-    api("/api/v1/queue", { method: "DELETE" }).catch((e) => showToast(e.message));
+  // Scrub bar
+  dom.seekSlider.addEventListener("input", () => {
+    state.isSeeking = true;
+    renderProgress();
+  });
+  dom.seekSlider.addEventListener("change", () => {
+    const dur = state.snapshot.player.duration_ms || 0;
+    const posMs = (Number(dom.seekSlider.value) / 1000) * dur;
+    state.isSeeking = false;
+    api.seek(posMs).catch((e) => showToast(e.message));
   });
 
-  $("btn-queue-export").addEventListener("click", async () => {
+  // Queue actions
+  dom.btnQueueClear.addEventListener("click", () => syncAfterCommand(api.queueClear()));
+  dom.btnQueueShuffle.addEventListener("click", () => {
+    const ids = (state.snapshot.queue || []).map((e) => e.song && e.song.id).filter(Boolean);
+    if (ids.length === 0) return;
+    syncAfterCommand(api.queuePlay(ids, 0, true));
+  });
+  dom.queueList.addEventListener("click", (evt) => {
+    const btn = evt.target.closest("[data-action]");
+    if (!btn) return;
+    const row = btn.closest(".list-row");
+    if (!row) return;
+    const idx = Number(row.dataset.index);
+    const entryId = Number(row.dataset.entryId);
+    const action = btn.dataset.action;
+    if (action === "play-index") {
+      syncAfterCommand(api.queuePlayIndex(idx));
+    } else if (action === "move-up" && idx > 0) {
+      syncAfterCommand(api.queueMove(entryId, idx - 1));
+    } else if (action === "move-down") {
+      syncAfterCommand(api.queueMove(entryId, idx + 1));
+    } else if (action === "remove") {
+      syncAfterCommand(api.queueRemove([entryId]));
+    }
+  });
+
+  // Library search & subtabs
+  dom.searchForm.addEventListener("submit", (evt) => {
+    evt.preventDefault();
+    state.searchQuery = dom.searchInput.value.trim();
+    state.libStack = [];
+    loadLibraryView();
+  });
+  dom.btnSearchClear.addEventListener("click", () => {
+    dom.searchInput.value = "";
+    state.searchQuery = "";
+    state.libStack = [];
+    loadLibraryView();
+  });
+  document.querySelectorAll(".lib-subtab").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.searchQuery = "";
+      dom.searchInput.value = "";
+      state.libSubtab = btn.dataset.subtab;
+      state.libStack = [];
+      document.querySelectorAll(".lib-subtab").forEach((b) => b.classList.toggle("active", b === btn));
+      loadLibraryView();
+    });
+  });
+  document.querySelectorAll(".home-kind").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const wasActive =
+        state.libSubtab === "home" && state.homeKind === btn.dataset.kind && state.libView === "list";
+      state.homeKind = btn.dataset.kind;
+      state.libStack = [];
+      document.querySelectorAll(".home-kind").forEach((b) => b.classList.toggle("active", b === btn));
+      loadLibraryView({ force: wasActive });
+    });
+  });
+  dom.btnLibSync.addEventListener("click", async () => {
     try {
-      const res = await api("/api/v1/queue/share");
-      queueCodeInput.value = res.code || "";
-      queueCodePanel.classList.remove("hidden");
-      queueCodeInput.select();
-      if (navigator.clipboard && res.code) {
-        navigator.clipboard.writeText(res.code).then(() => showToast("Queue code copied")).catch(() => {});
+      await api.syncLibrary(true);
+      showToast("Library sync started");
+      if (state.activeTab === "library" && state.libView === "list") {
+        if (!state.searchQuery && state.libSubtab === "home") {
+          loadLibraryView({ force: true });
+        } else {
+          loadLibraryView();
+        }
       }
     } catch (e) {
       showToast(e.message);
     }
   });
 
-  $("btn-queue-import-open").addEventListener("click", () => {
-    queueCodeInput.value = "";
-    queueCodePanel.classList.remove("hidden");
-    queueCodeInput.focus();
+  dom.libContent.addEventListener("click", (evt) => {
+    if (evt.target.closest("#btn-lib-more")) {
+      loadMoreLibrary();
+      return;
+    }
+    const el = evt.target.closest("[data-lib-action]");
+    if (!el) return;
+    const action = el.dataset.libAction;
+    const id = el.dataset.id;
+
+    if (action === "back") {
+      const prev = state.libStack.pop();
+      if (!prev || prev.type === "list") {
+        loadLibraryView();
+      } else if (prev.type === "album") {
+        openAlbumDetail(prev.id, { push: false });
+      } else if (prev.type === "artist") {
+        openArtistDetail(prev.id, { push: false });
+      } else if (prev.type === "playlist") {
+        openPlaylistDetail(prev.id, { push: false });
+      }
+    } else if (action === "open-album" && id) {
+      openAlbumDetail(id);
+    } else if (action === "open-artist" && id) {
+      openArtistDetail(id);
+    } else if (action === "open-playlist" && id) {
+      openPlaylistDetail(id);
+    } else if (action === "play-playlist" && id) {
+      api.playlistPlay(id, 0, false).catch((e) => showToast(e.message));
+    } else if (action === "queue-playlist" && id) {
+      api.playlistQueue(id, false).then(() => showToast("Playlist queued")).catch((e) => showToast(e.message));
+    } else if (action === "play-radio" && id) {
+      api.radioPlay(id).catch((e) => showToast(e.message));
+    } else if (action === "play-all") {
+      const ids = currentSongsContext.map((s) => s.id);
+      if (ids.length) api.queuePlay(ids, 0, false).catch((e) => showToast(e.message));
+    } else if (action === "shuffle-all") {
+      const ids = currentSongsContext.map((s) => s.id);
+      if (ids.length) api.queuePlay(ids, 0, true).catch((e) => showToast(e.message));
+    } else if (action === "append-all") {
+      const ids = currentSongsContext.map((s) => s.id);
+      if (ids.length) api.queueAppend(ids).then(() => showToast("Added to queue")).catch((e) => showToast(e.message));
+    } else if (action === "play-song") {
+      const idx = Number(el.dataset.songIndex);
+      const ids = currentSongsContext.map((s) => s.id);
+      if (ids.length) api.queuePlay(ids, idx, false).catch((e) => showToast(e.message));
+    } else if (action === "next-song") {
+      const songId = el.closest(".list-row")?.dataset.songId;
+      if (songId) api.queuePlayNext([songId]).then(() => showToast("Playing next")).catch((e) => showToast(e.message));
+    } else if (action === "append-song") {
+      const songId = el.closest(".list-row")?.dataset.songId;
+      if (songId) api.queueAppend([songId]).then(() => showToast("Added to queue")).catch((e) => showToast(e.message));
+    }
   });
 
-  $("btn-queue-code-close").addEventListener("click", () => {
-    queueCodePanel.classList.add("hidden");
-  });
-
-  $("btn-queue-import-submit").addEventListener("click", async () => {
-    const code = queueCodeInput.value.trim();
-    if (!code) return;
+  // Audio / DSP
+  dom.btnAudioRefresh.addEventListener("click", async () => {
     try {
-      await api("/api/v1/queue/import", {
-        method: "POST",
-        body: JSON.stringify({ code, mode: queueImportMode.value }),
-      });
-      queueCodePanel.classList.add("hidden");
-      showToast("Queue imported");
+      state.audioOutput = await api.getAudioDevices();
+      renderStatusStrip();
+      renderAudioDsp();
+      showToast("Audio devices refreshed");
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+  dom.audioDeviceSelect.addEventListener("change", async () => {
+    try {
+      state.audioOutput = await api.putAudioDevice({ device: dom.audioDeviceSelect.value });
+      renderStatusStrip();
+      renderAudioDsp();
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+  dom.audioExclusiveToggle.addEventListener("change", async () => {
+    try {
+      state.audioOutput = await api.putAudioDevice({ exclusive: dom.audioExclusiveToggle.checked });
+      renderAudioDsp();
+    } catch (e) {
+      showToast(e.message);
+    }
+  });
+  dom.audioGaplessToggle.addEventListener("change", async () => {
+    try {
+      state.audioOutput = await api.putAudioDevice({ gapless: dom.audioGaplessToggle.checked });
+      renderAudioDsp();
     } catch (e) {
       showToast(e.message);
     }
   });
 
-  // Browse controls
-  searchForm.addEventListener("submit", (e) => {
-    e.preventDefault();
-    state.searchQuery = searchInput.value.trim();
-    loadBrowse();
+  dom.eqEnableToggle.addEventListener("change", () => {
+    api.putEqualizer({ enabled: dom.eqEnableToggle.checked }).catch((e) => showToast(e.message));
   });
-
-  searchInput.addEventListener("input", () => {
-    if (searchInput.value.trim() === "" && state.searchQuery !== "") {
-      state.searchQuery = "";
-      loadBrowse();
+  dom.eqAutoHeadroomToggle.addEventListener("change", () => {
+    api.putEqualizer({ auto_headroom: dom.eqAutoHeadroomToggle.checked }).catch((e) => showToast(e.message));
+  });
+  dom.eqPresetSelect.addEventListener("change", () => {
+    const id = dom.eqPresetSelect.value;
+    if (id) api.putEqualizer({ preset_id: id }).catch((e) => showToast(e.message));
+  });
+  dom.eqBank.addEventListener("input", (evt) => {
+    const fader = evt.target.closest("[data-eq-band]");
+    if (!fader) return;
+    const key = fader.dataset.eqBand;
+    const label = dom.eqBank.querySelector(`[data-eq-val="${key}"]`);
+    if (label) label.textContent = fmtDb(fader.value);
+  });
+  dom.eqBank.addEventListener("change", (evt) => {
+    const fader = evt.target.closest("[data-eq-band]");
+    if (!fader) return;
+    const key = fader.dataset.eqBand;
+    const val = Number(fader.value);
+    if (key === "preamp") {
+      api.putEqualizer({ preamp_db: val }).catch((e) => showToast(e.message));
+    } else {
+      const idx = Number(key);
+      const gains = [...(state.snapshot.equalizer.gains_db || [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])];
+      gains[idx] = val;
+      api.putEqualizer({ gains_db: gains }).catch((e) => showToast(e.message));
     }
   });
 
-  browseSubtabs.querySelectorAll(".subtab-btn").forEach((btn) => {
+  // ReplayGain
+  document.querySelectorAll(".rg-mode").forEach((btn) => {
     btn.addEventListener("click", () => {
-      state.browseSubtab = btn.dataset.subtab;
-      state.searchQuery = "";
-      searchInput.value = "";
-      browseSubtabs.querySelectorAll(".subtab-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      loadBrowse();
+      api.putReplayGain({ mode: btn.dataset.rg }).catch((e) => showToast(e.message));
     });
   });
-
-  browseHomeKinds.querySelectorAll("[data-home-kind]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      state.homeKind = btn.dataset.homeKind;
-      browseHomeKinds.querySelectorAll("[data-home-kind]").forEach((b) => b.classList.toggle("active", b === btn));
-      loadBrowse();
-    });
+  dom.rgPreampSlider.addEventListener("input", () => {
+    dom.rgPreampVal.textContent = `${fmtDb(dom.rgPreampSlider.value)} dB`;
+  });
+  dom.rgPreampSlider.addEventListener("change", () => {
+    api.putReplayGain({ preamp_db: Number(dom.rgPreampSlider.value) }).catch((e) => showToast(e.message));
+  });
+  dom.rgFallbackSlider.addEventListener("input", () => {
+    dom.rgFallbackVal.textContent = `${fmtDb(dom.rgFallbackSlider.value)} dB`;
+  });
+  dom.rgFallbackSlider.addEventListener("change", () => {
+    api.putReplayGain({ fallback_db: Number(dom.rgFallbackSlider.value) }).catch((e) => showToast(e.message));
+  });
+  dom.rgClipToggle.addEventListener("change", () => {
+    api.putReplayGain({ prevent_clipping: dom.rgClipToggle.checked }).catch((e) => showToast(e.message));
   });
 
-  // Audio & Timer controls
-  speedSlider.addEventListener("input", () => {
-    speedLabel.textContent = `${Number(speedSlider.value).toFixed(2)}x`;
+  // System: Subsonic & Sleep Timer
+  dom.sysProfilesList.addEventListener("click", (evt) => {
+    const chip = evt.target.closest(".profile-chip");
+    if (!chip) return;
+    dom.loginUrl.value = chip.dataset.url || "";
+    dom.loginUser.value = chip.dataset.user || "";
+    dom.loginPlainHttp.checked = chip.dataset.plain === "1";
+    dom.loginPass.focus();
   });
-  speedSlider.addEventListener("change", () => {
-    api("/api/v1/player/speed", {
-      method: "PUT",
-      body: JSON.stringify({ speed: Number(speedSlider.value) }),
-    }).catch((e) => showToast(e.message));
+  dom.subsonicLoginForm.addEventListener("submit", async (evt) => {
+    evt.preventDefault();
+    try {
+      await api.loginProfile({
+        url: dom.loginUrl.value.trim(),
+        user_name: dom.loginUser.value.trim(),
+        password: dom.loginPass.value,
+        confirm_plain_http: dom.loginPlainHttp.checked,
+      });
+      dom.loginPass.value = "";
+      showToast("Connecting to Subsonic server...");
+    } catch (e) {
+      showToast(e.message);
+    }
   });
+  dom.btnConfirmPlainHttp.addEventListener("click", () => api.confirmPlainHttp().catch((e) => showToast(e.message)));
+  dom.btnCancelPlainHttp.addEventListener("click", () => api.cancelPlainHttp().catch((e) => showToast(e.message)));
+  dom.btnSubsonicDisconnect.addEventListener("click", () => api.disconnectSession().catch((e) => showToast(e.message)));
+  dom.btnSubsonicForget.addEventListener("click", () => api.forgetSession().catch((e) => showToast(e.message)));
 
-  document.querySelectorAll(".speed-preset").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      api("/api/v1/player/speed", {
-        method: "PUT",
-        body: JSON.stringify({ speed: Number(btn.dataset.speed) }),
-      }).catch((e) => showToast(e.message));
-    });
-  });
-
-  document.querySelectorAll(".sleep-btn").forEach((btn) => {
+  document.querySelectorAll(".sleep-preset").forEach((btn) => {
     btn.addEventListener("click", () => {
       const val = btn.dataset.sleep;
-      if (val === "off") {
-        api("/api/v1/sleep-timer", { method: "DELETE" }).catch((e) => showToast(e.message));
-      } else if (/^\d+$/.test(val)) {
-        api("/api/v1/sleep-timer", {
-          method: "POST",
-          body: JSON.stringify({ minutes: Number(val) }),
-        }).catch((e) => showToast(e.message));
-      } else {
-        api("/api/v1/sleep-timer", {
-          method: "POST",
-          body: JSON.stringify({ mode: val }),
-        }).catch((e) => showToast(e.message));
-      }
+      const payload = val === "end_of_song" ? { mode: "end_of_song" } : { minutes: Number(val) };
+      api.startSleepTimer(payload).catch((e) => showToast(e.message));
     });
   });
+  dom.btnSleepCancel.addEventListener("click", () => api.cancelSleepTimer().catch((e) => showToast(e.message)));
 
-  eqToggle.addEventListener("change", () => {
-    api("/api/v1/equalizer", {
-      method: "PUT",
-      body: JSON.stringify({ enabled: eqToggle.checked }),
-    }).catch((e) => showToast(e.message));
+  // Auth & Connection modals
+  dom.authForm.addEventListener("submit", (evt) => {
+    evt.preventDefault();
+    const token = dom.authTokenInput.value.trim();
+    state.config = { ...state.config, token };
+    saveConfig(state.config);
+    api.setConfig(state.config);
+    bootstrap();
+  });
+  dom.btnAuthAdvanced.addEventListener("click", () => {
+    closeAuthModal();
+    openConnModal();
   });
 
-  eqPreset.addEventListener("change", () => {
-    if (!eqPreset.value) return;
-    api("/api/v1/equalizer", {
-      method: "PUT",
-      body: JSON.stringify({ preset_id: eqPreset.value }),
-    }).catch((e) => showToast(e.message));
+  dom.btnConnClose.addEventListener("click", closeConnModal);
+  dom.btnConnReset.addEventListener("click", () => {
+    resetServerUrl();
+    dom.connUrlInput.value = defaultServerUrl();
   });
-
-  document.querySelectorAll(".rg-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      api("/api/v1/replay-gain", {
-        method: "PUT",
-        body: JSON.stringify({ mode: btn.dataset.rg }),
-      }).catch((e) => showToast(e.message));
-    });
+  dom.connForm.addEventListener("submit", (evt) => {
+    evt.preventDefault();
+    const serverUrl = dom.connUrlInput.value.trim().replace(/\/+$/, "");
+    const token = dom.connTokenInput.value.trim();
+    state.config = { serverUrl, token, hasCustomUrl: serverUrl !== defaultServerUrl() };
+    saveConfig(state.config);
+    api.setConfig(state.config);
+    closeConnModal();
+    bootstrap();
   });
+}
 
-  offlineToggle.addEventListener("change", () => {
-    api("/api/v1/offline/mode", {
-      method: "PUT",
-      body: JSON.stringify({ offline: offlineToggle.checked }),
-    }).catch((e) => showToast(e.message));
-  });
+// Progress & Sleep Timer Ticker
+setInterval(() => {
+  if (state.snapshot.player.playing && !state.snapshot.player.loading && !state.isSeeking) {
+    renderProgress();
+  }
+  const st = state.snapshot.sleep_timer;
+  if (st && st.mode === "time" && st.remaining_seconds > 0) {
+    st.remaining_seconds = Math.max(0, st.remaining_seconds - 1);
+    dom.sleepReadout.textContent = `${fmtSec(st.remaining_seconds)}${st.fading ? " · Fading" : ""}`;
+  }
+}, 1000);
 
-  // Smooth local seek ticker
-  setInterval(() => {
-    if (state.snapshot.player.playing && !state.isSeeking) {
-      renderSeek();
-    }
-  }, 250);
+setInterval(() => {
+  if (state.snapshot.player.playing && !state.snapshot.player.loading && !state.isSeeking) {
+    renderProgress();
+  }
+}, 250);
 
-  renderAll();
-  connectWs();
-})();
+bindEvents();
+bootstrap();

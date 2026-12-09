@@ -212,7 +212,8 @@ impl From<&CoreError> for Problem {
             | ErrorCode::LibraryOpenFailed
             | ErrorCode::TaskFailed
             | ErrorCode::PlaysNotSaved
-            | ErrorCode::NoCachedLibrary => ProblemKind::Internal,
+            | ErrorCode::NoCachedLibrary
+            | ErrorCode::NotFound => ProblemKind::Internal,
         };
         Self {
             kind,

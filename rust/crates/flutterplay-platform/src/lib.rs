@@ -17,8 +17,8 @@ pub mod shortcuts;
 pub mod tray;
 
 pub use audio::{
-    AnalysisFrame, AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps,
-    PlayerEvents, PositionSample, StreamInfo,
+    AnalysisFrame, AudioDeviceInfo, AudioOutputSettings, AudioPlayer, EngineState, EqSettings,
+    LoadRequest, NextTrack, PlayerCaps, PlayerEvents, PositionSample, StreamInfo,
 };
 pub use discovery::{DiscoveredService, DiscoveryBrowser, DiscoveryEvent, DiscoveryPublisher};
 pub use downloads::{

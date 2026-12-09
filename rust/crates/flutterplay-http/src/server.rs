@@ -23,6 +23,43 @@ const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
 const WS_BROADCAST_CAPACITY: usize = 256;
 
+/// Static asset resolver for optional WebUI serving.
+///
+/// Maps a normalized relative asset path (for example `"index.html"` or `"app.js"`)
+/// to `(content_type, bytes)`.
+#[derive(Clone)]
+pub struct WebUiAssets(
+    pub Arc<dyn Fn(&str) -> Option<(&'static str, &'static [u8])> + Send + Sync>,
+);
+
+impl WebUiAssets {
+    /// Wrap a static asset lookup function.
+    pub fn new(
+        resolver: impl Fn(&str) -> Option<(&'static str, &'static [u8])> + Send + Sync + 'static,
+    ) -> Self {
+        Self(Arc::new(resolver))
+    }
+
+    /// Look up an asset by normalized relative path.
+    pub fn get(&self, path: &str) -> Option<(&'static str, &'static [u8])> {
+        (self.0)(path)
+    }
+}
+
+impl std::fmt::Debug for WebUiAssets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("WebUiAssets").field(&"<resolver>").finish()
+    }
+}
+
+impl PartialEq for WebUiAssets {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for WebUiAssets {}
+
 /// Configuration for the local HTTP/WebSocket server.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct HttpServerConfig {
@@ -31,6 +68,7 @@ pub struct HttpServerConfig {
     pub port: u16,
     pub token: String,
     pub cors_enabled: bool,
+    pub webui_assets: Option<WebUiAssets>,
 }
 
 /// Current runtime status of the HTTP/WebSocket server.
@@ -55,6 +93,7 @@ pub struct HttpServerHandle {
     ws_tx: broadcast::Sender<WsEvent>,
     token: Arc<RwLock<String>>,
     cors_enabled: Arc<RwLock<bool>>,
+    webui_assets: Arc<RwLock<Option<WebUiAssets>>>,
     status: Arc<RwLock<HttpServerStatus>>,
     running: Mutex<Option<RunningServer>>,
 }
@@ -70,6 +109,7 @@ impl HttpServerHandle {
             ws_tx,
             token: Arc::new(RwLock::new(String::new())),
             cors_enabled: Arc::new(RwLock::new(false)),
+            webui_assets: Arc::new(RwLock::new(None)),
             status: Arc::new(RwLock::new(HttpServerStatus::default())),
             running: Mutex::new(None),
         }
@@ -90,6 +130,7 @@ impl HttpServerHandle {
     pub fn reconfigure(&self, config: HttpServerConfig) -> HttpServerStatus {
         *self.token.write().unwrap_or_else(|e| e.into_inner()) = config.token.clone();
         *self.cors_enabled.write().unwrap_or_else(|e| e.into_inner()) = config.cors_enabled;
+        *self.webui_assets.write().unwrap_or_else(|e| e.into_inner()) = config.webui_assets.clone();
 
         let mut running_guard = self.running.lock().unwrap_or_else(|e| e.into_inner());
 
@@ -161,6 +202,7 @@ impl HttpServerHandle {
             snapshot: Arc::clone(&self.snapshot),
             token: Arc::clone(&self.token),
             cors_enabled: Arc::clone(&self.cors_enabled),
+            webui_assets: Arc::clone(&self.webui_assets),
         };
         let ws_tx = self.ws_tx.clone();
         let task = self

@@ -139,7 +139,8 @@ pub fn message_of(error: &CoreError) -> Message {
         ErrorCode::NoServer
         | ErrorCode::Offline
         | ErrorCode::TaskFailed
-        | ErrorCode::PlaysNotSaved => Message::with_detail(Text::Detail, detail),
+        | ErrorCode::PlaysNotSaved
+        | ErrorCode::NotFound => Message::with_detail(Text::Detail, detail),
     }
 }
 

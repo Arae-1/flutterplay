@@ -27,8 +27,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use flutterplay_platform::{
-    AudioPlayer, EngineState, EqSettings, LoadRequest, NextTrack, PlayerCaps, PlayerEvents,
-    PositionSample,
+    AudioDeviceInfo, AudioOutputSettings, AudioPlayer, EngineState, EqSettings, LoadRequest,
+    NextTrack, PlayerCaps, PlayerEvents, PositionSample,
 };
 use flutterplay_playback::{EndReason, PlaybackState};
 
@@ -47,6 +47,7 @@ struct Published {
     /// A load gives the default seek state at once. A later publication of an older load is dropped.
     generation: u64,
     seek: SeekState,
+    output_settings: AudioOutputSettings,
 }
 
 type SharedState = Arc<Mutex<Published>>;
@@ -68,6 +69,10 @@ enum Command {
     SetNext(Option<NextTrack>),
     SetAnalysisEnabled(bool),
     RequestAnalysis,
+    ListAudioDevices(Sender<Vec<AudioDeviceInfo>>),
+    SetAudioDevice(String),
+    SetAudioExclusive(bool),
+    SetGaplessAudio(bool),
     Quit,
 }
 
@@ -155,6 +160,12 @@ impl Worker {
             Command::SetNext(next) => self.set_next(next),
             Command::SetAnalysisEnabled(enabled) => self.player.set_analysis_enabled(enabled),
             Command::RequestAnalysis => self.player.request_analysis(),
+            Command::ListAudioDevices(reply) => {
+                let _ = reply.send(self.player.list_audio_devices());
+            }
+            Command::SetAudioDevice(device) => self.player.set_audio_device(&device),
+            Command::SetAudioExclusive(enabled) => self.player.set_audio_exclusive(enabled),
+            Command::SetGaplessAudio(enabled) => self.player.set_gapless_audio(enabled),
             Command::Quit => return false,
         }
         true
@@ -320,7 +331,11 @@ impl MpvAudioPlayer {
             // The thread of the engine ends first when the receiver is gone. The error is then not important.
             let _ = wake.send(Command::Wake);
         })?;
-        let shared = SharedState::default();
+        let shared = Arc::new(Mutex::new(Published {
+            generation: 0,
+            seek: SeekState::default(),
+            output_settings: player.audio_output_settings(),
+        }));
         let worker = Worker {
             player,
             events,
@@ -440,5 +455,48 @@ impl AudioPlayer for MpvAudioPlayer {
             .unwrap_or_else(|e| e.into_inner())
             .seek
             .allows(position_ms as f64 / 1000.0)
+    }
+
+    fn list_audio_devices(&self) -> Vec<AudioDeviceInfo> {
+        let (reply, answer) = mpsc::channel();
+        self.send(Command::ListAudioDevices(reply));
+        answer.recv().unwrap_or_default()
+    }
+
+    fn audio_output_settings(&self) -> AudioOutputSettings {
+        self.shared
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .output_settings
+            .clone()
+    }
+
+    fn set_audio_device(&self, device: &str) {
+        let target = if device.is_empty() {
+            "auto".to_owned()
+        } else {
+            device.to_owned()
+        };
+        {
+            let mut published = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            published.output_settings.device = target.clone();
+        }
+        self.send(Command::SetAudioDevice(target));
+    }
+
+    fn set_audio_exclusive(&self, enabled: bool) {
+        {
+            let mut published = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            published.output_settings.exclusive = enabled;
+        }
+        self.send(Command::SetAudioExclusive(enabled));
+    }
+
+    fn set_gapless_audio(&self, enabled: bool) {
+        {
+            let mut published = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+            published.output_settings.gapless = enabled;
+        }
+        self.send(Command::SetGaplessAudio(enabled));
     }
 }

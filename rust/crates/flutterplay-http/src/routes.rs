@@ -6,7 +6,7 @@ use std::sync::{Arc, RwLock};
 
 use bytes::Bytes;
 use flutterplay_core::{
-    Command, Core, CoreError, EqSettings, ErrorCode, LyricsRequest, PageRequest,
+    Command, Core, CoreError, EqSettings, ErrorCode, HOME_LIST_SIZE, LyricsRequest, PageRequest,
 };
 use flutterplay_playback::built_in_equalizer_presets;
 use flutterplay_queue::QueueCode;
@@ -25,9 +25,10 @@ use crate::dto::{
     HomeAlbumsDto, InternetRadioStationDto, ListeningStatsReportDto, LyricsResultDto,
     OfflineSnapshotDto, OfflineStateDto, PageDto, PlayHistoryEntryDto, PlayOrderEntryDto,
     PlayerStateDto, PlaylistDto, QueueEntryDto, ReplayGainSettingsDto, SearchResultsDto,
-    SleepTimerStateDto, SongDto, StreamInfoDto, parse_item_kind, parse_repeat_mode,
-    parse_replay_gain_mode, parse_shuffle_style, parse_sleep_timer_mode,
+    SessionStateDto, SleepTimerStateDto, SongDto, StreamInfoDto, parse_item_kind,
+    parse_repeat_mode, parse_replay_gain_mode, parse_shuffle_style, parse_sleep_timer_mode,
 };
+use crate::server::WebUiAssets;
 use crate::state::{ApiSnapshot, ApiSnapshotDto};
 
 /// Shared context passed to route handlers.
@@ -37,6 +38,7 @@ pub struct RouterContext {
     pub snapshot: Arc<RwLock<ApiSnapshot>>,
     pub token: Arc<RwLock<String>>,
     pub cors_enabled: Arc<RwLock<bool>>,
+    pub webui_assets: Arc<RwLock<Option<WebUiAssets>>>,
 }
 
 #[derive(Serialize)]
@@ -158,6 +160,7 @@ fn decode_segment(segment: &str) -> String {
 
 fn core_error_response(err: &CoreError) -> Response<Bytes> {
     let status = match err.code {
+        ErrorCode::NotFound => StatusCode::NOT_FOUND,
         ErrorCode::NoServer | ErrorCode::Offline => StatusCode::SERVICE_UNAVAILABLE,
         ErrorCode::Api(ErrorKind::Auth) | ErrorCode::Api(_) => StatusCode::BAD_GATEWAY,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
@@ -219,6 +222,17 @@ async fn dispatch_request(ctx: &RouterContext, req: Request<Bytes>) -> Response<
                 auth_required: !token.is_empty(),
             },
         );
+    }
+
+    if !path.starts_with("/api/") && (method == Method::GET || method == Method::HEAD) {
+        let assets = ctx
+            .webui_assets
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(assets) = assets {
+            return serve_webui_asset(&assets, &method, path);
+        }
     }
 
     if !is_authorized(&token, req.headers(), &uri) {
@@ -286,6 +300,7 @@ async fn dispatch_request(ctx: &RouterContext, req: Request<Bytes>) -> Response<
         (Method::GET, ["library", "home"]) => handle_home(&ctx.core, &params).await,
         (Method::GET, ["library", "history"]) => handle_history(&ctx.core, &params).await,
         (Method::GET, ["library", "stats"]) => handle_stats(&ctx.core, &params).await,
+        (Method::POST, ["library", "sync"]) => handle_library_sync(&ctx.core, &params, &body),
         (Method::GET, ["covers", id]) => {
             handle_cover(&ctx.core, &decode_segment(id), &params).await
         }
@@ -337,8 +352,214 @@ async fn dispatch_request(ctx: &RouterContext, req: Request<Bytes>) -> Response<
         (Method::GET, ["offline"]) => handle_get_offline(ctx).await,
         (Method::PUT, ["offline", "mode"]) => handle_put_offline_mode(&ctx.core, &body),
 
+        (Method::GET, ["audio", "devices"]) => handle_get_audio_devices(&ctx.core),
+        (Method::PUT, ["audio", "device"]) => handle_put_audio_device(&ctx.core, &body),
+
+        (Method::GET, ["profiles"]) => handle_get_profiles(&ctx.core).await,
+        (Method::POST, ["profiles", "login"]) => handle_session_connect(&ctx.core, &body),
+
+        (Method::GET, ["session"]) => handle_get_session(ctx),
+        (Method::POST, ["session", "connect"]) => handle_session_connect(&ctx.core, &body),
+        (Method::POST, ["session", "confirm-plain-http"]) => {
+            send_cmd(&ctx.core, Command::ConfirmPlainHttp)
+        }
+        (Method::POST, ["session", "cancel-plain-http"]) => {
+            send_cmd(&ctx.core, Command::CancelPlainHttp)
+        }
+        (Method::POST, ["session", "disconnect"]) => send_cmd(&ctx.core, Command::SignInAgain),
+        (Method::POST, ["session", "forget"]) => send_cmd(&ctx.core, Command::ForgetServer),
+
         _ => json_error(StatusCode::NOT_FOUND, "not found"),
     }
+}
+
+/// Infer a `Content-Type` header value from a static asset file extension.
+pub fn content_type_for_path(path: &str) -> &'static str {
+    let lower = path.to_ascii_lowercase();
+    if lower.ends_with(".html") || lower.ends_with(".htm") {
+        "text/html; charset=utf-8"
+    } else if lower.ends_with(".css") {
+        "text/css; charset=utf-8"
+    } else if lower.ends_with(".js") || lower.ends_with(".mjs") {
+        "application/javascript; charset=utf-8"
+    } else if lower.ends_with(".svg") {
+        "image/svg+xml"
+    } else if lower.ends_with(".json") {
+        "application/json; charset=utf-8"
+    } else if lower.ends_with(".png") {
+        "image/png"
+    } else if lower.ends_with(".ico") {
+        "image/x-icon"
+    } else if lower.ends_with(".wasm") {
+        "application/wasm"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+fn serve_webui_asset(assets: &WebUiAssets, method: &Method, path: &str) -> Response<Bytes> {
+    let rel = path.trim_start_matches('/');
+    let rel = if rel.is_empty() { "index.html" } else { rel };
+    if rel.contains("..") {
+        return json_error(StatusCode::NOT_FOUND, "not found");
+    }
+    let Some((provided_ct, bytes)) = assets.get(rel) else {
+        return json_error(StatusCode::NOT_FOUND, "not found");
+    };
+    let content_type = if provided_ct.is_empty() {
+        content_type_for_path(rel)
+    } else {
+        provided_ct
+    };
+    let body = if *method == Method::HEAD {
+        Bytes::new()
+    } else {
+        Bytes::from_static(bytes)
+    };
+    let mut response = Response::new(body);
+    *response.status_mut() = StatusCode::OK;
+    response
+        .headers_mut()
+        .insert(CONTENT_TYPE, HeaderValue::from_static(content_type));
+    response
+}
+
+#[derive(Serialize)]
+struct AudioDeviceDto {
+    name: String,
+    description: String,
+}
+
+#[derive(Serialize)]
+struct AudioOutputResponse {
+    active_device: String,
+    exclusive: bool,
+    gapless: bool,
+    devices: Vec<AudioDeviceDto>,
+}
+
+fn audio_output_response(core: &Core) -> Response<Bytes> {
+    let settings = core.audio_output_settings();
+    let devices = core
+        .list_audio_devices()
+        .into_iter()
+        .map(|d| AudioDeviceDto {
+            name: d.name,
+            description: d.description,
+        })
+        .collect();
+    json_response(
+        StatusCode::OK,
+        &AudioOutputResponse {
+            active_device: settings.device,
+            exclusive: settings.exclusive,
+            gapless: settings.gapless,
+            devices,
+        },
+    )
+}
+
+fn handle_get_audio_devices(core: &Core) -> Response<Bytes> {
+    audio_output_response(core)
+}
+
+fn handle_put_audio_device(core: &Core, body: &[u8]) -> Response<Bytes> {
+    #[derive(Deserialize)]
+    struct Req {
+        device: Option<String>,
+        exclusive: Option<bool>,
+        gapless: Option<bool>,
+    }
+    let req = match parse_json::<Req>(body) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+    if req.device.is_none() && req.exclusive.is_none() && req.gapless.is_none() {
+        return json_error(StatusCode::BAD_REQUEST, "no audio output fields provided");
+    }
+    if let Some(device) = req.device {
+        core.set_audio_device(device);
+    }
+    if let Some(exclusive) = req.exclusive {
+        core.set_audio_exclusive(exclusive);
+    }
+    if let Some(gapless) = req.gapless {
+        core.set_gapless_audio(gapless);
+    }
+    audio_output_response(core)
+}
+
+#[derive(Serialize)]
+struct ServerProfileDto {
+    id: String,
+    name: String,
+    base_url: String,
+    user_name: String,
+    uses_plain_http: bool,
+    plain_http_confirmed: bool,
+}
+
+async fn handle_get_profiles(core: &Core) -> Response<Bytes> {
+    #[derive(Serialize)]
+    struct ProfilesResponse {
+        profiles: Vec<ServerProfileDto>,
+    }
+    let profiles = core
+        .profiles()
+        .await
+        .into_iter()
+        .map(|p| {
+            let uses_plain_http = p.uses_plain_http();
+            let plain_http_confirmed = !p.needs_plain_http_confirmation();
+            ServerProfileDto {
+                id: p.id,
+                name: p.name,
+                uses_plain_http,
+                plain_http_confirmed,
+                base_url: p.base_url,
+                user_name: p.user_name,
+            }
+        })
+        .collect();
+    json_response(StatusCode::OK, &ProfilesResponse { profiles })
+}
+
+fn handle_get_session(ctx: &RouterContext) -> Response<Bytes> {
+    let snap = read_snapshot(ctx);
+    json_response(StatusCode::OK, &SessionStateDto::from(&snap.session))
+}
+
+fn handle_session_connect(core: &Core, body: &[u8]) -> Response<Bytes> {
+    #[derive(Deserialize)]
+    struct Req {
+        #[serde(default)]
+        name: String,
+        url: String,
+        user_name: String,
+        password: String,
+        #[serde(default)]
+        confirm_plain_http: bool,
+    }
+    let req = match parse_json::<Req>(body) {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
+    if req.url.trim().is_empty() || req.user_name.trim().is_empty() || req.password.is_empty() {
+        return json_error(
+            StatusCode::BAD_REQUEST,
+            "url, user_name, and password are required",
+        );
+    }
+    let mut cmds = vec![Command::Connect {
+        name: req.name,
+        url: req.url,
+        user_name: req.user_name,
+        password: req.password,
+    }];
+    if req.confirm_plain_http {
+        cmds.push(Command::ConfirmPlainHttp);
+    }
+    send_cmds(core, cmds)
 }
 
 fn handle_get_player(ctx: &RouterContext) -> Response<Bytes> {
@@ -729,23 +950,12 @@ async fn handle_album_detail(core: &Core, id: &str) -> Response<Bytes> {
         album: AlbumDto,
         songs: Vec<SongDto>,
     }
-    let album = match core.album(id.to_owned()).await {
-        Ok(Some(a)) => a,
-        Ok(None) => return json_error(StatusCode::NOT_FOUND, "album not found"),
-        Err(err) => return core_error_response(&err),
-    };
-    let mut query = LibraryQuery::for_entity(LibraryEntity::Song);
-    query.album_id = id.to_owned();
-    let page = PageRequest {
-        offset: 0,
-        limit: 500,
-    };
-    match core.songs(query, page).await {
-        Ok(songs) => json_response(
+    match core.album_detail(id.to_owned()).await {
+        Ok((album, songs)) => json_response(
             StatusCode::OK,
             &AlbumDetailResponse {
                 album: AlbumDto::from(&album),
-                songs: songs.items.iter().map(SongDto::from).collect(),
+                songs: songs.iter().map(SongDto::from).collect(),
             },
         ),
         Err(err) => core_error_response(&err),
@@ -768,46 +978,23 @@ async fn handle_artist_detail(core: &Core, id: &str) -> Response<Bytes> {
         info: ArtistInfoViewDto,
         albums: Vec<AlbumDto>,
     }
-    let mut artist_query = LibraryQuery::for_entity(LibraryEntity::Artist);
-    artist_query.artist_id = id.to_owned();
-    let artist_page = match core
-        .artists(
-            artist_query,
-            PageRequest {
-                offset: 0,
-                limit: 1,
-            },
-        )
-        .await
-    {
-        Ok(p) => p,
+    let (artist, albums) = match core.artist_detail(id.to_owned()).await {
+        Ok(detail) => detail,
         Err(err) => return core_error_response(&err),
     };
-    let info = match core.artist_info(id.to_owned()).await {
-        Ok(i) => i,
-        Err(err) => return core_error_response(&err),
-    };
-    let mut album_query = LibraryQuery::for_entity(LibraryEntity::Album);
-    album_query.artist_id = id.to_owned();
-    let albums = match core
-        .albums(
-            album_query,
-            PageRequest {
-                offset: 0,
-                limit: 500,
-            },
-        )
-        .await
-    {
-        Ok(a) => a,
-        Err(err) => return core_error_response(&err),
+    let info = match core.refresh_artist_info(id.to_owned()).await {
+        Ok(Some(info)) => info,
+        _ => match core.artist_info(id.to_owned()).await {
+            Ok(info) => info,
+            Err(err) => return core_error_response(&err),
+        },
     };
     json_response(
         StatusCode::OK,
         &ArtistDetailResponse {
-            artist: artist_page.items.first().map(ArtistDto::from),
+            artist: Some(ArtistDto::from(&artist)),
             info: ArtistInfoViewDto::from(&info),
-            albums: albums.items.iter().map(AlbumDto::from).collect(),
+            albums: albums.iter().map(AlbumDto::from).collect(),
         },
     )
 }
@@ -848,6 +1035,27 @@ async fn handle_home(core: &Core, params: &HashMap<String, String>) -> Response<
         .get("kind")
         .cloned()
         .unwrap_or_else(|| "recent".to_owned());
+    let force = query_bool(params, "force", false);
+    let offset = query_i32(params, "offset", 0).max(0);
+    let limit = query_i32(params, "limit", HOME_LIST_SIZE).clamp(1, 500);
+    if offset > 0 || limit != HOME_LIST_SIZE {
+        return match core.home_albums_page(kind, limit, offset).await {
+            Ok(home) => json_response(StatusCode::OK, &HomeAlbumsDto::from(&home)),
+            Err(err) => core_error_response(&err),
+        };
+    }
+    match core.refresh_home_albums(kind.clone(), force).await {
+        Ok(Some(home)) => return json_response(StatusCode::OK, &HomeAlbumsDto::from(&home)),
+        Ok(None) => {}
+        Err(refresh_err) => {
+            if let Ok(cached) = core.home_albums(kind).await {
+                if !cached.albums.is_empty() {
+                    return json_response(StatusCode::OK, &HomeAlbumsDto::from(&cached));
+                }
+            }
+            return core_error_response(&refresh_err);
+        }
+    }
     match core.home_albums(kind).await {
         Ok(home) => json_response(StatusCode::OK, &HomeAlbumsDto::from(&home)),
         Err(err) => core_error_response(&err),
@@ -867,6 +1075,27 @@ async fn handle_history(core: &Core, params: &HashMap<String, String>) -> Respon
         }
         Err(err) => core_error_response(&err),
     }
+}
+
+fn handle_library_sync(
+    core: &Core,
+    params: &HashMap<String, String>,
+    body: &[u8],
+) -> Response<Bytes> {
+    #[derive(Deserialize)]
+    struct Req {
+        force: Option<bool>,
+    }
+    let body_force = if body.is_empty() {
+        None
+    } else {
+        match parse_json::<Req>(body) {
+            Ok(req) => req.force,
+            Err(resp) => return resp,
+        }
+    };
+    let force = body_force.unwrap_or_else(|| query_bool(params, "force", true));
+    send_cmd(core, Command::Refresh { force })
 }
 
 async fn handle_stats(core: &Core, params: &HashMap<String, String>) -> Response<Bytes> {
@@ -924,23 +1153,12 @@ async fn handle_playlist_detail(core: &Core, id: &str) -> Response<Bytes> {
         playlist: PlaylistDto,
         songs: Vec<SongDto>,
     }
-    let playlist = match core.playlist(id.to_owned()).await {
-        Ok(Some(p)) => p,
-        Ok(None) => return json_error(StatusCode::NOT_FOUND, "playlist not found"),
-        Err(err) => return core_error_response(&err),
-    };
-    let mut query = LibraryQuery::for_entity(LibraryEntity::Song);
-    query.playlist_id = id.to_owned();
-    let page = PageRequest {
-        offset: 0,
-        limit: 1000,
-    };
-    match core.songs(query, page).await {
-        Ok(songs) => json_response(
+    match core.playlist_detail(id.to_owned()).await {
+        Ok((playlist, songs)) => json_response(
             StatusCode::OK,
             &PlaylistDetailResponse {
                 playlist: PlaylistDto::from(&playlist),
-                songs: songs.items.iter().map(SongDto::from).collect(),
+                songs: songs.iter().map(SongDto::from).collect(),
             },
         ),
         Err(err) => core_error_response(&err),
@@ -1046,14 +1264,8 @@ fn handle_playlist_remove_song(
 
 #[allow(clippy::result_large_err)]
 async fn fetch_playlist_song_ids(core: &Core, id: &str) -> Result<Vec<String>, Response<Bytes>> {
-    let mut query = LibraryQuery::for_entity(LibraryEntity::Song);
-    query.playlist_id = id.to_owned();
-    let page = PageRequest {
-        offset: 0,
-        limit: 1000,
-    };
-    match core.songs(query, page).await {
-        Ok(songs) => Ok(songs.items.into_iter().map(|s| s.id).collect()),
+    match core.playlist_detail(id.to_owned()).await {
+        Ok((_, songs)) => Ok(songs.into_iter().map(|s| s.id).collect()),
         Err(err) => Err(core_error_response(&err)),
     }
 }

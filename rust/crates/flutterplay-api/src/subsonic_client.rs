@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use flutterplay_types::{
-    Album, AlbumDetail, ApiError, ApiResult, Artist, ArtistInfo, Bookmark, ErrorKind, Genre,
-    InternetRadioStation, ItemKind, Playlist, PlaylistDetail, ScanStatus, SearchResults,
+    Album, AlbumDetail, ApiError, ApiResult, Artist, ArtistDetail, ArtistInfo, Bookmark, ErrorKind,
+    Genre, InternetRadioStation, ItemKind, Playlist, PlaylistDetail, ScanStatus, SearchResults,
     ServerCapabilities, ServerInfo, ServerPlayQueue, ServerProfile, Song, StarredItems,
     StructuredLyrics, network_code,
 };
@@ -251,6 +251,15 @@ impl SubsonicClient {
 
     pub fn get_artists(&self) -> impl Future<Output = ApiResult<Vec<Artist>>> + Send + use<> {
         self.call("getArtists", &Query::new(), parser::parse_artists)
+    }
+
+    pub fn get_artist(
+        &self,
+        artist_id: &str,
+    ) -> impl Future<Output = ApiResult<ArtistDetail>> + Send + use<> {
+        let mut parameters = Query::new();
+        parameters.add("id", artist_id);
+        self.call("getArtist", &parameters, parser::parse_artist_detail)
     }
 
     /// `kind` is a getAlbumList2 type such as "alphabeticalByName". `size` is at most [`MAX_ALBUM_PAGE_SIZE`].

@@ -1,0 +1,97 @@
+/* Hardware Hi-Fi Design Tokens — Matte Charcoal (Default) & Warm Paper Light Mode */
+
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-chassis: #161614;
+  --bg-well: #1E1E1B;
+  --bg-key: #262622;
+  --bg-key-hover: #2E2E29;
+
+  /* Borders */
+  --border-hairline: #2F2F2A;
+  --border-strong: #42423B;
+
+  /* Typography */
+  --text-primary: #F2F0EA;
+  --text-secondary: #A6A398;
+  --text-muted: #706E65;
+
+  /* Signal & Status */
+  --signal-orange: #E85D04;
+  --signal-orange-text: #FFFFFF;
+  --led-ok: #2EA043;
+  --led-warn: #D29922;
+  --led-err: #E5534B;
+
+  /* Geometry */
+  --radius-sm: 2px;
+  --radius-md: 3px;
+
+  /* Fonts */
+  --font-sans: system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg-chassis: #EFECE6;
+  --bg-well: #E5E1D8;
+  --bg-key: #F7F5F0;
+  --bg-key-hover: #FFFFFF;
+
+  /* Borders */
+  --border-hairline: #CFCAC0;
+  --border-strong: #B5AFA2;
+
+  /* Typography */
+  --text-primary: #181816;
+  --text-secondary: #58564F;
+  --text-muted: #848178;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-chassis);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.field-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  user-select: none;
+}

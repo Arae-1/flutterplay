@@ -3,9 +3,10 @@
 //! The functions take the object inside "subsonic-response" unless the name says otherwise.
 
 use flutterplay_types::{
-    Album, AlbumDetail, ApiError, ApiResult, Artist, ArtistInfo, Bookmark, ErrorKind, Genre,
-    InternetRadioStation, LyricCue, LyricLine, Playlist, PlaylistDetail, ScanStatus, SearchResults,
-    ServerCapabilities, ServerInfo, ServerPlayQueue, Song, StarredItems, StructuredLyrics,
+    Album, AlbumDetail, ApiError, ApiResult, Artist, ArtistDetail, ArtistInfo, Bookmark, ErrorKind,
+    Genre, InternetRadioStation, LyricCue, LyricLine, Playlist, PlaylistDetail, ScanStatus,
+    SearchResults, ServerCapabilities, ServerInfo, ServerPlayQueue, Song, StarredItems,
+    StructuredLyrics,
 };
 use serde_json::Value;
 use url::Url;
@@ -229,6 +230,14 @@ pub fn parse_album_detail(response: &Object) -> ApiResult<AlbumDetail> {
     Ok(AlbumDetail {
         album: parse_album(object),
         songs: parse_array(object, "song", parse_song),
+    })
+}
+
+pub fn parse_artist_detail(response: &Object) -> ApiResult<ArtistDetail> {
+    let object = require_object(response, "artist")?;
+    Ok(ArtistDetail {
+        artist: parse_artist(object),
+        albums: parse_array(object, "album", parse_album),
     })
 }
 

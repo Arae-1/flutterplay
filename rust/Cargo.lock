@@ -821,6 +821,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "flutterplay-server"
+version = "0.1.0"
+dependencies = [
+ "flutterplay-http",
+ "flutterplay_core",
+ "flutterplay_mpv",
+ "flutterplay_platform",
+ "flutterplay_platform_linux",
+ "flutterplay_playback",
+ "flutterplay_queue",
+ "flutterplay_settings",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "flutterplay_android"
 version = "0.1.0"
 dependencies = [

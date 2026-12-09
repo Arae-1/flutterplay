@@ -5,229 +5,376 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="dark light">
   <title>flutterplay</title>
+  <link rel="stylesheet" href="/tokens.css">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <div class="app-shell">
-    <header class="topbar">
-      <div class="topbar-left">
-        <span class="brand">flutterplay</span>
-        <button id="conn-btn" class="conn-pill" type="button" aria-haspopup="dialog" aria-expanded="false">
-          <span id="conn-dot" class="conn-dot disconnected"></span>
-          <span id="conn-label">Disconnected</span>
+  <div class="faceplate">
+    <!-- 1. TOP STATUS STRIP -->
+    <header class="status-strip">
+      <div class="strip-group">
+        <span class="strip-brand">flutterplay</span>
+        <button id="btn-connection" class="strip-action" type="button" title="Connection settings">
+          <span id="conn-led" class="led err"></span>
+          <span id="conn-label">Offline</span>
         </button>
+        <button id="btn-output-pill" class="strip-action" type="button" title="Audio output">
+          <span id="output-pill-label" class="output-name">Default</span>
+        </button>
+        <span id="stream-readout" class="stream-readout mono-num hidden" title="Active stream format"></span>
       </div>
-      <nav class="tab-bar" aria-label="Primary">
-        <button class="tab-btn active" data-tab="now-playing" type="button">Now Playing</button>
-        <button class="tab-btn" data-tab="queue" type="button">Queue <span id="queue-badge" class="badge hidden">0</span></button>
-        <button class="tab-btn" data-tab="browse" type="button">Browse</button>
-        <button class="tab-btn" data-tab="audio" type="button">Audio</button>
-      </nav>
+
+      <div class="strip-group">
+        <div class="strip-volume">
+          <button id="btn-mute" class="key sm" type="button" aria-label="Mute">Mute</button>
+          <input id="volume-slider" class="slider" type="range" min="0" max="100" value="100" aria-label="Master volume">
+          <span id="volume-readout" class="volume-readout mono-num">100%</span>
+        </div>
+        <button id="btn-theme" class="key sm" type="button" aria-label="Toggle theme">Light</button>
+      </div>
     </header>
 
-    <div id="conn-popover" class="popover hidden" role="dialog" aria-label="Connection settings">
-      <form id="conn-form" class="popover-card">
-        <div class="popover-header">
-          <h2>Connection</h2>
-          <button id="conn-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+    <!-- MAIN 2-COLUMN WORKSPACE -->
+    <div class="workspace">
+      <!-- 2. TRANSPORT & NOW PLAYING DECK -->
+      <aside class="deck-panel" aria-label="Transport and Now Playing">
+        <div class="deck-top-row">
+          <div class="cover-frame">
+            <img id="np-cover" class="cover-img hidden" alt="Album cover">
+            <div id="np-cover-placeholder" class="cover-placeholder" aria-hidden="true"></div>
+          </div>
+
+          <div class="np-meta">
+            <div class="np-title-row">
+              <h1 id="np-title" class="np-title">Nothing playing</h1>
+              <button id="btn-star" class="key icon sm" type="button" aria-label="Toggle favorite" title="Favorite">☆</button>
+            </div>
+            <div id="np-artist" class="np-artist">—</div>
+            <div id="np-album" class="np-album">—</div>
+          </div>
         </div>
-        <label class="field">
-          <span>Server URL</span>
-          <input id="input-server-url" type="url" placeholder="http://127.0.0.1:8765" required>
-        </label>
-        <label class="field">
-          <span>Bearer Token</span>
-          <input id="input-token" type="password" placeholder="Optional" autocomplete="off">
-        </label>
-        <div class="popover-actions">
-          <button id="conn-reset" class="btn secondary" type="button">Reset</button>
-          <button class="btn primary" type="submit">Save</button>
+
+        <div class="scrub-area">
+          <input id="seek-slider" class="slider" type="range" min="0" max="1000" value="0" aria-label="Seek position">
+          <div class="time-row mono-num">
+            <span id="time-elapsed">0:00</span>
+            <span id="time-total">0:00</span>
+          </div>
         </div>
-      </form>
+
+        <div class="transport-bank" role="group" aria-label="Transport controls">
+          <button id="btn-prev" class="key transport-key mono-num" type="button" aria-label="Previous track">|&lt;</button>
+          <button id="btn-play-pause" class="key transport-key" type="button" aria-label="Play or pause">Play</button>
+          <button id="btn-stop" class="key transport-key" type="button" aria-label="Stop">■</button>
+          <button id="btn-next" class="key transport-key mono-num" type="button" aria-label="Next track">&gt;|</button>
+        </div>
+
+        <div class="mode-bank" role="group" aria-label="Playback modes">
+          <button id="btn-shuffle" class="key sm" type="button">Shuffle</button>
+          <button id="btn-repeat" class="key sm" type="button">Repeat: Off</button>
+          <button id="btn-stop-after" class="key sm" type="button">Stop after</button>
+        </div>
+      </aside>
+
+      <!-- 3. TABBED RACK -->
+      <main class="rack-panel">
+        <nav class="rack-tabs" aria-label="Sections">
+          <button class="rack-tab active" data-tab="queue" type="button">
+            Queue <span id="queue-tab-count" class="tab-count hidden">0</span>
+          </button>
+          <button class="rack-tab" data-tab="library" type="button">Library</button>
+          <button class="rack-tab" data-tab="audio" type="button">Audio / DSP</button>
+          <button class="rack-tab" data-tab="system" type="button">System</button>
+        </nav>
+
+        <div class="rack-body">
+          <!-- TAB 1: QUEUE -->
+          <section id="tab-queue" class="rack-view active">
+            <div class="toolbar">
+              <div class="toolbar-actions">
+                <button id="btn-queue-shuffle" class="key sm" type="button">Shuffle</button>
+                <button id="btn-queue-clear" class="key sm danger" type="button">Clear</button>
+              </div>
+            </div>
+            <div id="queue-list" class="list-frame"></div>
+          </section>
+
+          <!-- TAB 2: LIBRARY -->
+          <section id="tab-library" class="rack-view">
+            <form id="search-form" class="search-row">
+              <input id="search-input" class="text-input" type="search" placeholder="Search songs, albums, artists...">
+              <button class="key" type="submit">Search</button>
+              <button id="btn-search-clear" class="key hidden" type="button">Clear</button>
+            </form>
+
+            <div class="subnav-row">
+              <button class="key sm lib-subtab active" data-subtab="home" type="button">Home</button>
+              <button class="key sm lib-subtab" data-subtab="albums" type="button">Albums</button>
+              <button class="key sm lib-subtab" data-subtab="artists" type="button">Artists</button>
+              <button class="key sm lib-subtab" data-subtab="playlists" type="button">Playlists</button>
+              <button class="key sm lib-subtab" data-subtab="radio" type="button">Radio</button>
+              <button id="btn-lib-sync" class="key sm lib-sync-btn" type="button">Sync</button>
+            </div>
+
+            <div id="lib-home-kinds" class="subnav-row">
+              <button class="key xs home-kind active" data-kind="recent" type="button">Recent</button>
+              <button class="key xs home-kind" data-kind="newest" type="button">Newest</button>
+              <button class="key xs home-kind" data-kind="frequent" type="button">Frequent</button>
+              <button class="key xs home-kind" data-kind="random" type="button">Random</button>
+              <button class="key xs home-kind" data-kind="starred" type="button">Starred</button>
+            </div>
+
+            <div id="lib-content"></div>
+          </section>
+
+          <!-- TAB 3: AUDIO / DSP -->
+          <section id="tab-audio" class="rack-view">
+            <div class="rack-section first">
+              <div class="section-header">
+                <h2 class="section-title">Audio Output</h2>
+                <button id="btn-audio-refresh" class="key xs" type="button">Refresh</button>
+              </div>
+              <div class="dsp-two-col">
+                <label class="field">
+                  <span class="field-label">Device</span>
+                  <select id="audio-device-select" class="select-input"></select>
+                </label>
+                <div class="control-row wrap">
+                  <label class="checkbox-row">
+                    <input id="audio-exclusive-toggle" type="checkbox">
+                    <span>Exclusive mode</span>
+                  </label>
+                  <label class="checkbox-row">
+                    <input id="audio-gapless-toggle" type="checkbox">
+                    <span>Gapless playback</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="rack-section">
+              <div class="section-header">
+                <h2 class="section-title">ReplayGain</h2>
+                <label class="checkbox-row">
+                  <input id="rg-clip-toggle" type="checkbox">
+                  <span>Prevent clipping</span>
+                </label>
+              </div>
+              <div class="preset-row">
+                <button class="key xs rg-mode" data-rg="off" type="button">Off</button>
+                <button class="key xs rg-mode" data-rg="track" type="button">Track</button>
+                <button class="key xs rg-mode" data-rg="album" type="button">Album</button>
+                <button class="key xs rg-mode" data-rg="auto" type="button">Auto</button>
+              </div>
+              <div class="dsp-two-col">
+                <div class="field">
+                  <div class="control-row">
+                    <span class="field-label">Preamp</span>
+                    <span id="rg-preamp-val" class="mono-num">0.0 dB</span>
+                  </div>
+                  <input id="rg-preamp-slider" class="slider" type="range" min="-15" max="15" step="0.5" value="0">
+                </div>
+                <div class="field">
+                  <div class="control-row">
+                    <span class="field-label">Fallback gain</span>
+                    <span id="rg-fallback-val" class="mono-num">0.0 dB</span>
+                  </div>
+                  <input id="rg-fallback-slider" class="slider" type="range" min="-15" max="15" step="0.5" value="0">
+                </div>
+              </div>
+            </div>
+
+            <div class="rack-section">
+              <div class="section-header">
+                <h2 class="section-title">10-Band Graphic EQ</h2>
+                <div class="toolbar-actions">
+                  <label class="checkbox-row">
+                    <input id="eq-auto-headroom-toggle" type="checkbox">
+                    <span>Auto headroom</span>
+                  </label>
+                  <label class="checkbox-row">
+                    <input id="eq-enable-toggle" type="checkbox">
+                    <span>Enabled</span>
+                  </label>
+                </div>
+              </div>
+              <div class="control-row">
+                <label class="field" style="min-width: 220px;">
+                  <span class="field-label">Preset</span>
+                  <select id="eq-preset-select" class="select-input"></select>
+                </label>
+              </div>
+              <div id="eq-bank" class="eq-bank"></div>
+            </div>
+          </section>
+
+          <!-- TAB 4: SYSTEM -->
+          <section id="tab-system" class="rack-view">
+            <div class="rack-section first">
+              <div class="section-header">
+                <h2 class="section-title">Subsonic Server</h2>
+                <span id="sys-phase" class="status-text">Not connected</span>
+              </div>
+
+              <div class="kv-list">
+                <div class="kv-row">
+                  <span class="field-label">Server</span>
+                  <span id="sys-server-name" class="kv-val">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="field-label">URL</span>
+                  <span id="sys-server-url" class="kv-val mono-num">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="field-label">User</span>
+                  <span id="sys-user-name" class="kv-val">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="field-label">Sync</span>
+                  <span id="sys-sync-status" class="kv-val">Idle</span>
+                </div>
+              </div>
+
+              <div id="sys-plain-http-banner" class="inline-notice hidden">
+                <span>Plain HTTP confirmation required</span>
+                <div class="toolbar-actions">
+                  <button id="btn-confirm-plain-http" class="key sm" type="button">Allow plain HTTP</button>
+                  <button id="btn-cancel-plain-http" class="key sm danger" type="button">Cancel</button>
+                </div>
+              </div>
+
+              <div id="sys-profiles-list" class="preset-row"></div>
+
+              <form id="subsonic-login-form" class="form-grid">
+                <div class="dsp-two-col">
+                  <label class="field">
+                    <span class="field-label">Server URL</span>
+                    <input id="login-url" class="text-input" type="url" placeholder="https://music.example.com" required>
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Username</span>
+                    <input id="login-user" class="text-input" type="text" autocomplete="username" required>
+                  </label>
+                </div>
+                <div class="dsp-two-col">
+                  <label class="field">
+                    <span class="field-label">Password</span>
+                    <input id="login-pass" class="text-input" type="password" autocomplete="current-password" required>
+                  </label>
+                  <div class="field" style="justify-content: flex-end;">
+                    <label class="checkbox-row" style="height: 32px;">
+                      <input id="login-plain-http" type="checkbox">
+                      <span>Allow plain HTTP</span>
+                    </label>
+                  </div>
+                </div>
+                <div class="toolbar-actions">
+                  <button class="key sm" type="submit">Connect</button>
+                  <button id="btn-subsonic-disconnect" class="key sm" type="button">Disconnect</button>
+                  <button id="btn-subsonic-forget" class="key sm danger" type="button">Forget</button>
+                </div>
+              </form>
+            </div>
+
+            <div class="rack-section">
+              <div class="section-header">
+                <h2 class="section-title">Sleep Timer</h2>
+                <span id="sleep-readout" class="mono-num">Off</span>
+              </div>
+              <div class="preset-row">
+                <button class="key sm sleep-preset" data-sleep="15" type="button">15m</button>
+                <button class="key sm sleep-preset" data-sleep="30" type="button">30m</button>
+                <button class="key sm sleep-preset" data-sleep="60" type="button">60m</button>
+                <button class="key sm sleep-preset" data-sleep="end_of_song" type="button">End of track</button>
+                <button id="btn-sleep-cancel" class="key sm danger" type="button">Cancel</button>
+              </div>
+            </div>
+
+            <div class="rack-section">
+              <div class="section-header">
+                <h2 class="section-title">Scrobbling</h2>
+                <span id="scrobble-enabled" class="status-text">Off</span>
+              </div>
+              <div class="kv-list">
+                <div class="kv-row">
+                  <span class="field-label">Private mode</span>
+                  <span id="scrobble-private" class="kv-val">No</span>
+                </div>
+                <div class="kv-row">
+                  <span class="field-label">Pending</span>
+                  <span id="scrobble-pending" class="kv-val mono-num">0</span>
+                </div>
+                <div id="scrobble-error-row" class="kv-row hidden">
+                  <span class="field-label">Error</span>
+                  <span id="scrobble-error" class="kv-val"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="rack-section">
+              <div class="section-header">
+                <h2 class="section-title">Remote Connection</h2>
+                <button id="btn-open-conn-modal" class="key xs" type="button">Edit</button>
+              </div>
+              <div class="kv-list">
+                <div class="kv-row">
+                  <span class="field-label">Endpoint</span>
+                  <span id="sys-conn-url" class="kv-val mono-num">—</span>
+                </div>
+                <div class="kv-row">
+                  <span class="field-label">Bearer token</span>
+                  <span id="sys-conn-token" class="kv-val">None</span>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
     </div>
-
-    <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
-
-    <main class="main-content">
-      <!-- NOW PLAYING -->
-      <section id="tab-now-playing" class="tab-panel active">
-        <div class="now-playing-layout">
-          <div class="cover-wrap">
-            <img id="np-cover" class="cover-art hidden" alt="Album cover">
-            <div id="np-cover-placeholder" class="cover-placeholder" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="64" height="64" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="12" cy="12" r="9"></circle>
-                <circle cx="12" cy="12" r="2.5"></circle>
-              </svg>
-            </div>
-          </div>
-
-          <div class="np-controls-col">
-            <div class="np-meta">
-              <div class="np-title-row">
-                <h1 id="np-title" class="np-title">Nothing playing</h1>
-                <button id="btn-star" class="icon-btn star-btn" type="button" aria-label="Star current song" title="Star">☆</button>
-              </div>
-              <div id="np-artist" class="np-artist">—</div>
-              <div id="np-album" class="np-album">—</div>
-              <div id="np-stream-badge" class="stream-badge hidden"></div>
-            </div>
-
-            <div class="seek-group">
-              <input id="seek-slider" class="slider" type="range" min="0" max="1000" value="0" aria-label="Seek position">
-              <div class="time-row">
-                <span id="time-elapsed">0:00</span>
-                <span id="time-total">0:00</span>
-              </div>
-            </div>
-
-            <div class="transport-row">
-              <button id="btn-prev" class="transport-btn" type="button" aria-label="Previous">⏮</button>
-              <button id="btn-play-pause" class="transport-btn primary-transport" type="button" aria-label="Play or Pause">▶</button>
-              <button id="btn-next" class="transport-btn" type="button" aria-label="Next">⏭</button>
-              <button id="btn-stop" class="transport-btn" type="button" aria-label="Stop">⏹</button>
-            </div>
-
-            <div class="mode-row">
-              <button id="btn-shuffle" class="chip-btn" type="button">Shuffle</button>
-              <button id="btn-repeat" class="chip-btn" type="button">Repeat: Off</button>
-              <button id="btn-stop-after" class="chip-btn" type="button">Stop After</button>
-            </div>
-
-            <div class="volume-row">
-              <button id="btn-mute" class="icon-btn" type="button" aria-label="Mute">🔊</button>
-              <input id="volume-slider" class="slider" type="range" min="0" max="100" value="100" aria-label="Volume">
-              <span id="volume-label" class="volume-val">100%</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- QUEUE -->
-      <section id="tab-queue" class="tab-panel">
-        <div class="panel-header">
-          <h2 id="queue-title">Queue (0)</h2>
-          <div class="panel-actions">
-            <button id="btn-queue-export" class="btn secondary small" type="button">Export</button>
-            <button id="btn-queue-import-open" class="btn secondary small" type="button">Import</button>
-            <button id="btn-queue-clear" class="btn danger small" type="button">Clear</button>
-          </div>
-        </div>
-
-        <div id="queue-code-panel" class="card hidden">
-          <div class="card-row">
-            <input id="queue-code-input" class="text-input" type="text" placeholder="Paste queue code">
-            <select id="queue-import-mode" class="select-input" aria-label="Import mode">
-              <option value="play">Play</option>
-              <option value="play_next">Play Next</option>
-              <option value="append">Append</option>
-            </select>
-            <button id="btn-queue-import-submit" class="btn primary small" type="button">Import</button>
-            <button id="btn-queue-code-close" class="icon-btn" type="button" aria-label="Close">✕</button>
-          </div>
-        </div>
-
-        <div id="queue-list" class="item-list"></div>
-      </section>
-
-      <!-- BROWSE & SEARCH -->
-      <section id="tab-browse" class="tab-panel">
-        <form id="search-form" class="search-bar">
-          <input id="search-input" class="text-input" type="search" placeholder="Search artists, albums, songs">
-          <button class="btn primary small" type="submit">Search</button>
-        </form>
-
-        <div id="browse-subtabs" class="subtabs">
-          <button class="subtab-btn active" data-subtab="home" type="button">Home</button>
-          <button class="subtab-btn" data-subtab="playlists" type="button">Playlists</button>
-          <button class="subtab-btn" data-subtab="radio" type="button">Radio</button>
-        </div>
-
-        <div id="browse-home-kinds" class="subtabs compact">
-          <button class="chip-btn active" data-home-kind="recent" type="button">Recent</button>
-          <button class="chip-btn" data-home-kind="newest" type="button">Newest</button>
-          <button class="chip-btn" data-home-kind="frequent" type="button">Frequent</button>
-          <button class="chip-btn" data-home-kind="random" type="button">Random</button>
-          <button class="chip-btn" data-home-kind="starred" type="button">Starred</button>
-        </div>
-
-        <div id="browse-content"></div>
-      </section>
-
-      <!-- AUDIO & TIMER -->
-      <section id="tab-audio" class="tab-panel">
-        <div class="audio-grid">
-          <div class="card">
-            <div class="card-header">
-              <h2>Playback Speed</h2>
-              <span id="speed-label" class="mono-val">1.00x</span>
-            </div>
-            <input id="speed-slider" class="slider" type="range" min="0.5" max="2.0" step="0.05" value="1.0" aria-label="Playback speed">
-            <div class="chip-group">
-              <button class="chip-btn speed-preset" data-speed="0.75" type="button">0.75x</button>
-              <button class="chip-btn speed-preset" data-speed="1" type="button">1.0x</button>
-              <button class="chip-btn speed-preset" data-speed="1.25" type="button">1.25x</button>
-              <button class="chip-btn speed-preset" data-speed="1.5" type="button">1.5x</button>
-              <button class="chip-btn speed-preset" data-speed="2" type="button">2.0x</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>Sleep Timer</h2>
-              <span id="sleep-label" class="mono-val">Off</span>
-            </div>
-            <div class="chip-group">
-              <button class="chip-btn sleep-btn" data-sleep="off" type="button">Off</button>
-              <button class="chip-btn sleep-btn" data-sleep="15" type="button">15m</button>
-              <button class="chip-btn sleep-btn" data-sleep="30" type="button">30m</button>
-              <button class="chip-btn sleep-btn" data-sleep="60" type="button">60m</button>
-              <button class="chip-btn sleep-btn" data-sleep="end_of_song" type="button">End of song</button>
-              <button class="chip-btn sleep-btn" data-sleep="end_of_album" type="button">End of album</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>Equalizer</h2>
-              <label class="switch">
-                <input id="eq-toggle" type="checkbox">
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-            <label class="field">
-              <span>Preset</span>
-              <select id="eq-preset" class="select-input"></select>
-            </label>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>ReplayGain</h2>
-            </div>
-            <div class="chip-group">
-              <button class="chip-btn rg-btn" data-rg="off" type="button">Off</button>
-              <button class="chip-btn rg-btn" data-rg="track" type="button">Track</button>
-              <button class="chip-btn rg-btn" data-rg="album" type="button">Album</button>
-              <button class="chip-btn rg-btn" data-rg="auto" type="button">Auto</button>
-            </div>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2>Offline Mode</h2>
-              <label class="switch">
-                <input id="offline-toggle" type="checkbox">
-                <span class="switch-slider"></span>
-              </label>
-            </div>
-            <div id="offline-status" class="muted-text">Online</div>
-          </div>
-        </div>
-      </section>
-    </main>
   </div>
 
-  <script src="/app.js"></script>
+  <!-- BEARER TOKEN PROMPT -->
+  <div id="auth-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Bearer token required">
+    <form id="auth-form" class="modal-card">
+      <div class="modal-header">
+        <span class="section-title">Authentication required</span>
+      </div>
+      <label class="field">
+        <span class="field-label">Bearer token</span>
+        <input id="auth-token-input" class="text-input" type="password" placeholder="Enter access token" autocomplete="off" required>
+      </label>
+      <div id="auth-error" class="field-label hidden" style="color: var(--led-err);"></div>
+      <div class="modal-actions">
+        <button id="btn-auth-advanced" class="key sm" type="button">Server URL</button>
+        <button class="key sm signal-active" type="submit">Unlock</button>
+      </div>
+    </form>
+  </div>
+
+  <!-- CONNECTION SETTINGS MODAL -->
+  <div id="conn-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Connection settings">
+    <form id="conn-form" class="modal-card">
+      <div class="modal-header">
+        <span class="section-title">Connection settings</span>
+        <button id="btn-conn-close" class="key icon xs" type="button" aria-label="Close">✕</button>
+      </div>
+      <label class="field">
+        <span class="field-label">Server URL</span>
+        <input id="conn-url-input" class="text-input" type="url" placeholder="http://127.0.0.1:8765" required>
+      </label>
+      <label class="field">
+        <span class="field-label">Bearer token</span>
+        <input id="conn-token-input" class="text-input" type="password" placeholder="Optional" autocomplete="off">
+      </label>
+      <div class="modal-actions">
+        <button id="btn-conn-reset" class="key sm" type="button">Same origin</button>
+        <button class="key sm signal-active" type="submit">Save</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
 </body>
 </html>

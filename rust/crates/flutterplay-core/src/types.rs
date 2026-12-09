@@ -194,6 +194,8 @@ pub enum ErrorCode {
     PlaysNotSaved,
     /// The server cannot be reached, and its library cache never synced. There is nothing to show.
     NoCachedLibrary,
+    /// The requested item was not found in the local cache or on the server.
+    NotFound,
 }
 
 /// An error with a code, the English detail of the lower layer, and the number of an API error or HTTP status.
@@ -211,6 +213,10 @@ impl CoreError {
             detail: detail.into(),
             api_code: 0,
         }
+    }
+
+    pub fn not_found(detail: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NotFound, detail)
     }
 
     /// True when the server refused the user name or the password.
@@ -925,6 +931,12 @@ pub enum Command {
     /// Set the pitch correction of the user. On: the pitch stays the same when the speed changes.
     /// The call has no effect while `PlayerState::speed_locked` is true.
     SetPitchCorrection(bool),
+    /// Select an audio output device by engine-specific name (empty selects the default device).
+    SetAudioDevice(String),
+    /// Enable or disable exclusive audio output mode.
+    SetAudioExclusive(bool),
+    /// Enable or disable gapless audio playback.
+    SetGaplessAudio(bool),
     SetShuffle(bool),
     SetRepeat(RepeatMode),
     /// Set the way that the shuffle puts the songs in order. The play order changes at once when the shuffle is on.

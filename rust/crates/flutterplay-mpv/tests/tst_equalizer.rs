@@ -85,6 +85,7 @@ impl Files {
             audio_output: "pcm".to_owned(),
             audio_device: String::new(),
             extra_options,
+            ..Options::default()
         });
         h.player.set_equalizer(settings);
         h.player.load(input, false, 0.0);

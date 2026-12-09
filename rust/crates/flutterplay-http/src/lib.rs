@@ -8,5 +8,5 @@ pub mod server;
 pub mod state;
 pub mod ws;
 
-pub use server::{HttpServerConfig, HttpServerHandle, HttpServerStatus};
+pub use server::{HttpServerConfig, HttpServerHandle, HttpServerStatus, WebUiAssets};
 pub use state::{ApiSnapshot, ApiSnapshotDto, WsEvent};

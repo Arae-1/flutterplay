@@ -181,6 +181,86 @@ impl Core {
         .await
     }
 
+    /// Return an album and its songs, falling back to the server when missing or uncached online.
+    pub async fn album_detail(&self, album_id: String) -> Result<(Album, Vec<Song>), CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if album_id.is_empty() {
+                return Err(CoreError::not_found("album not found"));
+            }
+            let id = album_id.clone();
+            let (album, songs) = server
+                .library
+                .run(move |store| {
+                    let album = store.album_by_id(&id)?;
+                    let mut query = LibraryQuery::for_entity(LibraryEntity::Song);
+                    query.album_id = id;
+                    let songs = store.fetch_songs(&query, 0, 500)?;
+                    Ok((album, songs))
+                })
+                .await?;
+            if let Some(album) = album {
+                if !songs.is_empty() || offline {
+                    return Ok((album, songs));
+                }
+            }
+            if offline {
+                return Err(CoreError::not_found("album not found"));
+            }
+            let detail = server
+                .subsonic
+                .get_album(&album_id)
+                .await
+                .map_err(api_error_to_core)?;
+            if detail.album.id.is_empty() {
+                return Err(CoreError::not_found("album not found"));
+            }
+            Ok((detail.album, detail.songs))
+        })
+        .await
+    }
+
+    /// Return an artist and their albums, falling back to the server when missing or uncached online.
+    pub async fn artist_detail(&self, artist_id: String) -> Result<(Artist, Vec<Album>), CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if artist_id.is_empty() {
+                return Err(CoreError::not_found("artist not found"));
+            }
+            let id = artist_id.clone();
+            let (artist, albums) = server
+                .library
+                .run(move |store| {
+                    let artist = store.artist_by_id(&id)?;
+                    let mut query = LibraryQuery::for_entity(LibraryEntity::Album);
+                    query.artist_id = id;
+                    let albums = store.fetch_albums(&query, 0, 500)?;
+                    Ok((artist, albums))
+                })
+                .await?;
+            if let Some(artist) = artist {
+                if !albums.is_empty() || offline {
+                    return Ok((artist, albums));
+                }
+            }
+            if offline {
+                return Err(CoreError::not_found("artist not found"));
+            }
+            let detail = server
+                .subsonic
+                .get_artist(&artist_id)
+                .await
+                .map_err(api_error_to_core)?;
+            if detail.artist.id.is_empty() {
+                return Err(CoreError::not_found("artist not found"));
+            }
+            Ok((detail.artist, detail.albums))
+        })
+        .await
+    }
+
     /// Return one playlist of the library cache. The answer is `None` when the cache has no playlist with the id.
     pub async fn playlist(&self, playlist_id: String) -> Result<Option<Playlist>, CoreError> {
         let server = self.server()?;
@@ -189,6 +269,49 @@ impl Core {
                 .library
                 .run(move |store| store.playlist_by_id(&playlist_id))
                 .await
+        })
+        .await
+    }
+
+    /// Return a playlist and its songs, falling back to the server when missing or uncached online.
+    pub async fn playlist_detail(
+        &self,
+        playlist_id: String,
+    ) -> Result<(Playlist, Vec<Song>), CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        self.on_runtime(async move {
+            if playlist_id.is_empty() {
+                return Err(CoreError::not_found("playlist not found"));
+            }
+            let id = playlist_id.clone();
+            let (playlist, songs) = server
+                .library
+                .run(move |store| {
+                    let playlist = store.playlist_by_id(&id)?;
+                    let mut query = LibraryQuery::for_entity(LibraryEntity::Song);
+                    query.playlist_id = id;
+                    let songs = store.fetch_songs(&query, 0, 1000)?;
+                    Ok((playlist, songs))
+                })
+                .await?;
+            if let Some(playlist) = playlist {
+                if !songs.is_empty() || offline {
+                    return Ok((playlist, songs));
+                }
+            }
+            if offline {
+                return Err(CoreError::not_found("playlist not found"));
+            }
+            let detail = server
+                .subsonic
+                .get_playlist(&playlist_id)
+                .await
+                .map_err(api_error_to_core)?;
+            if detail.playlist.id.is_empty() {
+                return Err(CoreError::not_found("playlist not found"));
+            }
+            Ok((detail.playlist, detail.songs))
         })
         .await
     }
@@ -293,6 +416,33 @@ impl Core {
                 albums,
                 fetched_at_ms: now,
             }))
+        })
+        .await
+    }
+
+    /// Ask the server for a page of albums of a kind without updating the home list cache.
+    pub async fn home_albums_page(
+        &self,
+        kind: String,
+        limit: i32,
+        offset: i32,
+    ) -> Result<HomeAlbums, CoreError> {
+        let server = self.server()?;
+        let offline = is_offline(&server);
+        let limit = limit.clamp(1, 500);
+        let offset = offset.max(0);
+        self.on_runtime(async move {
+            if kind.is_empty() || offline {
+                return Ok(HomeAlbums {
+                    albums: Vec::new(),
+                    fetched_at_ms: 0,
+                });
+            }
+            let albums = server.subsonic.get_album_list(&kind, limit, offset).await?;
+            Ok(HomeAlbums {
+                albums,
+                fetched_at_ms: wall_clock_ms(),
+            })
         })
         .await
     }
@@ -929,6 +1079,14 @@ fn is_offline(server: &ServerHandles) -> bool {
         .offline
         .as_ref()
         .is_some_and(|offline| offline.is_offline())
+}
+
+fn api_error_to_core(err: ApiError) -> CoreError {
+    if err.kind == ErrorKind::Server && err.code == 70 {
+        CoreError::not_found(err.detail)
+    } else {
+        CoreError::from(err)
+    }
 }
 
 /// The time now in milliseconds since 1 January 1970.
