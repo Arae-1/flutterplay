@@ -37,7 +37,7 @@ use flutterplay_queue::{
 };
 use flutterplay_store::{
     LibraryEntity, LibraryItem, LibraryQuery, LibraryStore, PlayQueueCopy, PlayQueueCopyStore,
-    ProfileStore, ScrobbleStore, SortSpec, sort_field,
+    ProfileStore, ScrobbleAccount, ScrobbleStore, SortSpec, sort_field,
 };
 use flutterplay_types::{
     ApiError, ApiResult, ErrorKind, ItemKind, MetadataConfig, ServerInfo, ServerPlayQueue,
@@ -71,7 +71,8 @@ use crate::types::{
     FoundGroup, FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole,
     GroupSong, GroupState, GroupSuggestion, Mark, MarkChange, MarkFailure, Notice, NoticeCode,
     OfflineKind, OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
-    PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleState, SessionPhase, SessionState,
+    PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleAccountInfo, ScrobbleState,
+    SessionPhase, SessionState,
     SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, TrackerClockHandle, Update,
 };
 #[cfg(any(test, feature = "test-hooks"))]
@@ -815,6 +816,67 @@ impl Core {
         }
         rx.await.unwrap_or_default()
     }
+
+    /// Add an extra scrobble account for the currently connected server.
+    pub async fn add_scrobble_account(
+        &self,
+        user_name: String,
+        password: String,
+    ) -> Result<ScrobbleAccountInfo, CoreError> {
+        let (tx, rx) = oneshot::channel();
+        if self
+            .inner
+            .commands
+            .send(Msg::AddScrobbleAccount {
+                user_name,
+                password,
+                reply: tx,
+            })
+            .is_err()
+        {
+            return Err(CoreError::new(ErrorCode::TaskFailed, "core stopped"));
+        }
+        rx.await
+            .unwrap_or_else(|_| Err(CoreError::new(ErrorCode::TaskFailed, "core stopped")))
+    }
+
+    /// Enable or disable an extra scrobble account.
+    pub async fn set_scrobble_account_enabled(
+        &self,
+        id: String,
+        enabled: bool,
+    ) -> Result<(), CoreError> {
+        let (tx, rx) = oneshot::channel();
+        if self
+            .inner
+            .commands
+            .send(Msg::SetScrobbleAccountEnabled {
+                id,
+                enabled,
+                reply: tx,
+            })
+            .is_err()
+        {
+            return Err(CoreError::new(ErrorCode::TaskFailed, "core stopped"));
+        }
+        rx.await
+            .unwrap_or_else(|_| Err(CoreError::new(ErrorCode::TaskFailed, "core stopped")))
+    }
+
+    /// Remove an extra scrobble account and its saved password.
+    pub async fn remove_scrobble_account(&self, id: String) -> Result<(), CoreError> {
+        let (tx, rx) = oneshot::channel();
+        if self
+            .inner
+            .commands
+            .send(Msg::RemoveScrobbleAccount { id, reply: tx })
+            .is_err()
+        {
+            return Err(CoreError::new(ErrorCode::TaskFailed, "core stopped"));
+        }
+        rx.await
+            .unwrap_or_else(|_| Err(CoreError::new(ErrorCode::TaskFailed, "core stopped")))
+    }
 }
 
 /// The server clients and the library of one set-up server. They live and end together.
@@ -853,6 +915,36 @@ enum Msg {
     ScrobblesShutdown(oneshot::Sender<()>),
     /// Return all saved server profiles.
     ListProfiles(oneshot::Sender<Vec<ServerProfile>>),
+    AddScrobbleAccount {
+        user_name: String,
+        password: String,
+        reply: oneshot::Sender<Result<ScrobbleAccountInfo, CoreError>>,
+    },
+    ScrobbleAccountPinged {
+        epoch: u64,
+        base_url: String,
+        user_name: String,
+        password: String,
+        client: Arc<SubsonicClient>,
+        ping_result: ApiResult<()>,
+        reply: oneshot::Sender<Result<ScrobbleAccountInfo, CoreError>>,
+    },
+    ScrobbleAccountSecretSaved {
+        epoch: u64,
+        account: ScrobbleAccount,
+        client: Arc<SubsonicClient>,
+        result: Result<(), SecretError>,
+        reply: oneshot::Sender<Result<ScrobbleAccountInfo, CoreError>>,
+    },
+    SetScrobbleAccountEnabled {
+        id: String,
+        enabled: bool,
+        reply: oneshot::Sender<Result<(), CoreError>>,
+    },
+    RemoveScrobbleAccount {
+        id: String,
+        reply: oneshot::Sender<Result<(), CoreError>>,
+    },
     /// Start a group and send the state of the new group back. The desktop object waits for it, as the C++ `host` returns the start.
     GroupHostNow {
         group_name: String,
@@ -2401,6 +2493,23 @@ impl Actor {
     }
 
     fn publish_scrobble_state(&mut self) {
+        let accounts = self
+            .server
+            .as_ref()
+            .and_then(|server| {
+                self.profiles
+                    .scrobble_accounts_for_url(&server.profile.base_url)
+                    .ok()
+            })
+            .unwrap_or_default()
+            .into_iter()
+            .map(|account| ScrobbleAccountInfo {
+                id: account.id,
+                base_url: account.base_url,
+                user_name: account.user_name,
+                enabled: account.enabled,
+            })
+            .collect();
         let state = ScrobbleState {
             enabled: self.scrobbler.enabled(),
             private_mode: self.scrobbler.private_mode(),
@@ -2408,6 +2517,7 @@ impl Actor {
                 .scrobble_target()
                 .map_or(0, |target| target.writes.pending_scrobble_count()),
             error: self.scrobble_error.clone(),
+            accounts,
         };
         if self.scrobble_sent.as_ref() != Some(&state) {
             self.scrobble_sent = Some(state.clone());
@@ -2625,6 +2735,41 @@ impl Actor {
             }
             Msg::ListProfiles(reply) => {
                 let _ = reply.send(self.profiles.profiles().unwrap_or_default());
+            }
+            Msg::AddScrobbleAccount {
+                user_name,
+                password,
+                reply,
+            } => self.add_scrobble_account(user_name, password, reply),
+            Msg::ScrobbleAccountPinged {
+                epoch,
+                base_url,
+                user_name,
+                password,
+                client,
+                ping_result,
+                reply,
+            } => self.finish_add_scrobble_account(
+                epoch,
+                base_url,
+                user_name,
+                password,
+                client,
+                ping_result,
+                reply,
+            ),
+            Msg::ScrobbleAccountSecretSaved {
+                epoch,
+                account,
+                client,
+                result,
+                reply,
+            } => self.finish_scrobble_account_secret(epoch, account, client, result, reply),
+            Msg::SetScrobbleAccountEnabled { id, enabled, reply } => {
+                self.set_scrobble_account_enabled(id, enabled, reply);
+            }
+            Msg::RemoveScrobbleAccount { id, reply } => {
+                self.remove_scrobble_account(id, reply);
             }
             Msg::Command { id, command } => self.command(id, command),
             Msg::SleepCommand {
@@ -3831,6 +3976,7 @@ impl Actor {
         }
         self.set_form(server.profile.clone());
         self.server = Some(server);
+        self.refresh_extra_scrobble_clients(None);
         let (epoch, commands) = (self.epoch, self.commands.clone());
         self.handle.spawn(async move {
             if let Ok(synced_at) = library.run(|store| store.sync_state(STATE_SYNCED_AT)).await {
@@ -3916,6 +4062,7 @@ impl Actor {
         let sender = commands.clone();
         server.scrobble = Some(Arc::new(ScrobbleTarget {
             subsonic: Arc::clone(&server.subsonic),
+            extra_clients: Arc::new(RwLock::new(Vec::new())),
             offline,
             writes: Arc::clone(&writes),
             library: Arc::clone(library),
@@ -3925,6 +4072,285 @@ impl Actor {
             }),
         }));
         self.import_old_plays(writes, server.profile.id.clone());
+    }
+
+    fn refresh_extra_scrobble_clients(
+        &self,
+        on_done: Option<oneshot::Sender<Result<(), CoreError>>>,
+    ) {
+        let Some(server) = self.server.as_ref() else {
+            if let Some(reply) = on_done {
+                let _ = reply.send(Ok(()));
+            }
+            return;
+        };
+        let Some(target) = server.scrobble.as_ref() else {
+            if let Some(reply) = on_done {
+                let _ = reply.send(Ok(()));
+            }
+            return;
+        };
+        let accounts: Vec<ScrobbleAccount> = self
+            .profiles
+            .scrobble_accounts_for_url(&server.profile.base_url)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|account| account.enabled)
+            .collect();
+        let extra_clients = Arc::clone(&target.extra_clients);
+        let transport = Arc::clone(&server.transport);
+        let base_profile = server.profile.clone();
+        let secrets = self.secrets.clone();
+        self.handle.spawn(async move {
+            let mut clients = Vec::with_capacity(accounts.len());
+            for account in accounts {
+                let secret_key = format!("scrobble:{}", account.id);
+                if let Ok(Some(password)) = secrets.get(&secret_key).await
+                    && !password.is_empty()
+                {
+                    let profile = ServerProfile {
+                        id: account.id,
+                        base_url: base_profile.base_url.clone(),
+                        user_name: account.user_name,
+                        plain_http_confirmed_url: base_profile.plain_http_confirmed_url.clone(),
+                        name: String::new(),
+                    };
+                    clients.push(Arc::new(SubsonicClient::new(
+                        profile,
+                        &password,
+                        Arc::clone(&transport),
+                    )));
+                }
+            }
+            *extra_clients
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = clients;
+            if let Some(reply) = on_done {
+                let _ = reply.send(Ok(()));
+            }
+        });
+    }
+
+    fn add_scrobble_account(
+        &self,
+        user_name: String,
+        password: String,
+        reply: oneshot::Sender<Result<ScrobbleAccountInfo, CoreError>>,
+    ) {
+        let Some(server) = self.server.as_ref() else {
+            let _ = reply.send(Err(CoreError::new(ErrorCode::NoServer, "")));
+            return;
+        };
+        let user_name = user_name.trim().to_owned();
+        if user_name.is_empty() {
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::ServerInputInvalid,
+                "user name is empty",
+            )));
+            return;
+        }
+        if password.is_empty() {
+            let _ = reply.send(Err(CoreError::new(ErrorCode::PasswordMissing, "")));
+            return;
+        }
+        if user_name == server.profile.user_name {
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::ServerInputInvalid,
+                "user name matches active account",
+            )));
+            return;
+        }
+        if self
+            .profiles
+            .scrobble_accounts_for_url(&server.profile.base_url)
+            .unwrap_or_default()
+            .iter()
+            .any(|account| account.user_name == user_name)
+        {
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::ServerInputInvalid,
+                "scrobble account already exists",
+            )));
+            return;
+        }
+        let verify_profile = ServerProfile {
+            id: String::new(),
+            base_url: server.profile.base_url.clone(),
+            user_name: user_name.clone(),
+            plain_http_confirmed_url: server.profile.plain_http_confirmed_url.clone(),
+            name: String::new(),
+        };
+        let client = Arc::new(SubsonicClient::new(
+            verify_profile,
+            &password,
+            Arc::clone(&server.transport),
+        ));
+        let commands = self.commands.clone();
+        let base_url = server.profile.base_url.clone();
+        let epoch = self.epoch;
+        let ping_client = Arc::clone(&client);
+        self.handle.spawn(async move {
+            let ping_result = ping_client.ping(None).await.map(|_| ());
+            let _ = commands.send(Msg::ScrobbleAccountPinged {
+                epoch,
+                base_url,
+                user_name,
+                password,
+                client,
+                ping_result,
+                reply,
+            });
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_add_scrobble_account(
+        &mut self,
+        epoch: u64,
+        base_url: String,
+        user_name: String,
+        password: String,
+        client: Arc<SubsonicClient>,
+        ping_result: ApiResult<()>,
+        reply: oneshot::Sender<Result<ScrobbleAccountInfo, CoreError>>,
+    ) {
+        if let Err(error) = ping_result {
+            let _ = reply.send(Err(CoreError::from(error)));
+            return;
+        }
+        if self.epoch != epoch
+            || !self
+                .server
+                .as_ref()
+                .is_some_and(|server| server.profile.base_url == base_url)
+        {
+            let _ = reply.send(Err(CoreError::new(ErrorCode::NoServer, "")));
+            return;
+        }
+        if self
+            .profiles
+            .scrobble_accounts_for_url(&base_url)
+            .unwrap_or_default()
+            .iter()
+            .any(|account| account.user_name == user_name)
+        {
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::ServerInputInvalid,
+                "scrobble account already exists",
+            )));
+            return;
+        }
+        let mut account = ScrobbleAccount {
+            id: String::new(),
+            base_url,
+            user_name,
+            enabled: true,
+        };
+        if let Err(error) = self.profiles.save_scrobble_account(&mut account) {
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::ProfileSaveFailed,
+                error.to_string(),
+            )));
+            return;
+        }
+        let secret_key = format!("scrobble:{}", account.id);
+        let secrets = self.secrets.clone();
+        let commands = self.commands.clone();
+        self.handle.spawn(async move {
+            let result = secrets.put(&secret_key, &password).await;
+            let _ = commands.send(Msg::ScrobbleAccountSecretSaved {
+                epoch,
+                account,
+                client,
+                result,
+                reply,
+            });
+        });
+    }
+
+    fn finish_scrobble_account_secret(
+        &mut self,
+        epoch: u64,
+        account: ScrobbleAccount,
+        client: Arc<SubsonicClient>,
+        result: Result<(), SecretError>,
+        reply: oneshot::Sender<Result<ScrobbleAccountInfo, CoreError>>,
+    ) {
+        if let Err(error) = result {
+            let _ = self.profiles.remove_scrobble_account(&account.id);
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::SecretWriteFailed,
+                error.to_string(),
+            )));
+            return;
+        }
+        if self.epoch == epoch
+            && let Some(target) = self.scrobble_target()
+        {
+            target
+                .extra_clients
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(client);
+        }
+        let info = ScrobbleAccountInfo {
+            id: account.id,
+            base_url: account.base_url,
+            user_name: account.user_name,
+            enabled: account.enabled,
+        };
+        let _ = reply.send(Ok(info));
+    }
+
+    fn set_scrobble_account_enabled(
+        &mut self,
+        id: String,
+        enabled: bool,
+        reply: oneshot::Sender<Result<(), CoreError>>,
+    ) {
+        let exists = self
+            .profiles
+            .scrobble_accounts()
+            .unwrap_or_default()
+            .iter()
+            .any(|account| account.id == id);
+        if !exists {
+            let _ = reply.send(Err(CoreError::not_found(format!(
+                "scrobble account {id} not found"
+            ))));
+            return;
+        }
+        if let Err(error) = self.profiles.set_scrobble_account_enabled(&id, enabled) {
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::ProfileSaveFailed,
+                error.to_string(),
+            )));
+            return;
+        }
+        self.refresh_extra_scrobble_clients(Some(reply));
+    }
+
+    fn remove_scrobble_account(
+        &mut self,
+        id: String,
+        reply: oneshot::Sender<Result<(), CoreError>>,
+    ) {
+        if let Err(error) = self.profiles.remove_scrobble_account(&id) {
+            let _ = reply.send(Err(CoreError::new(
+                ErrorCode::ProfileSaveFailed,
+                error.to_string(),
+            )));
+            return;
+        }
+        let secrets = self.secrets.clone();
+        let secret_key = format!("scrobble:{id}");
+        let (tx, rx) = oneshot::channel();
+        self.refresh_extra_scrobble_clients(Some(tx));
+        self.handle.spawn(async move {
+            let _ = secrets.delete(&secret_key).await;
+            let _ = rx.await;
+            let _ = reply.send(Ok(()));
+        });
     }
 
     /// A mark takes effect at once. The copies in the play queue change.

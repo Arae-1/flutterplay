@@ -301,6 +301,7 @@ fn api_snapshot_applies_queue_list_diffs_and_emits_ws_events() {
             private_mode: false,
             pending_count: 2,
             error: None,
+            accounts: Vec::new(),
         }),
         Update::Offline(OfflineState {
             kind: OfflineKind::Manual,
@@ -765,6 +766,80 @@ async fn library_sync_accepts_default_query_and_body_force() {
 
     let (code, _, _) = send_raw_http(&addr, "POST", "/api/v1/library/sync", &auth, "{bad").await;
     assert_eq!(code, 400);
+
+    handle.shutdown();
+    core.shutdown().await;
+}
+
+#[tokio::test]
+async fn scrobble_account_endpoints_enforce_auth_and_validate_inputs() {
+    let (_dir, core) = start_test_core();
+    let handle = HttpServerHandle::new(core.clone(), tokio::runtime::Handle::current());
+    let status = handle.reconfigure(HttpServerConfig {
+        enabled: true,
+        lan: false,
+        port: 0,
+        token: "scrobble-secret".to_owned(),
+        cors_enabled: false,
+        webui_assets: None,
+    });
+    assert!(status.running);
+    let addr = status.bound_address.clone();
+    let auth = [("Authorization", "Bearer scrobble-secret")];
+
+    let (code, _, _) = send_raw_http(&addr, "GET", "/api/v1/scrobble/accounts", &[], "").await;
+    assert_eq!(code, 401);
+
+    let (code, _, body) = send_raw_http(&addr, "GET", "/api/v1/scrobble/accounts", &auth, "").await;
+    assert_eq!(code, 200);
+    let parsed: Value = serde_json::from_str(&body).expect("json");
+    assert!(parsed["accounts"].as_array().expect("accounts").is_empty());
+
+    let (code, _, _) =
+        send_raw_http(&addr, "POST", "/api/v1/scrobble/accounts", &auth, "{bad").await;
+    assert_eq!(code, 400);
+
+    let (code, _, _) = send_raw_http(
+        &addr,
+        "POST",
+        "/api/v1/scrobble/accounts",
+        &auth,
+        r#"{"user_name":"extra","password":"secret"}"#,
+    )
+    .await;
+    assert_eq!(code, 503);
+
+    let (code, _, _) = send_raw_http(
+        &addr,
+        "PATCH",
+        "/api/v1/scrobble/accounts/missing",
+        &auth,
+        "{bad",
+    )
+    .await;
+    assert_eq!(code, 400);
+
+    let (code, _, _) = send_raw_http(
+        &addr,
+        "PATCH",
+        "/api/v1/scrobble/accounts/missing",
+        &auth,
+        r#"{"enabled":false}"#,
+    )
+    .await;
+    assert_eq!(code, 404);
+
+    let (code, _, body) = send_raw_http(
+        &addr,
+        "DELETE",
+        "/api/v1/scrobble/accounts/missing",
+        &auth,
+        "",
+    )
+    .await;
+    assert_eq!(code, 200);
+    let parsed: Value = serde_json::from_str(&body).expect("json");
+    assert_eq!(parsed["ok"], true);
 
     handle.shutdown();
     core.shutdown().await;

@@ -894,6 +894,91 @@
   gap: 6px;
 }
 
+.scrobble-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.scrobble-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scrobble-accounts-list:empty {
+  display: none;
+}
+
+.scrobble-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 8px;
+  background-color: var(--bg-chassis);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+
+.scrobble-account-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.scrobble-account-badge {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-key);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.scrobble-account-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.scrobble-account-toggle {
+  accent-color: var(--signal-orange);
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.scrobble-account-form {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+  align-items: center;
+}
+
+@media (max-width: 520px) {
+  .scrobble-account-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.scrobble-account-error {
+  font-size: 12px;
+  color: var(--led-err);
+}
+
 /* MODALS & TOAST */
 .modal-backdrop {
   position: fixed;

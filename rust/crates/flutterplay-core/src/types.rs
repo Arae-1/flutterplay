@@ -411,6 +411,15 @@ pub struct SleepTimerState {
     pub end_available: bool,
 }
 
+/// One extra scrobble account configured for the server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScrobbleAccountInfo {
+    pub id: String,
+    pub base_url: String,
+    pub user_name: String,
+    pub enabled: bool,
+}
+
 /// The state of scrobbling.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ScrobbleState {
@@ -422,6 +431,8 @@ pub struct ScrobbleState {
     pub pending_count: i32,
     /// The reason that plays cannot be stored. The write queue and the old store of plays give it.
     pub error: Option<CoreError>,
+    /// Extra scrobble accounts for the active server.
+    pub accounts: Vec<ScrobbleAccountInfo>,
 }
 
 /// The reason that the song did not play. The UI builds the text from the code and the detail.

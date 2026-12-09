@@ -160,6 +160,7 @@ struct Harness {
     /// The number of session updates that the harness read.
     session_updates: usize,
     player: PlayerState,
+    scrobble: crate::ScrobbleState,
     failures: Vec<MarkFailure>,
     offline: OfflineState,
     downloads: crate::DownloadsState,
@@ -434,6 +435,7 @@ impl Harness {
             engine_speeds: Vec::new(),
             commands_done: Vec::new(),
             player_updates: 0,
+            scrobble: crate::ScrobbleState::default(),
             _paths: directory,
         };
         harness.until("the setup form", |h| {
@@ -472,6 +474,7 @@ impl Harness {
                     self.player = state;
                     self.player_updates += 1;
                 }
+                Some(Update::Scrobble(state)) => self.scrobble = state,
                 Some(Update::MarkFailed(failure)) => self.failures.push(failure),
                 Some(Update::Offline(state)) => self.offline = state,
                 Some(Update::Downloads(state)) => self.downloads = state,
@@ -3935,4 +3938,59 @@ fn detail_queries_fall_back_to_server_when_uncached_and_map_not_found() {
     let offline_err = block_on(harness.core.artist_detail("ar_missing".to_owned()))
         .expect_err("offline uncached artist returns NotFound");
     assert_eq!(offline_err.code, ErrorCode::NotFound);
+}
+
+#[test]
+fn scrobble_accounts_add_toggle_remove_and_validate() {
+    let transport = RecordingTransport::ok();
+    transport.route_matching(
+        "ping",
+        "u=baduser",
+        r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":40,"message":"Wrong username or password"}}}"#,
+    );
+    let mut harness = Harness::connected(transport);
+    harness.until("ready", |h| h.session.phase == SessionPhase::Ready);
+
+    // Empty username / password / matching primary username rejected.
+    let err = block_on(harness.core.add_scrobble_account("".to_owned(), "pw".to_owned()))
+        .expect_err("empty username");
+    assert_eq!(err.code, ErrorCode::ServerInputInvalid);
+
+    let err = block_on(harness.core.add_scrobble_account("extra1".to_owned(), "".to_owned()))
+        .expect_err("empty password");
+    assert_eq!(err.code, ErrorCode::PasswordMissing);
+
+    let err = block_on(harness.core.add_scrobble_account("user".to_owned(), "pw".to_owned()))
+        .expect_err("matches primary account");
+    assert_eq!(err.code, ErrorCode::ServerInputInvalid);
+
+    // Auth failure rejected without saving.
+    let err = block_on(harness.core.add_scrobble_account("baduser".to_owned(), "pw".to_owned()))
+        .expect_err("bad credentials");
+    assert!(err.is_auth());
+
+    // Valid extra account succeeds and emits Update::Scrobble.
+    let info = block_on(harness.core.add_scrobble_account("extra1".to_owned(), "secret1".to_owned()))
+        .expect("add extra1");
+    assert_eq!(info.user_name, "extra1");
+    assert!(info.enabled);
+    harness.until("scrobble account added", |h| {
+        h.scrobble.accounts.len() == 1 && h.scrobble.accounts[0].user_name == "extra1"
+    });
+
+    // Duplicate username rejected.
+    let err = block_on(harness.core.add_scrobble_account("extra1".to_owned(), "secret1".to_owned()))
+        .expect_err("duplicate username");
+    assert_eq!(err.code, ErrorCode::ServerInputInvalid);
+
+    // Toggle disabled & re-enabled.
+    block_on(harness.core.set_scrobble_account_enabled(info.id.clone(), false))
+        .expect("disable extra1");
+    harness.until("scrobble account disabled", |h| {
+        h.scrobble.accounts.len() == 1 && !h.scrobble.accounts[0].enabled
+    });
+
+    // Remove account.
+    block_on(harness.core.remove_scrobble_account(info.id.clone())).expect("remove extra1");
+    harness.until("scrobble account removed", |h| h.scrobble.accounts.is_empty());
 }

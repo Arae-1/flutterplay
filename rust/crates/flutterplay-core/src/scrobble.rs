@@ -12,7 +12,7 @@
 //!
 //! `Scrobbler` holds the rule and has no input or output. `ScrobbleTarget` does the work for one server.
 
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 
 use crate::types::TrackerClockHandle;
 use flutterplay_api::SubsonicClient;
@@ -225,6 +225,7 @@ impl<C: TrackerClock> Scrobbler<C> {
 /// The parts of one server that the plays need.
 pub(crate) struct ScrobbleTarget {
     pub subsonic: Arc<SubsonicClient>,
+    pub extra_clients: Arc<RwLock<Vec<Arc<SubsonicClient>>>>,
     pub offline: Arc<OfflineMode>,
     pub writes: Arc<WriteQueue>,
     pub library: Arc<LibraryDb>,
@@ -234,6 +235,22 @@ pub(crate) struct ScrobbleTarget {
 }
 
 impl ScrobbleTarget {
+    fn scrobble_extra(&self, song_id: &str, started_at_ms: i64, submission: bool) {
+        let clients = self
+            .extra_clients
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        for client in clients {
+            let call = client.scrobble(song_id, started_at_ms, submission);
+            self.handle.spawn(async move {
+                if let Err(err) = call.await {
+                    eprintln!("[scrobble] extra account scrobble failed (submission={submission}): {err}");
+                }
+            });
+        }
+    }
+
     /// The server shows the song as "now playing". The call is never kept for later. Offline, the next song replaces it anyway.
     /// A failed call is not retried.
     pub(crate) fn now_playing(&self, song: &Song, started_at_ms: i64) {
@@ -244,6 +261,7 @@ impl ScrobbleTarget {
         self.handle.spawn(async move {
             let _ = call.await;
         });
+        self.scrobble_extra(&song.id, started_at_ms, false);
     }
 
     /// Write the play to the history, and send it or queue it when `scrobble` is true.
@@ -262,6 +280,9 @@ impl ScrobbleTarget {
         if scrobble {
             self.writes
                 .scrobble(song.id.clone(), started_at_ms, |_| {});
+            if !self.offline.is_offline() {
+                self.scrobble_extra(&song.id, started_at_ms, true);
+            }
         }
     }
 
@@ -544,6 +565,7 @@ mod tests {
         Target {
             target: ScrobbleTarget {
                 subsonic,
+                extra_clients: Arc::new(RwLock::new(Vec::new())),
                 offline,
                 writes,
                 library,
@@ -648,5 +670,51 @@ mod tests {
             query.contains("time=5678") && query.contains("submission=true"),
             "{query}"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn extra_clients_receive_now_playing_and_scrobble_when_online() {
+        let t = target();
+        let extra_transport = RecordingTransport::ok();
+        let extra_api = ApiTransport::new(extra_transport.clone());
+        let extra_client = Arc::new(SubsonicClient::new(
+            ServerProfile::new("https://example.org", "extra"),
+            "secret2",
+            extra_api,
+        ));
+        t.target
+            .extra_clients
+            .write()
+            .expect("lock")
+            .push(extra_client);
+
+        t.target.now_playing(&song("s1", 60_000), 1_234);
+        until("extra now_playing", || {
+            extra_transport.queries_of("scrobble").len() == 1
+        })
+        .await;
+        assert!(
+            extra_transport.queries_of("scrobble")[0].contains("submission=false"),
+            "{:?}",
+            extra_transport.queries_of("scrobble")
+        );
+
+        t.target.record(&song("s1", 60_000), 1_234, true);
+        until("extra scrobble", || {
+            extra_transport.queries_of("scrobble").len() == 2
+        })
+        .await;
+        assert!(
+            extra_transport.queries_of("scrobble")[1].contains("submission=true"),
+            "{:?}",
+            extra_transport.queries_of("scrobble")
+        );
+
+        // Offline skips extra clients as well.
+        assert!(t.target.offline.set_manual_offline(true));
+        t.target.now_playing(&song("s2", 60_000), 5_000);
+        t.target.record(&song("s2", 60_000), 5_000, true);
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        assert_eq!(extra_transport.queries_of("scrobble").len(), 2);
     }
 }

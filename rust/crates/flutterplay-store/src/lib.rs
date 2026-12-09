@@ -31,7 +31,7 @@ pub use migrations::{
 };
 pub use play_history_store::{PlayHistoryEntry, PlayHistoryStore, same_plays};
 pub use play_queue_copy_store::{PlayQueueCopy, PlayQueueCopyStore};
-pub use profile_store::ProfileStore;
+pub use profile_store::{ProfileStore, ScrobbleAccount};
 pub use query::{LibraryEntity, LibraryQuery};
 pub use scrobble_store::{PendingScrobble, ScrobbleStore};
 pub use sort::{

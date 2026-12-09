@@ -64,7 +64,8 @@ pub use types::{
     HomeAlbums, Mark, MarkChange, MarkFailure, MoveProgress, Notice, NoticeCode, OfflineKind,
     OfflineState, Overview, PageRequest, PinError, PinFailure, PinKind, PinRequest, Platform,
     PlayerError, PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainMode, ReplayGainSettings,
-    RootProblem, ScrobbleState, SessionPhase, SessionState, ShareLookup, SleepTimerMode,
+    RootProblem, ScrobbleAccountInfo, ScrobbleState, SessionPhase, SessionState, ShareLookup,
+    SleepTimerMode,
     SleepTimerState, SongDetails, StopReason, StorageMoveError, StoredOfflineSettings,
     SuggestionEnd, SyncPhase, Update,
 };

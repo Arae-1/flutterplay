@@ -225,13 +225,19 @@ fn upgrade_from_schema_three_adds_the_scrobble_queue() {
         assert_eq!(profiles.len(), 1);
         assert_eq!(profiles[0].name, "Home");
     }
-    assert_eq!(scalar_i64(&path, "PRAGMA user_version"), 5);
+    assert_eq!(
+        scalar_i64(&path, "PRAGMA user_version"),
+        PROFILE_MIGRATIONS.len() as i64
+    );
     assert_eq!(scalar_i64(&path, "SELECT COUNT(*) FROM scrobble"), 0);
     {
         let mut store = ProfileStore::new();
         store.open(&path).expect("reopen");
     }
-    assert_eq!(scalar_i64(&path, "PRAGMA user_version"), 5);
+    assert_eq!(
+        scalar_i64(&path, "PRAGMA user_version"),
+        PROFILE_MIGRATIONS.len() as i64
+    );
 }
 
 #[test]
@@ -261,7 +267,7 @@ fn database_table_has_no_password_column() {
 #[test]
 fn migrates_from_every_prior_version_0_to_newest() {
     let newest = PROFILE_MIGRATIONS.len();
-    assert_eq!(newest, 5);
+    assert_eq!(newest, 6);
     for version in 0..=newest {
         let dir = TempDir::new().expect("tempdir");
         let path = dir.path().join(format!("app-v{version}.sqlite"));

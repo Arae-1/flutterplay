@@ -35,6 +35,29 @@ fn new_uuid_v4() -> StoreResult<String> {
     ))
 }
 
+/// An additional scrobble account linked to a server base URL.
+/// Passwords stay in the credential store under `scrobble:<id>`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScrobbleAccount {
+    pub id: String,
+    pub base_url: String,
+    pub user_name: String,
+    pub enabled: bool,
+}
+
+fn read_scrobble_account(row: &rusqlite::Row<'_>) -> rusqlite::Result<ScrobbleAccount> {
+    let id: Option<String> = row.get(0)?;
+    let base_url: Option<String> = row.get(1)?;
+    let user_name: Option<String> = row.get(2)?;
+    let enabled: i64 = row.get(3)?;
+    Ok(ScrobbleAccount {
+        id: id.unwrap_or_default(),
+        base_url: base_url.unwrap_or_default(),
+        user_name: user_name.unwrap_or_default(),
+        enabled: enabled != 0,
+    })
+}
+
 /// Server profiles in the application database (`app.sqlite`).
 /// Passwords stay in the credential store under the profile id.
 /// This type is not thread safe. Use it on one thread only.
@@ -180,5 +203,173 @@ impl ProfileStore {
             }
             Err(err) => self.fail(err),
         }
+    }
+
+    /// Return all stored extra scrobble accounts in creation order.
+    pub fn scrobble_accounts(&self) -> StoreResult<Vec<ScrobbleAccount>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, base_url, user_name, enabled FROM scrobble_account ORDER BY created_at ASC, rowid ASC",
+        )?;
+        let rows = stmt.query_map([], read_scrobble_account)?;
+        let mut result = Vec::new();
+        for item in rows {
+            result.push(item?);
+        }
+        Ok(result)
+    }
+
+    /// Return stored extra scrobble accounts matching `base_url`, in creation order.
+    pub fn scrobble_accounts_for_url(&self, base_url: &str) -> StoreResult<Vec<ScrobbleAccount>> {
+        let conn = self.conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT id, base_url, user_name, enabled FROM scrobble_account WHERE base_url = ?1 ORDER BY created_at ASC, rowid ASC",
+        )?;
+        let rows = stmt.query_map([base_url], read_scrobble_account)?;
+        let mut result = Vec::new();
+        for item in rows {
+            result.push(item?);
+        }
+        Ok(result)
+    }
+
+    /// Insert an extra scrobble account, or update it when its id is stored.
+    /// An account without an id gets a new UUID v4.
+    pub fn save_scrobble_account(&mut self, account: &mut ScrobbleAccount) -> StoreResult<()> {
+        if account.id.is_empty() {
+            account.id = match new_uuid_v4() {
+                Ok(id) => id,
+                Err(err) => return self.fail(err),
+            };
+        }
+        let result = {
+            let conn = match self.conn() {
+                Ok(conn) => conn,
+                Err(err) => return self.fail(err),
+            };
+            conn.execute(
+                "INSERT INTO scrobble_account(id, base_url, user_name, enabled, created_at) \
+                 VALUES(?1, ?2, ?3, ?4, COALESCE((SELECT MAX(created_at) FROM scrobble_account), 0) + 1) \
+                 ON CONFLICT(id) DO UPDATE SET base_url = excluded.base_url, user_name = excluded.user_name, \
+                 enabled = excluded.enabled",
+                params![
+                    account.id,
+                    account.base_url,
+                    account.user_name,
+                    if account.enabled { 1i64 } else { 0i64 },
+                ],
+            )
+            .map(|_| ())
+            .map_err(StoreError::from)
+        };
+        match result {
+            Ok(()) => {
+                self.last_error.clear();
+                Ok(())
+            }
+            Err(err) => self.fail(err),
+        }
+    }
+
+    /// Enable or disable a stored extra scrobble account.
+    pub fn set_scrobble_account_enabled(&mut self, id: &str, enabled: bool) -> StoreResult<()> {
+        let result = {
+            let conn = match self.conn() {
+                Ok(conn) => conn,
+                Err(err) => return self.fail(err),
+            };
+            conn.execute(
+                "UPDATE scrobble_account SET enabled = ?2 WHERE id = ?1",
+                params![id, if enabled { 1i64 } else { 0i64 }],
+            )
+            .map(|_| ())
+            .map_err(StoreError::from)
+        };
+        match result {
+            Ok(()) => {
+                self.last_error.clear();
+                Ok(())
+            }
+            Err(err) => self.fail(err),
+        }
+    }
+
+    /// Remove an extra scrobble account by id.
+    pub fn remove_scrobble_account(&mut self, id: &str) -> StoreResult<()> {
+        let result = {
+            let conn = match self.conn() {
+                Ok(conn) => conn,
+                Err(err) => return self.fail(err),
+            };
+            conn.execute("DELETE FROM scrobble_account WHERE id = ?1", [id])
+                .map(|_| ())
+                .map_err(StoreError::from)
+        };
+        match result {
+            Ok(()) => {
+                self.last_error.clear();
+                Ok(())
+            }
+            Err(err) => self.fail(err),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scrobble_accounts_crud() {
+        let mut store = ProfileStore::new();
+        store.open_in_memory().unwrap();
+
+        let mut first = ScrobbleAccount {
+            id: String::new(),
+            base_url: "https://music.example".to_owned(),
+            user_name: "alice".to_owned(),
+            enabled: true,
+        };
+        store.save_scrobble_account(&mut first).unwrap();
+        assert!(!first.id.is_empty());
+
+        let mut second = ScrobbleAccount {
+            id: String::new(),
+            base_url: "https://other.example".to_owned(),
+            user_name: "bob".to_owned(),
+            enabled: false,
+        };
+        store.save_scrobble_account(&mut second).unwrap();
+        assert_ne!(first.id, second.id);
+
+        let all = store.scrobble_accounts().unwrap();
+        assert_eq!(all, vec![first.clone(), second.clone()]);
+
+        let filtered = store
+            .scrobble_accounts_for_url("https://music.example")
+            .unwrap();
+        assert_eq!(filtered, vec![first.clone()]);
+
+        // Upsert existing id.
+        first.user_name = "alice2".to_owned();
+        store.save_scrobble_account(&mut first).unwrap();
+        let filtered = store
+            .scrobble_accounts_for_url("https://music.example")
+            .unwrap();
+        assert_eq!(filtered, vec![first.clone()]);
+
+        // Toggle enabled.
+        store
+            .set_scrobble_account_enabled(&first.id, false)
+            .unwrap();
+        let updated = store
+            .scrobble_accounts_for_url("https://music.example")
+            .unwrap();
+        assert!(!updated[0].enabled);
+
+        // Remove.
+        store.remove_scrobble_account(&first.id).unwrap();
+        let remaining = store.scrobble_accounts().unwrap();
+        assert_eq!(remaining, vec![second]);
     }
 }

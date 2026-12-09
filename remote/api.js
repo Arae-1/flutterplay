@@ -358,6 +358,31 @@ export class ApiClient {
     return this.request("/api/v1/sleep-timer", { method: "DELETE" });
   }
 
+  // Scrobble Accounts
+  getScrobbleAccounts() {
+    return this.request("/api/v1/scrobble/accounts");
+  }
+
+  addScrobbleAccount(payload) {
+    return this.request("/api/v1/scrobble/accounts", {
+      method: "POST",
+      body: payload,
+    });
+  }
+
+  setScrobbleAccountEnabled(id, enabled) {
+    return this.request(`/api/v1/scrobble/accounts/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: { enabled },
+    });
+  }
+
+  removeScrobbleAccount(id) {
+    return this.request(`/api/v1/scrobble/accounts/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  }
+
   // WebSocket
   openWebSocket({ onOpen, onEvent, onClose, onError }) {
     const httpUrl = new URL(this.serverUrl);

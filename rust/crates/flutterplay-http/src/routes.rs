@@ -24,9 +24,10 @@ use crate::dto::{
     AlbumDto, ArtistDto, ArtistInfoViewDto, EqualizerPresetDto, EqualizerStateDto, GenreDto,
     HomeAlbumsDto, InternetRadioStationDto, ListeningStatsReportDto, LyricsResultDto,
     OfflineSnapshotDto, OfflineStateDto, PageDto, PlayHistoryEntryDto, PlayOrderEntryDto,
-    PlayerStateDto, PlaylistDto, QueueEntryDto, ReplayGainSettingsDto, SearchResultsDto,
-    SessionStateDto, SleepTimerStateDto, SongDto, StreamInfoDto, parse_item_kind,
-    parse_repeat_mode, parse_replay_gain_mode, parse_shuffle_style, parse_sleep_timer_mode,
+    PlayerStateDto, PlaylistDto, QueueEntryDto, ReplayGainSettingsDto, ScrobbleAccountDto,
+    SearchResultsDto, SessionStateDto, SleepTimerStateDto, SongDto, StreamInfoDto,
+    parse_item_kind, parse_repeat_mode, parse_replay_gain_mode, parse_shuffle_style,
+    parse_sleep_timer_mode,
 };
 use crate::server::WebUiAssets;
 use crate::state::{ApiSnapshot, ApiSnapshotDto};
@@ -161,6 +162,7 @@ fn decode_segment(segment: &str) -> String {
 fn core_error_response(err: &CoreError) -> Response<Bytes> {
     let status = match err.code {
         ErrorCode::NotFound => StatusCode::NOT_FOUND,
+        ErrorCode::ServerInputInvalid | ErrorCode::PasswordMissing => StatusCode::BAD_REQUEST,
         ErrorCode::NoServer | ErrorCode::Offline => StatusCode::SERVICE_UNAVAILABLE,
         ErrorCode::Api(ErrorKind::Auth) | ErrorCode::Api(_) => StatusCode::BAD_GATEWAY,
         _ => StatusCode::INTERNAL_SERVER_ERROR,
@@ -357,6 +359,17 @@ async fn dispatch_request(ctx: &RouterContext, req: Request<Bytes>) -> Response<
 
         (Method::GET, ["profiles"]) => handle_get_profiles(&ctx.core).await,
         (Method::POST, ["profiles", "login"]) => handle_session_connect(&ctx.core, &body),
+
+        (Method::GET, ["scrobble", "accounts"]) => handle_get_scrobble_accounts(ctx),
+        (Method::POST, ["scrobble", "accounts"]) => {
+            handle_add_scrobble_account(&ctx.core, &body).await
+        }
+        (Method::PATCH, ["scrobble", "accounts", id]) => {
+            handle_patch_scrobble_account(&ctx.core, decode_segment(id), &body).await
+        }
+        (Method::DELETE, ["scrobble", "accounts", id]) => {
+            handle_delete_scrobble_account(&ctx.core, decode_segment(id)).await
+        }
 
         (Method::GET, ["session"]) => handle_get_session(ctx),
         (Method::POST, ["session", "connect"]) => handle_session_connect(&ctx.core, &body),
@@ -1548,5 +1561,79 @@ fn handle_put_offline_mode(core: &Core, body: &[u8]) -> Response<Bytes> {
     match parse_json::<Req>(body) {
         Ok(req) => send_cmd(core, Command::SetOfflineMode(req.offline)),
         Err(resp) => resp,
+    }
+}
+
+fn handle_get_scrobble_accounts(ctx: &RouterContext) -> Response<Bytes> {
+    #[derive(Serialize)]
+    struct AccountsResponse {
+        accounts: Vec<ScrobbleAccountDto>,
+    }
+    let snap = read_snapshot(ctx);
+    let accounts = snap
+        .scrobble
+        .accounts
+        .iter()
+        .map(ScrobbleAccountDto::from)
+        .collect();
+    json_response(StatusCode::OK, &AccountsResponse { accounts })
+}
+
+async fn handle_add_scrobble_account(core: &Core, body: &[u8]) -> Response<Bytes> {
+    #[derive(Deserialize)]
+    struct Req {
+        user_name: String,
+        password: String,
+    }
+    #[derive(Serialize)]
+    struct AddAccountResponse {
+        account: ScrobbleAccountDto,
+    }
+    let req = match parse_json::<Req>(body) {
+        Ok(req) => req,
+        Err(resp) => return resp,
+    };
+    match core.add_scrobble_account(req.user_name, req.password).await {
+        Ok(account) => json_response(
+            StatusCode::CREATED,
+            &AddAccountResponse {
+                account: ScrobbleAccountDto::from(&account),
+            },
+        ),
+        Err(err) => core_error_response(&err),
+    }
+}
+
+async fn handle_patch_scrobble_account(
+    core: &Core,
+    id: String,
+    body: &[u8],
+) -> Response<Bytes> {
+    #[derive(Deserialize)]
+    struct Req {
+        enabled: bool,
+    }
+    #[derive(Serialize)]
+    struct SimpleOkResponse {
+        ok: bool,
+    }
+    let req = match parse_json::<Req>(body) {
+        Ok(req) => req,
+        Err(resp) => return resp,
+    };
+    match core.set_scrobble_account_enabled(id, req.enabled).await {
+        Ok(()) => json_response(StatusCode::OK, &SimpleOkResponse { ok: true }),
+        Err(err) => core_error_response(&err),
+    }
+}
+
+async fn handle_delete_scrobble_account(core: &Core, id: String) -> Response<Bytes> {
+    #[derive(Serialize)]
+    struct SimpleOkResponse {
+        ok: bool,
+    }
+    match core.remove_scrobble_account(id).await {
+        Ok(()) => json_response(StatusCode::OK, &SimpleOkResponse { ok: true }),
+        Err(err) => core_error_response(&err),
     }
 }

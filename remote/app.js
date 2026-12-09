@@ -100,6 +100,7 @@ const state = {
       enabled: false,
       private_mode: false,
       pending_count: 0,
+      accounts: [],
       error: null,
     },
   },
@@ -188,6 +189,12 @@ const dom = {
   scrobblePending: $("scrobble-pending"),
   scrobbleErrorRow: $("scrobble-error-row"),
   scrobbleError: $("scrobble-error"),
+  scrobbleAccountsList: $("scrobble-accounts-list"),
+  scrobbleAccountForm: $("scrobble-account-form"),
+  scrobbleAccUser: $("scrobble-acc-user"),
+  scrobbleAccPass: $("scrobble-acc-pass"),
+  scrobbleAccSubmit: document.querySelector('#scrobble-account-form button[type="submit"]'),
+  scrobbleAccError: $("scrobble-acc-error"),
   sysConnUrl: $("sys-conn-url"),
   sysConnToken: $("sys-conn-token"),
   btnOpenConnModal: $("btn-open-conn-modal"),
@@ -616,6 +623,38 @@ function renderSystem() {
     dom.scrobbleErrorRow.classList.remove("hidden");
   } else {
     dom.scrobbleErrorRow.classList.add("hidden");
+  }
+
+  const serverConnected = Boolean(sess?.server_url && sess?.user_name);
+  const accountRows = [];
+  if (sess.user_name) {
+    accountRows.push(`
+      <div class="scrobble-account-row">
+        <span class="scrobble-account-name">${escHtml(sess.user_name)}</span>
+        <span class="scrobble-account-badge">Primary</span>
+      </div>
+    `);
+  }
+  for (const account of scr?.accounts ?? []) {
+    const idAttr = escHtml(account.id);
+    const nameEsc = escHtml(account.user_name);
+    accountRows.push(`
+      <div class="scrobble-account-row">
+        <span class="scrobble-account-name">${nameEsc}</span>
+        <div class="scrobble-account-actions">
+          <input class="scrobble-account-toggle" type="checkbox" data-scrobble-id="${idAttr}" ${
+            account.enabled ? "checked" : ""
+          } aria-label="Enable scrobbling for ${nameEsc}">
+          <button class="key xs danger" type="button" data-scrobble-remove="${idAttr}" aria-label="Remove ${nameEsc}">×</button>
+        </div>
+      </div>
+    `);
+  }
+  dom.scrobbleAccountsList.innerHTML = accountRows.join("");
+  dom.scrobbleAccUser.disabled = !serverConnected;
+  dom.scrobbleAccPass.disabled = !serverConnected;
+  if (dom.scrobbleAccSubmit) {
+    dom.scrobbleAccSubmit.disabled = !serverConnected;
   }
 
   // Remote Connection
@@ -1736,6 +1775,85 @@ function bindEvents() {
     });
   });
   dom.btnSleepCancel.addEventListener("click", () => api.cancelSleepTimer().catch((e) => showToast(e.message)));
+
+  const clearScrobbleAccError = () => {
+    dom.scrobbleAccError.textContent = "";
+    dom.scrobbleAccError.classList.add("hidden");
+  };
+  const showScrobbleAccError = (err) => {
+    dom.scrobbleAccError.textContent = (err && err.message) || "Request failed";
+    dom.scrobbleAccError.classList.remove("hidden");
+  };
+  const syncScrobbleFallback = () => {
+    if (!state.ws || state.ws.readyState !== WebSocket.OPEN) {
+      setTimeout(refreshSnapshot, 120);
+    }
+  };
+
+  dom.scrobbleAccountForm.addEventListener("submit", async (evt) => {
+    evt.preventDefault();
+    const user_name = dom.scrobbleAccUser.value.trim();
+    const password = dom.scrobbleAccPass.value;
+    if (!user_name || !password) return;
+    clearScrobbleAccError();
+    if (dom.scrobbleAccSubmit) dom.scrobbleAccSubmit.disabled = true;
+    try {
+      const res = await api.addScrobbleAccount({ user_name, password });
+      dom.scrobbleAccUser.value = "";
+      dom.scrobbleAccPass.value = "";
+      if (res && Array.isArray(res.accounts)) {
+        state.snapshot.scrobble = { ...state.snapshot.scrobble, accounts: res.accounts };
+        renderSystem();
+      } else {
+        syncScrobbleFallback();
+      }
+    } catch (err) {
+      showScrobbleAccError(err);
+    } finally {
+      const sess = state.snapshot.session || {};
+      if (dom.scrobbleAccSubmit) {
+        dom.scrobbleAccSubmit.disabled = !Boolean(sess.server_url && sess.user_name);
+      }
+    }
+  });
+
+  dom.scrobbleAccountsList.addEventListener("change", async (evt) => {
+    const toggle = evt.target.closest('input[type="checkbox"][data-scrobble-id]');
+    if (!toggle) return;
+    const id = toggle.dataset.scrobbleId;
+    const checked = toggle.checked;
+    clearScrobbleAccError();
+    try {
+      const res = await api.setScrobbleAccountEnabled(id, checked);
+      if (res && Array.isArray(res.accounts)) {
+        state.snapshot.scrobble = { ...state.snapshot.scrobble, accounts: res.accounts };
+        renderSystem();
+      } else {
+        syncScrobbleFallback();
+      }
+    } catch (err) {
+      toggle.checked = !checked;
+      showScrobbleAccError(err);
+    }
+  });
+
+  dom.scrobbleAccountsList.addEventListener("click", async (evt) => {
+    const btn = evt.target.closest("[data-scrobble-remove]");
+    if (!btn) return;
+    const id = btn.dataset.scrobbleRemove;
+    clearScrobbleAccError();
+    try {
+      const res = await api.removeScrobbleAccount(id);
+      if (res && Array.isArray(res.accounts)) {
+        state.snapshot.scrobble = { ...state.snapshot.scrobble, accounts: res.accounts };
+        renderSystem();
+      } else {
+        syncScrobbleFallback();
+      }
+    } catch (err) {
+      showScrobbleAccError(err);
+    }
+  });
 
   // Auth & Connection modals
   dom.authForm.addEventListener("submit", (evt) => {

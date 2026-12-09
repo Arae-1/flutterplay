@@ -5,8 +5,9 @@ use flutterplay_core::{
     ArtistInfoView, CoreError, DownloadsState, EqualizerPreset, EqualizerState, ErrorCode,
     FileProgress, HomeAlbums, Lyrics, LyricsResult, LyricsSource, MoveProgress, Notice, NoticeCode,
     OfflineKind, OfflinePin, OfflineState, Overview, PinKind, PinRequest, PlayOrderEntry,
-    PlayerError, PlayerErrorCode, PlayerState, ReplayGainMode, ReplayGainSettings, ScrobbleState,
-    SessionPhase, SessionState, SleepTimerMode, SleepTimerState, StopReason, SyncPhase,
+    PlayerError, PlayerErrorCode, PlayerState, ReplayGainMode, ReplayGainSettings,
+    ScrobbleAccountInfo, ScrobbleState, SessionPhase, SessionState, SleepTimerMode,
+    SleepTimerState, StopReason, SyncPhase,
 };
 use flutterplay_offline::{OfflineSnapshot, TransferState};
 use flutterplay_platform::StreamInfo;
@@ -547,6 +548,26 @@ impl From<&SleepTimerState> for SleepTimerStateDto {
     }
 }
 
+/// JSON representation of [`ScrobbleAccountInfo`].
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct ScrobbleAccountDto {
+    pub id: String,
+    pub base_url: String,
+    pub user_name: String,
+    pub enabled: bool,
+}
+
+impl From<&ScrobbleAccountInfo> for ScrobbleAccountDto {
+    fn from(account: &ScrobbleAccountInfo) -> Self {
+        Self {
+            id: account.id.clone(),
+            base_url: account.base_url.clone(),
+            user_name: account.user_name.clone(),
+            enabled: account.enabled,
+        }
+    }
+}
+
 /// JSON representation of [`ScrobbleState`].
 #[derive(Debug, Clone, Serialize, PartialEq, Eq, Default)]
 pub struct ScrobbleStateDto {
@@ -554,6 +575,7 @@ pub struct ScrobbleStateDto {
     pub private_mode: bool,
     pub pending_count: i32,
     pub error: Option<CoreErrorDto>,
+    pub accounts: Vec<ScrobbleAccountDto>,
 }
 
 impl From<&ScrobbleState> for ScrobbleStateDto {
@@ -563,6 +585,7 @@ impl From<&ScrobbleState> for ScrobbleStateDto {
             private_mode: s.private_mode,
             pending_count: s.pending_count,
             error: s.error.as_ref().map(CoreErrorDto::from),
+            accounts: s.accounts.iter().map(ScrobbleAccountDto::from).collect(),
         }
     }
 }

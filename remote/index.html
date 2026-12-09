@@ -309,6 +309,16 @@
                   <span id="scrobble-error" class="kv-val"></span>
                 </div>
               </div>
+              <div class="scrobble-accounts">
+                <div class="field-label">Accounts</div>
+                <div id="scrobble-accounts-list" class="scrobble-accounts-list"></div>
+                <form id="scrobble-account-form" class="scrobble-account-form">
+                  <input id="scrobble-acc-user" class="text-input" type="text" placeholder="Username" autocomplete="off" required>
+                  <input id="scrobble-acc-pass" class="text-input" type="password" placeholder="Password" autocomplete="new-password" required>
+                  <button class="key sm" type="submit">Add</button>
+                </form>
+                <div id="scrobble-acc-error" class="scrobble-account-error hidden"></div>
+              </div>
             </div>
 
             <div class="rack-section">
