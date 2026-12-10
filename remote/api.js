@@ -289,6 +289,19 @@ export class ApiClient {
     });
   }
 
+  lyrics({ songId, artist, title, album, durationMs } = {}) {
+    const params = new URLSearchParams();
+    if (songId) params.set("song_id", String(songId));
+    if (artist) params.set("artist", artist);
+    if (title) params.set("title", title);
+    if (album) params.set("album", album);
+    if (durationMs !== undefined && durationMs !== null && Number(durationMs) > 0) {
+      params.set("duration_ms", String(Math.round(Number(durationMs))));
+    }
+    const qs = params.toString();
+    return this.request(qs ? `/api/v1/lyrics?${qs}` : "/api/v1/lyrics");
+  }
+
   // Audio / DSP
   getAudioDevices() {
     return this.request("/api/v1/audio/devices");

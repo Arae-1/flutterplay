@@ -979,6 +979,108 @@
   color: var(--led-err);
 }
 
+/* LYRICS */
+.lyrics-header {
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.lyrics-track-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.lyrics-track-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lyrics-source-badge {
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background-color: var(--bg-key);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.lyrics-content {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 0 24px;
+}
+
+.lyrics-line {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  border-left: 2px solid transparent;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.lyrics-line.synced {
+  cursor: pointer;
+}
+
+.lyrics-line.synced:hover {
+  background-color: var(--bg-well);
+  color: var(--text-primary);
+}
+
+.lyrics-line.synced.past {
+  color: var(--text-muted);
+}
+
+.lyrics-line.synced.active {
+  background-color: var(--bg-well);
+  border-left-color: var(--signal-orange);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.lyrics-line.synced.active:has(.lyrics-cue) {
+  color: var(--text-secondary);
+}
+
+.lyrics-cue {
+  transition: color 80ms ease;
+}
+
+.lyrics-cue.sung,
+.lyrics-cue.active {
+  color: var(--text-primary);
+}
+
+.lyrics-cue.active {
+  color: var(--signal-orange);
+}
+
+.lyrics-line.unsynced {
+  color: var(--text-primary);
+  padding: 3px 2px;
+}
+
+.lyrics-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
 /* MODALS & TOAST */
 .modal-backdrop {
   position: fixed;

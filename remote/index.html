@@ -83,6 +83,7 @@
             Queue <span id="queue-tab-count" class="tab-count hidden">0</span>
           </button>
           <button class="rack-tab" data-tab="library" type="button">Library</button>
+          <button class="rack-tab" data-tab="lyrics" type="button">Lyrics</button>
           <button class="rack-tab" data-tab="audio" type="button">Audio / DSP</button>
           <button class="rack-tab" data-tab="system" type="button">System</button>
         </nav>
@@ -125,6 +126,20 @@
             </div>
 
             <div id="lib-content"></div>
+          </section>
+
+          <!-- TAB 3: LYRICS -->
+          <section id="tab-lyrics" class="rack-view">
+            <div class="toolbar lyrics-header">
+              <div class="lyrics-track-meta">
+                <span id="lyrics-track-label" class="lyrics-track-label">No track</span>
+                <span id="lyrics-source-badge" class="lyrics-source-badge hidden"></span>
+              </div>
+              <div class="toolbar-actions">
+                <button id="btn-lyrics-follow" class="key sm hidden" type="button">Resume follow</button>
+              </div>
+            </div>
+            <div id="lyrics-content" class="lyrics-content"></div>
           </section>
 
           <!-- TAB 3: AUDIO / DSP -->
