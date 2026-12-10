@@ -21,6 +21,9 @@ import local.arae.flutterplay.ui.theme.ThemeMode
 /** The kind of colour source that the user chose. The seed colour is in [AppSettings.seedArgb]. */
 enum class ColorSourceKind { Wallpaper, Seed, AlbumArt }
 
+/** The custom action button shown in the media notification. */
+enum class NotificationAction { Stop, Favourite, Shuffle, Repeat, None }
+
 /** An item of a list that the user orders and switches on and off. */
 data class Choice<T>(val item: T, val on: Boolean)
 
@@ -87,6 +90,7 @@ data class AppSettings(
     val queueClockTimes: Boolean = false,
     val restoreQueue: Boolean = true,
     val queueWriteIntervalSeconds: Int = DEFAULT_QUEUE_WRITE_INTERVAL_SECONDS,
+    val notificationAction: NotificationAction = NotificationAction.Stop,
     val sortOrders: Map<SortScope, SortOrder> = emptyMap(),
     val visualiser: VisualiserSettings = VisualiserSettings(),
 ) {
@@ -154,6 +158,7 @@ data class AppSettings(
             playModes = d.playModes,
             restoreQueue = d.restoreQueue,
             queueWriteIntervalSeconds = d.queueWriteIntervalSeconds,
+            notificationAction = d.notificationAction,
         )
     }
 
@@ -265,6 +270,7 @@ internal object SettingsKeys {
     private val queueClockTimes = booleanPreferencesKey("queue_clock_times")
     private val restoreQueue = booleanPreferencesKey("restore_queue")
     private val queueWriteIntervalSeconds = intPreferencesKey("queue_write_interval_seconds")
+    private val notificationAction = stringPreferencesKey("notification_action")
     private val sortOrders = stringPreferencesKey("sort_orders")
     private val visualiserEnabled = booleanPreferencesKey("visualiser_enabled")
     private val visualiserStyle = stringPreferencesKey("visualiser_style")
@@ -365,6 +371,7 @@ internal object SettingsKeys {
             queueWriteIntervalSeconds = preferences[queueWriteIntervalSeconds]
                 ?.takeIf { it in AppSettings.QUEUE_WRITE_INTERVAL_CHOICES }
                 ?: defaults.queueWriteIntervalSeconds,
+            notificationAction = preferences[notificationAction].toEnum(defaults.notificationAction),
             sortOrders = decodeSortOrders(preferences[sortOrders]),
             visualiser = readVisualiser(preferences, defaults.visualiser),
         )
@@ -422,6 +429,7 @@ internal object SettingsKeys {
         preferences[queueClockTimes] = settings.queueClockTimes
         preferences[restoreQueue] = settings.restoreQueue
         preferences[queueWriteIntervalSeconds] = settings.queueWriteIntervalSeconds
+        preferences[notificationAction] = settings.notificationAction.name
         preferences[sortOrders] = encodeSortOrders(settings.sortOrders)
         writeVisualiser(preferences, settings.visualiser)
     }

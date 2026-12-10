@@ -18,6 +18,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -72,7 +73,11 @@ fun <T> ListFrame(
         if (model.filterOpen) {
             FilterField(text = model.filterText, onChange = model::changeFilterText)
         }
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) { content() }
+        PullToRefreshBox(
+            isRefreshing = model.refreshing,
+            onRefresh = model::refresh,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        ) { content() }
     }
 }
 

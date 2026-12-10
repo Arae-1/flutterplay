@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -31,6 +33,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SplitButtonDefaults
 import androidx.compose.material3.SplitButtonLayout
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,8 +43,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -57,6 +64,36 @@ import local.arae.flutterplay.ui.lists.SEPARATOR
 
 private val HeroShape = RoundedCornerShape(bottomStart = 44.dp, bottomEnd = 44.dp)
 private const val HERO_ASPECT = 1.15f
+private const val HERO_SCRIM_ALPHA = 0.45f
+private val HeroScrimFade = 24.dp
+
+/**
+ * Pull-to-refresh container for edge-to-edge detail screens whose [DetailHero] draws under the status bar.
+ * Offsets the refresh indicator by [statusBarsPadding] so it remains visible below the system bar.
+ */
+@Composable
+fun DetailPullToRefreshBox(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    val state = rememberPullToRefreshState()
+    PullToRefreshBox(
+        isRefreshing = isRefreshing,
+        onRefresh = onRefresh,
+        state = state,
+        modifier = modifier,
+        indicator = {
+            PullToRefreshDefaults.Indicator(
+                state = state,
+                isRefreshing = isRefreshing,
+                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding(),
+            )
+        },
+        content = content,
+    )
+}
 
 /**
  * The big cover at the top of a detail screen, with rounded bottom corners (ANDROID_DESIGN.md, section 7.6).
@@ -64,16 +101,44 @@ private const val HERO_ASPECT = 1.15f
  */
 @Composable
 fun DetailHero(coverArtId: String, onBack: () -> Unit, modifier: Modifier = Modifier, actions: @Composable BoxScope.() -> Unit = {}) {
-    Box(modifier = modifier.fillMaxWidth().statusBarsPadding()) {
+    Box(modifier = modifier.fillMaxWidth()) {
         CoverImage(
             coverArtId = coverArtId,
             width = LocalConfiguration.current.screenWidthDp.dp,
             modifier = Modifier.fillMaxWidth().aspectRatio(HERO_ASPECT),
             shape = HeroShape,
         )
-        HeroButton(onClick = onBack, icon = R.drawable.ic_arrow_back, description = R.string.action_back, modifier = Modifier.align(Alignment.TopStart))
+        HeroScrim()
+        HeroButton(
+            onClick = onBack,
+            icon = R.drawable.ic_arrow_back,
+            description = R.string.action_back,
+            modifier = Modifier.align(Alignment.TopStart).statusBarsPadding(),
+        )
         actions()
     }
+}
+
+/** Top-down gradient over the status bar area so white status bar icons stay legible on bright covers. */
+@Composable
+private fun HeroScrim() {
+    val density = LocalDensity.current
+    val statusBarPx = WindowInsets.statusBars.getTop(density)
+    if (statusBarPx <= 0) return
+    val scrimHeight = with(density) { statusBarPx.toDp() } + HeroScrimFade
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(scrimHeight)
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Black.copy(alpha = HERO_SCRIM_ALPHA),
+                        Color.Transparent,
+                    ),
+                ),
+            ),
+    )
 }
 
 /** A round button on the cover. The scrim keeps the icon readable on any cover. */
@@ -94,7 +159,7 @@ private const val SCRIM_ALPHA = 0.4f
 @Composable
 fun BoxScope.HeroMenu(entries: List<MenuEntry>) {
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier = Modifier.align(Alignment.TopEnd)) {
+    Box(modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding()) {
         HeroButton(onClick = { expanded = true }, icon = R.drawable.ic_more_vert, description = R.string.action_more_options)
         AppMenu(expanded = expanded, onDismiss = { expanded = false }, entries = entries, anchor = MenuAnchorPosition.Below)
     }

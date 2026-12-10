@@ -249,6 +249,10 @@ impl SubsonicClient {
         self.call("getScanStatus", &Query::new(), parser::parse_scan_status)
     }
 
+    pub fn start_scan(&self) -> impl Future<Output = ApiResult<ScanStatus>> + Send + use<> {
+        self.call("startScan", &Query::new(), parser::parse_scan_status)
+    }
+
     pub fn get_artists(&self) -> impl Future<Output = ApiResult<Vec<Artist>>> + Send + use<> {
         self.call("getArtists", &Query::new(), parser::parse_artists)
     }

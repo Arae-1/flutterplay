@@ -23,6 +23,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -104,28 +105,35 @@ class StatsViewModel(private val core: CoreSession) : ViewModel() {
         private set
     var loading by mutableStateOf(true)
         private set
+    var refreshing by mutableStateOf(false)
+        private set
     var error by mutableStateOf(false)
         private set
 
     init {
-        viewModelScope.launch { load() }
+        viewModelScope.launch { load(isRefresh = false) }
         viewModelScope.launch {
-            core.libraryRevision.drop(1).collect { load() }
+            core.libraryRevision.drop(1).collect { load(isRefresh = false) }
         }
     }
 
     fun selectPeriod(next: StatsPeriod) {
         if (period == next) return
         period = next
-        viewModelScope.launch { load() }
+        viewModelScope.launch { load(isRefresh = false) }
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        viewModelScope.launch { load(isRefresh = true) }
     }
 
     fun retry() {
-        viewModelScope.launch { load() }
+        viewModelScope.launch { load(isRefresh = false) }
     }
 
-    private suspend fun load() {
-        if (stats == null) loading = true
+    private suspend fun load(isRefresh: Boolean) {
+        if (isRefresh) refreshing = true else if (stats == null) loading = true
         val (sinceMs, untilMs) = statsPeriodBounds(period)
         val result = runCatching { core.library.listeningStats(sinceMs, untilMs, TOP_STATS_LIMIT) }
         result.onSuccess { report ->
@@ -135,6 +143,7 @@ class StatsViewModel(private val core: CoreSession) : ViewModel() {
             error = true
         }
         loading = false
+        refreshing = false
     }
 }
 
@@ -152,10 +161,15 @@ fun StatsScreen(
 
     Column(modifier = Modifier.fillMaxSize()) {
         TopRow(onBack = onBack)
-        LazyColumn(
-            contentPadding = bottomListPadding(),
-            modifier = Modifier.weight(1f).testTag(ListTag),
+        PullToRefreshBox(
+            isRefreshing = model.refreshing,
+            onRefresh = model::refresh,
+            modifier = Modifier.weight(1f),
         ) {
+            LazyColumn(
+                contentPadding = bottomListPadding(),
+                modifier = Modifier.fillMaxSize().testTag(ListTag),
+            ) {
             item(key = "title") {
                 ScreenTitle(title = stringResource(R.string.title_stats))
             }
@@ -320,6 +334,7 @@ fun StatsScreen(
                     }
                 }
             }
+        }
         }
     }
 }

@@ -2,7 +2,7 @@
 //! The library sync (`librarysync.cpp`). It reads the server and writes the cache, one step after the other.
 
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flutterplay_api::{NativeClient, NativeListRequest, SubsonicClient, native_parser};
 use flutterplay_store::HomeListStore;
@@ -15,6 +15,8 @@ use crate::types::{CoreError, SyncPhase};
 pub(crate) const ALBUM_PAGE_SIZE: i32 = 500;
 pub(crate) const SONG_PAGE_SIZE: i32 = 1000;
 pub(crate) const PARALLEL_ALBUM_REQUESTS: usize = 4;
+const RESCAN_POLL_INTERVAL: Duration = Duration::from_secs(1);
+const RESCAN_MAX_POLLS: usize = 60;
 
 const STATE_LAST_SCAN: &str = "last_scan";
 const STATE_COMPLETE: &str = "content_complete";
@@ -97,6 +99,24 @@ impl LibrarySync {
             Ok(synced_at) => (self.emit)(SyncEvent::Finished { synced_at }),
             Err(error) => (self.emit)(SyncEvent::Failed(error)),
         }
+    }
+
+    /// Ask the server to scan its library, wait for the scan to finish (if scanning), and then run a forced sync.
+    pub(crate) async fn run_rescan(self) {
+        self.phase(SyncPhase::Checking);
+        if let Ok(status) = self.subsonic.start_scan().await
+            && status.scanning
+        {
+            for _ in 0..RESCAN_MAX_POLLS {
+                tokio::time::sleep(RESCAN_POLL_INTERVAL).await;
+                match self.subsonic.get_scan_status().await {
+                    Ok(next) if !next.scanning => break,
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
+        }
+        self.run(true).await;
     }
 
     async fn sync(&self, force: bool) -> Result<String, CoreError> {

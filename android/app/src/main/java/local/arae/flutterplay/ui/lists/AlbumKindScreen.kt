@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -17,6 +21,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.core.MarkKind
@@ -36,11 +41,12 @@ import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import local.arae.flutterplay.core.AlbumListKind
 import local.arae.flutterplay.data.CoreSession
 import local.arae.flutterplay.navigation.AlbumListId
-import local.arae.flutterplay.ui.common.ListLayout
-import local.arae.flutterplay.ui.common.ListLoading
-import local.arae.flutterplay.ui.common.ListMessage
+import local.arae.flutterplay.ui.common.ListPage
+import local.arae.flutterplay.ui.common.PagedList
+import local.arae.flutterplay.ui.common.PagedListStatus
 import local.arae.flutterplay.ui.common.TopRow
-import local.arae.flutterplay.ui.home.HomeAlbumList
+import local.arae.flutterplay.ui.common.rememberPagedSelection
+import local.arae.flutterplay.ui.common.rememberSyncing
 
 /** The core kind of an album list of the navigation. */
 fun AlbumListId.toKind(): AlbumListKind = when (this) {
@@ -61,16 +67,40 @@ fun AlbumListId.title(): Int = when (this) {
 
 /** An album list that the server makes. The user can ask for a new random list. */
 class AlbumKindViewModel(private val core: CoreSession, val list: AlbumListId) : ViewModel() {
-    val albums = HomeAlbumList(core, list.toKind())
+    val albums = PagedList(scope = viewModelScope) { offset, limit ->
+        if (core.playableOnly.value) {
+            if (offset == 0) {
+                val rows = core.library.homeAlbums(list.toKind())
+                ListPage(rows, rows.size)
+            } else {
+                ListPage(emptyList(), 0)
+            }
+        } else {
+            val rows = core.library.homeAlbumsPage(list.toKind(), limit, offset)
+            val total = if (rows.size >= limit) offset + rows.size + 1 else offset + rows.size
+            ListPage(rows, total)
+        }
+    }
+
+    var refreshing by mutableStateOf(false)
+        private set
 
     init {
-        viewModelScope.launch { albums.load(force = false) }
-        viewModelScope.launch { core.playableOnly.drop(1).collect { albums.load(force = false) } }
+        viewModelScope.launch { core.playableOnly.drop(1).collect { albums.reset() } }
     }
 
     fun refresh() {
+        if (refreshing) return
         if (core.playableOnly.value) return core.postNotice(NoticeView.OfflineNotPossible)
-        viewModelScope.launch { albums.load(force = true) }
+        refreshing = true
+        albums.reset()
+        viewModelScope.launch {
+            try {
+                snapshotFlow { albums.loading }.first { !it }
+            } finally {
+                refreshing = false
+            }
+        }
     }
 }
 
@@ -79,12 +109,11 @@ fun AlbumKindScreen(model: AlbumKindViewModel, onBack: () -> Unit, onAlbum: (Str
     val core = LocalCore.current
     val actions = LocalPlaybackActions.current
     val pinMap by core.pinMap.collectAsStateWithLifecycle()
-    val albums = model.albums
+    val list = model.albums
     val selection = rememberSelectionState<String>()
     SelectionBackHandler(selection)
-    val selectedAlbums = remember(albums.albums, selection.selected) {
-        albums.albums.filter { it.id in selection.selected }
-    }
+    val pagedSelection = rememberPagedSelection(list, selection) { _, item -> item.id }
+    val selectedAlbums = remember(list.count, selection.selected) { pagedSelection.items }
     val selectedIds = remember(selectedAlbums) { selectedAlbums.map { it.id } }
     val selectedFilters = remember(selectedIds) { selectedIds.map { ListFilter(albumId = it) } }
     val pinnedAlbumIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.ALBUM }.map { it.second }.toSet() }
@@ -95,7 +124,7 @@ fun AlbumKindScreen(model: AlbumKindViewModel, onBack: () -> Unit, onAlbum: (Str
             SelectionBar(
                 count = selection.count,
                 onClear = selection::clear,
-                onSelectAll = { selection.selectAll(albums.albums.map { it.id }) },
+                onSelectAll = pagedSelection::selectAll,
                 onPlay = {
                     actions.playFilters(selectedFilters, sourceLabel = title)
                     selection.clear()
@@ -133,23 +162,24 @@ fun AlbumKindScreen(model: AlbumKindViewModel, onBack: () -> Unit, onAlbum: (Str
                 }
             }
         }
-        AlbumGridList(
-            title = title,
-            subtitle = null,
-            layout = remember(albums.albums.size) { ListLayout(albums.albums.size) },
-            albumAt = albums.albums::getOrNull,
-            onAlbum = onAlbum,
-            isSelected = { selection.isSelected(it.id) },
-            onAlbumClick = { album -> selection.onClick(album.id) { onAlbum(album.id) }.invoke() },
-            onAlbumLongClick = { album -> selection.onLongClick(album.id).invoke() },
+        PullToRefreshBox(
+            isRefreshing = model.refreshing,
+            onRefresh = model::refresh,
             modifier = Modifier.weight(1f),
-            status = {
-                when {
-                    !albums.loaded -> ListLoading()
-                    albums.albums.isEmpty() && albums.failed -> ListMessage(stringResource(R.string.error_list))
-                    albums.albums.isEmpty() -> ListMessage(emptyText(R.string.empty_albums, R.string.empty_albums_offline))
-                }
-            },
-        )
+        ) {
+            AlbumGridList(
+                title = title,
+                subtitle = null,
+                layout = list.layout,
+                albumAt = list::get,
+                onAlbum = onAlbum,
+                isSelected = { selection.isSelected(it.id) },
+                onAlbumClick = { album -> selection.onClick(album.id) { onAlbum(album.id) }.invoke() },
+                onAlbumLongClick = { album -> selection.onLongClick(album.id).invoke() },
+                pages = list,
+                modifier = Modifier.fillMaxSize(),
+                status = { PagedListStatus(list, rememberSyncing(), emptyText(R.string.empty_albums, R.string.empty_albums_offline)) },
+            )
+        }
     }
 }

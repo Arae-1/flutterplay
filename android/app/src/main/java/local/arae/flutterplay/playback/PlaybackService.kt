@@ -22,11 +22,21 @@ import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.guava.future
+import kotlinx.coroutines.launch
 import local.arae.flutterplay.FlutterplayApplication
 import local.arae.flutterplay.MainActivity
 import local.arae.flutterplay.R
 import local.arae.flutterplay.core.LibraryException
+import local.arae.flutterplay.core.MarkKind
+import local.arae.flutterplay.core.RepeatView
+import local.arae.flutterplay.core.SongRow
+import local.arae.flutterplay.data.NotificationAction
+import local.arae.flutterplay.ui.player.next
 
 /**
  * The foreground service of the playback (ANDROID_ARCHITECTURE.md, section 6.2). It owns the `MediaLibrarySession`, which
@@ -56,14 +66,16 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onCreate() {
         super.onCreate()
-        val stop = CommandButton.Builder(CommandButton.ICON_STOP)
-            .setSessionCommand(STOP_COMMAND)
-            .setDisplayName(getString(R.string.notification_stop))
-            .build()
+        var currentSpec = buttonSpecFor(
+            action = app.settings.settings.value?.notificationAction ?: NotificationAction.Stop,
+            starred = currentSong()?.starred == true,
+            shuffle = app.core.player.value?.shuffle == true,
+            repeat = app.core.player.value?.repeat ?: RepeatView.OFF,
+        )
         val newSession = MediaLibrarySession.Builder(this, app.sessionPlayer, SessionCallback())
             .setSessionActivity(openAppIntent())
             .setBitmapLoader(CoverBitmapLoader(this, app.core, lifecycleScope))
-            .setMediaButtonPreferences(listOf(stop))
+            .setMediaButtonPreferences(buildMediaButtonPreferences(currentSpec))
             .build()
         session = newSession
         // The app has no MediaController, so no controller connects and calls onGetSession. The service adds the session itself.
@@ -76,6 +88,33 @@ class PlaybackService : MediaLibraryService() {
         )
         app.playbackSessionToken = newSession.platformToken
         setListener(StartListener())
+
+        lifecycleScope.launch {
+            val actionFlow = app.settings.settings
+                .filterNotNull()
+                .map { it.notificationAction }
+                .distinctUntilChanged()
+            val playerFlow = app.core.player
+                .map { Triple(it?.currentEntryId ?: 0uL, it?.shuffle == true, it?.repeat ?: RepeatView.OFF) }
+                .distinctUntilChanged()
+            val starredFlow = combine(
+                app.core.player.map { it?.currentEntryId ?: 0uL }.distinctUntilChanged(),
+                app.core.queue,
+            ) { entryId, rows ->
+                rows.firstOrNull { it.entryId == entryId }?.song?.starred == true
+            }.distinctUntilChanged()
+
+            combine(actionFlow, playerFlow, starredFlow) { action, (_, shuffle, repeat), starred ->
+                buttonSpecFor(action = action, starred = starred, shuffle = shuffle, repeat = repeat)
+            }.distinctUntilChanged { a, b ->
+                a?.action == b?.action && a?.icon == b?.icon && a?.labelRes == b?.labelRes
+            }.collect { spec ->
+                if (spec != currentSpec) {
+                    currentSpec = spec
+                    session?.setMediaButtonPreferences(buildMediaButtonPreferences(spec))
+                }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? = session
@@ -103,6 +142,66 @@ class PlaybackService : MediaLibraryService() {
         pauseAllPlayersAndStopSelf()
     }
 
+    private fun currentSong(): SongRow? {
+        val entryId = app.core.player.value?.currentEntryId ?: 0uL
+        if (entryId == 0uL) return null
+        return app.core.queue.value.firstOrNull { it.entryId == entryId }?.song
+    }
+
+    private fun buttonSpecFor(
+        action: NotificationAction,
+        starred: Boolean,
+        shuffle: Boolean,
+        repeat: RepeatView,
+    ): ButtonSpec? = when (action) {
+        NotificationAction.Stop -> ButtonSpec(
+            action = ACTION_STOP,
+            command = STOP_COMMAND,
+            icon = CommandButton.ICON_STOP,
+            labelRes = R.string.notification_stop,
+        )
+        NotificationAction.Favourite -> ButtonSpec(
+            action = ACTION_FAVOURITE,
+            command = FAVOURITE_COMMAND,
+            icon = if (starred) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED,
+            labelRes = R.string.notification_action_favourite,
+        )
+        NotificationAction.Shuffle -> ButtonSpec(
+            action = ACTION_SHUFFLE,
+            command = SHUFFLE_COMMAND,
+            icon = if (shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF,
+            labelRes = R.string.notification_action_shuffle,
+        )
+        NotificationAction.Repeat -> ButtonSpec(
+            action = ACTION_REPEAT,
+            command = REPEAT_COMMAND,
+            icon = when (repeat) {
+                RepeatView.OFF -> CommandButton.ICON_REPEAT_OFF
+                RepeatView.ALL -> CommandButton.ICON_REPEAT_ALL
+                RepeatView.ONE -> CommandButton.ICON_REPEAT_ONE
+            },
+            labelRes = R.string.notification_action_repeat,
+        )
+        NotificationAction.None -> null
+    }
+
+    private fun buildMediaButtonPreferences(spec: ButtonSpec?): List<CommandButton> {
+        if (spec == null) return emptyList()
+        return listOf(
+            CommandButton.Builder(spec.icon)
+                .setSessionCommand(spec.command)
+                .setDisplayName(getString(spec.labelRes))
+                .build(),
+        )
+    }
+
+    private data class ButtonSpec(
+        val action: String,
+        val command: SessionCommand,
+        val icon: Int,
+        val labelRes: Int,
+    )
+
     /**
      * The system refused the foreground state (`ForegroundServiceStartNotAllowedException`): the app was in the background when the
      * playback needed it. Without the foreground state the service has no notification and the system can end the process, so the
@@ -117,12 +216,12 @@ class PlaybackService : MediaLibraryService() {
     private inner class SessionCallback : MediaLibrarySession.Callback {
         override fun onConnectAsync(session: MediaSession, controller: MediaSession.ControllerInfo): ListenableFuture<ConnectionResult> {
             val result = ConnectionResult.AcceptedResultBuilder(session, controller)
-            // The default commands have no custom command, so the button would be disabled. Trusted controllers get it:
+            // The default commands have no custom command, so the button would be disabled. Trusted controllers get them:
             // the media notification, the system, and this app. Other apps get the untrusted defaults.
             if (controller.isTrusted) {
-                result.setAvailableSessionCommands(
-                    ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon().add(STOP_COMMAND).build(),
-                )
+                val builder = ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS.buildUpon()
+                CUSTOM_COMMANDS.forEach(builder::add)
+                result.setAvailableSessionCommands(builder.build())
             }
             return Futures.immediateFuture(result.build())
         }
@@ -133,10 +232,24 @@ class PlaybackService : MediaLibraryService() {
             customCommand: SessionCommand,
             args: Bundle,
         ): ListenableFuture<SessionResult> {
-            if (customCommand.customAction != ACTION_STOP || !controller.isTrusted) {
+            if (!controller.isTrusted) {
                 return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
             }
-            stopPlayback()
+            when (customCommand.customAction) {
+                ACTION_STOP -> stopPlayback()
+                ACTION_FAVOURITE -> currentSong()?.let { song ->
+                    app.core.library.setFavourite(MarkKind.SONG, song.id, !song.starred)
+                }
+                ACTION_SHUFFLE -> {
+                    val shuffle = app.core.player.value?.shuffle == true
+                    app.core.library.setShuffle(!shuffle)
+                }
+                ACTION_REPEAT -> {
+                    val repeat = app.core.player.value?.repeat ?: RepeatView.OFF
+                    app.core.library.setRepeat(repeat.next())
+                }
+                else -> return Futures.immediateFuture(SessionResult(SessionResult.RESULT_ERROR_NOT_SUPPORTED))
+            }
             return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
         }
 
@@ -238,6 +351,16 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         /** The action of the custom session command "Stop". */
         const val ACTION_STOP = "local.arae.flutterplay.STOP"
+        /** The action of the custom session command "Favourite". */
+        const val ACTION_FAVOURITE = "local.arae.flutterplay.FAVOURITE"
+        /** The action of the custom session command "Shuffle". */
+        const val ACTION_SHUFFLE = "local.arae.flutterplay.SHUFFLE"
+        /** The action of the custom session command "Repeat". */
+        const val ACTION_REPEAT = "local.arae.flutterplay.REPEAT"
         private val STOP_COMMAND = SessionCommand(ACTION_STOP, Bundle.EMPTY)
+        private val FAVOURITE_COMMAND = SessionCommand(ACTION_FAVOURITE, Bundle.EMPTY)
+        private val SHUFFLE_COMMAND = SessionCommand(ACTION_SHUFFLE, Bundle.EMPTY)
+        private val REPEAT_COMMAND = SessionCommand(ACTION_REPEAT, Bundle.EMPTY)
+        private val CUSTOM_COMMANDS = listOf(STOP_COMMAND, FAVOURITE_COMMAND, SHUFFLE_COMMAND, REPEAT_COMMAND)
     }
 }

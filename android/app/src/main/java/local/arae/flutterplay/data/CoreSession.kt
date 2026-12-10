@@ -9,8 +9,10 @@ import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import local.arae.flutterplay.core.PinKindView
 import local.arae.flutterplay.core.PinRow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -359,9 +361,35 @@ class CoreSession(
 
     fun forgetServer() = handle.forgetServer()
 
+    /**
+     * Triggers a library sync (or server rescan + sync when [rescan] is true) and suspends until it finishes.
+     * Posts [NoticeView.OfflineNotPossible] and returns `false` when offline.
+     */
+    suspend fun syncLibraryAndWait(rescan: Boolean = false): Boolean {
+        if (playableOnly.value) {
+            postNotice(NoticeView.OfflineNotPossible)
+            return false
+        }
+        val startRevision = libraryRevision.value
+        val wasSyncing = session.value?.syncing == true
+        if (!wasSyncing) {
+            if (rescan) library.rescanLibrary() else library.refreshLibrary(force = true)
+            withTimeoutOrNull(SYNC_START_TIMEOUT_MS) {
+                combine(session, libraryRevision) { current, rev ->
+                    current?.syncing == true || rev != startRevision
+                }.first { it }
+            }
+        }
+        if (session.value?.syncing == true) {
+            session.first { it?.syncing != true }
+        }
+        return true
+    }
+
     private companion object {
         const val EVENT_BUFFER = 64
         const val NOTICE_BUFFER = 8
+        const val SYNC_START_TIMEOUT_MS = 500L
     }
 }
 

@@ -88,6 +88,9 @@ class AlbumDetailViewModel(private val core: CoreSession, val id: String) : View
     var missing: Boolean by mutableStateOf(false)
         private set
 
+    var refreshing: Boolean by mutableStateOf(false)
+        private set
+
     // The disc headers need all songs of the album, so one page holds the whole album.
     val songs = PagedList(viewModelScope, pageSize = ALBUM_PAGE_SIZE) { offset, limit ->
         core.library.songs(core.visible(ListFilter(albumId = id)), offset, limit).let { ListPage(it.rows, it.total) }
@@ -98,6 +101,21 @@ class AlbumDetailViewModel(private val core: CoreSession, val id: String) : View
         reloadOnLibraryChange(core) {
             loadAlbum()
             songs.refresh()
+        }
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                if (core.syncLibraryAndWait(rescan = false)) {
+                    loadAlbum()
+                    songs.refresh()
+                }
+            } finally {
+                refreshing = false
+            }
         }
     }
 
@@ -150,7 +168,11 @@ fun AlbumDetailScreen(
     val selectedSongs = remember(songs.rows, selection.selected) { songs.rows.filter { it.id in selection.selected } }
     val selectedSongIds = remember(selectedSongs) { selectedSongs.map { it.id } }
     val pinnedSongIds = remember(pinMap) { pinMap.keys.filter { it.first == PinKindView.SONG }.map { it.second }.toSet() }
-    Box(modifier = Modifier.fillMaxSize()) {
+    DetailPullToRefreshBox(
+        isRefreshing = model.refreshing,
+        onRefresh = model::refresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") {
             DetailHero(coverArtId = album?.coverArtId.orEmpty(), onBack = onBack) {

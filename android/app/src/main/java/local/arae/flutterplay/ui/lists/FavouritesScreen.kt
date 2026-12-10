@@ -11,11 +11,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import local.arae.flutterplay.core.MarkKind
@@ -59,8 +62,11 @@ import local.arae.flutterplay.ui.common.reloadOnLibraryChange
 import local.arae.flutterplay.ui.common.rememberSyncing
 
 /** The starred artists, albums, and songs. They show in this order, as in Navidrome. */
-class FavouritesViewModel(core: CoreSession) : ViewModel() {
+class FavouritesViewModel(private val core: CoreSession) : ViewModel() {
     private val starred = ListFilter(starredOnly = true)
+
+    var refreshing by mutableStateOf(false)
+        private set
 
     val artists = PagedList(viewModelScope) { offset, limit ->
         core.library.artists(core.visible(starred), offset, limit).let { ListPage(it.rows, it.total) }
@@ -77,6 +83,22 @@ class FavouritesViewModel(core: CoreSession) : ViewModel() {
             artists.refresh()
             albums.refresh()
             songs.refresh()
+        }
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                if (core.syncLibraryAndWait(rescan = false)) {
+                    artists.refresh()
+                    albums.refresh()
+                    songs.refresh()
+                }
+            } finally {
+                refreshing = false
+            }
         }
     }
 }
@@ -197,7 +219,11 @@ fun FavouritesScreen(
         val empty = lists.all { it.count == 0 }
         val totalRows = model.artists.count + model.albums.count + model.songs.count
         val listState = rememberSaveable("favourites", saver = LazyListState.Saver) { LazyListState() }
-        Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+        PullToRefreshBox(
+            isRefreshing = model.refreshing,
+            onRefresh = model::refresh,
+            modifier = Modifier.weight(1f).fillMaxSize(),
+        ) {
         LazyColumn(state = listState, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
             item(key = "title") { ScreenTitle(title = favTitle) }
             if (model.artists.count > 0) {

@@ -108,6 +108,8 @@ class ArtistDetailViewModel(private val core: CoreSession, val id: String) : Vie
         private set
     var artistInfo: ArtistInfoResult? by mutableStateOf(null)
         private set
+    var refreshing: Boolean by mutableStateOf(false)
+        private set
 
     val albums = PagedList(viewModelScope) { offset, limit ->
         val filter = ListFilter(artistId = id, sort = defaultSortOrder(SortScope.ARTIST_ALBUMS))
@@ -119,6 +121,21 @@ class ArtistDetailViewModel(private val core: CoreSession, val id: String) : Vie
         reloadOnLibraryChange(core) {
             loadArtist()
             albums.refresh()
+        }
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                if (core.syncLibraryAndWait(rescan = false)) {
+                    loadArtist()
+                    albums.refresh()
+                }
+            } finally {
+                refreshing = false
+            }
         }
     }
 
@@ -179,7 +196,11 @@ fun ArtistDetailScreen(
 
     val info = model.artistInfo?.takeIf { settings.showArtistInfo && it.hasContent() }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    DetailPullToRefreshBox(
+        isRefreshing = model.refreshing,
+        onRefresh = model::refresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
         LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
             item(key = "hero") {
                 DetailHero(

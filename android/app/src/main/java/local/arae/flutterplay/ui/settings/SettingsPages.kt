@@ -64,6 +64,7 @@ import local.arae.flutterplay.core.SessionView
 import local.arae.flutterplay.data.AppSettings
 import local.arae.flutterplay.data.DOWNLOAD_BIT_RATES
 import local.arae.flutterplay.data.DownloadFormat
+import local.arae.flutterplay.data.NotificationAction
 import local.arae.flutterplay.data.StreamQuality
 import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.core.RootProblemView
@@ -288,6 +289,15 @@ fun PlaybackPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit
             onSelect = { seconds -> model.change { it.copy(queueWriteIntervalSeconds = seconds) } },
             tag = QueueSettingsTags.WriteInterval,
         )
+        SectionLabel(stringResource(R.string.settings_notification))
+        ChoiceRow(
+            label = stringResource(R.string.settings_notification_action),
+            choices = NotificationAction.entries,
+            selected = settings.notificationAction,
+            text = { action -> stringResource(notificationActionLabel(action)) },
+            onSelect = { action -> model.change { it.copy(notificationAction = action) } },
+            tag = NotificationSettingsTags.Action,
+        )
     }
 }
 
@@ -373,6 +383,18 @@ object ScrobbleSettingsTags {
 object QueueSettingsTags {
     const val RestoreQueue = "queue-restore"
     const val WriteInterval = "queue-write-interval"
+}
+
+object NotificationSettingsTags {
+    const val Action = "notification-action"
+}
+
+private fun notificationActionLabel(action: NotificationAction): Int = when (action) {
+    NotificationAction.Stop -> R.string.notification_action_stop
+    NotificationAction.Favourite -> R.string.notification_action_favourite
+    NotificationAction.Shuffle -> R.string.notification_action_shuffle
+    NotificationAction.Repeat -> R.string.notification_action_repeat
+    NotificationAction.None -> R.string.notification_action_none
 }
 
 /** The two rows of one set: the maximum bit rate and the format. [update] changes the set in the settings. */
@@ -878,12 +900,23 @@ fun ServerPage(session: SessionView?, model: SettingsModel, onBack: () -> Unit) 
         }
         ValueText(lastSyncText, modifier = Modifier.testTag("last-sync"))
         Spacer(Modifier.height(12.dp))
-        OutlinedButton(
-            onClick = model::syncNow,
-            enabled = canSync,
-            shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.padding(horizontal = ScreenMargin).testTag("sync-now"),
-        ) { Text(stringResource(R.string.settings_sync_now)) }
+        Row(
+            modifier = Modifier.padding(horizontal = ScreenMargin),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(
+                onClick = model::syncNow,
+                enabled = canSync,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.testTag("sync-now"),
+            ) { Text(stringResource(R.string.settings_sync_now)) }
+            OutlinedButton(
+                onClick = model::rescanNow,
+                enabled = canSync,
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.testTag("rescan-now"),
+            ) { Text(stringResource(R.string.settings_rescan_now)) }
+        }
         session?.problem?.let { problem ->
             SectionLabel(stringResource(R.string.settings_session_problem))
             Text(

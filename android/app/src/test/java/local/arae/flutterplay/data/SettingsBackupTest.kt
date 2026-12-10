@@ -62,6 +62,7 @@ class SettingsBackupTest {
             queueClockTimes = true,
             restoreQueue = false,
             queueWriteIntervalSeconds = 30,
+            notificationAction = NotificationAction.Favourite,
             sortOrders = mapOf(
                 SortScope.ALBUMS to SortOrder("year", descending = true),
                 SortScope.SONGS to SortOrder("title", descending = false),
@@ -148,6 +149,7 @@ class SettingsBackupTest {
               "version": 1,
               "settings": {
                 "themeMode": "Neon",
+                "notificationAction": "UnknownAction",
                 "homeColumns": 99,
                 "crossfadeSeconds": 100,
                 "replayGain": {
@@ -161,6 +163,7 @@ class SettingsBackupTest {
         """.trimIndent()
         val parsed = parseSettingsBackup(json) as SettingsRestoreResult.Success
         assertEquals(ThemeMode.System, parsed.settings.themeMode)
+        assertEquals(NotificationAction.Stop, parsed.settings.notificationAction)
         assertEquals(AppSettings.DEFAULT_COLUMNS, parsed.settings.homeColumns)
         assertEquals(EqualizerSettings.MAX_CROSSFADE_SECONDS, parsed.settings.crossfadeSeconds)
         assertEquals(15f, parsed.settings.replayGain.preampDb, 0f)

@@ -3101,6 +3101,7 @@ impl Actor {
             }
             Command::CancelPlainHttp => self.cancel_plain_http(),
             Command::Refresh { force } => self.refresh(force),
+            Command::Rescan => self.rescan(),
             Command::SetOfflineSettings {
                 storage_directory,
                 quality_key,
@@ -5178,37 +5179,46 @@ impl Actor {
         }
     }
 
-    fn refresh(&mut self, force: bool) {
+    fn prepare_sync(&mut self) -> Option<LibrarySync> {
         // Offline mode: the sync needs the server, and it would only fail.
         if self
             .offline
             .as_ref()
             .is_none_or(|offline| offline.is_offline())
         {
-            return;
+            return None;
         }
-        let Some(server) = &self.server else {
-            return;
-        };
-        let Some(library) = server.library.clone() else {
-            return;
-        };
+        let server = self.server.as_ref()?;
+        let library = server.library.clone()?;
         self.session.sync_error = None;
         if self.sync_running {
-            return;
+            return None;
         }
         self.sync_run += 1;
         self.sync_running = true;
         let (run, commands) = (self.sync_run, self.commands.clone());
-        let sync = LibrarySync {
+        Some(LibrarySync {
             subsonic: Arc::clone(&server.subsonic),
             native: Arc::clone(&server.native),
             library,
             emit: Box::new(move |event| {
                 let _ = commands.send(Msg::Sync { run, event });
             }),
+        })
+    }
+
+    fn refresh(&mut self, force: bool) {
+        let Some(sync) = self.prepare_sync() else {
+            return;
         };
         self.sync_task = Some(self.handle.spawn(sync.run(force)));
+    }
+
+    fn rescan(&mut self) {
+        let Some(sync) = self.prepare_sync() else {
+            return;
+        };
+        self.sync_task = Some(self.handle.spawn(sync.run_rescan()));
     }
 
     fn sync_event(&mut self, event: SyncEvent) {

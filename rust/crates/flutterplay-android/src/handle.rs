@@ -296,6 +296,11 @@ impl CoreHandle {
         self.core.send(Command::Refresh { force });
     }
 
+    /// Ask the server to scan its library for changes, wait for the scan to finish, and sync the whole library.
+    pub fn rescan_library(&self) {
+        self.core.send(Command::Rescan);
+    }
+
     /// Delete the profile, the saved password, and the cache.
     pub fn forget_server(&self) {
         self.core.send(Command::ForgetServer);
@@ -1037,6 +1042,20 @@ impl CoreHandle {
             .refresh_home_albums(kind.api_name().to_owned(), force)
             .await?;
         Ok(list.map(|list| list.albums.iter().map(AlbumRow::from).collect()))
+    }
+
+    /// Ask the server for a page of albums of a kind without updating the home list cache.
+    pub async fn home_albums_page(
+        &self,
+        kind: AlbumListKind,
+        limit: i32,
+        offset: i32,
+    ) -> Result<Vec<AlbumRow>, LibraryError> {
+        let list = self
+            .core
+            .home_albums_page(kind.api_name().to_owned(), limit, offset)
+            .await?;
+        Ok(list.albums.iter().map(AlbumRow::from).collect())
     }
 
     /// Ask the server to search. An empty text gives an empty result.

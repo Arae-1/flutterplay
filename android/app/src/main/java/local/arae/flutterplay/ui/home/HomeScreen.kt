@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -103,10 +104,16 @@ class HomeViewModel(private val core: CoreSession) : ViewModel() {
         get() = lists.all { it.loaded && it.failed && it.albums.isEmpty() }
 }
 
-/** The top row of Home and Library: group listening, search, settings, and account. */
+/** The top row of Home and Library: optional [actions], group listening, search, settings, and account. */
 @Composable
-fun HomeTopRow(onSearch: () -> Unit, onSettings: () -> Unit, onGroup: () -> Unit = {}) {
+fun HomeTopRow(
+    onSearch: () -> Unit,
+    onSettings: () -> Unit,
+    onGroup: () -> Unit = {},
+    actions: @Composable RowScope.() -> Unit = {},
+) {
     TopRow {
+        actions()
         IconButton(onClick = onGroup, shapes = IconButtonDefaults.shapes()) {
             Icon(painterResource(R.drawable.ic_group), contentDescription = stringResource(R.string.group_title))
         }

@@ -103,6 +103,9 @@ class SettingsModel(private val app: FlutterplayApplication) : ViewModel() {
     /** Sync the whole library from the server. */
     fun syncNow() = app.core.library.refreshLibrary(force = true)
 
+    /** Ask the server to scan its library for changes and sync the whole library. */
+    fun rescanNow() = app.core.library.rescanLibrary()
+
     /** Return to the sign-in screen while keeping the profile and cache. */
     fun signInAgain() = app.core.signInAgain()
 

@@ -84,6 +84,7 @@ fun AppSettings.toBackupJson(): String = buildString {
         "queueClockTimes" to queueClockTimes.toString(),
         "restoreQueue" to restoreQueue.toString(),
         "queueWriteIntervalSeconds" to queueWriteIntervalSeconds.toString(),
+        "notificationAction" to jsonString(notificationAction.name),
         "sortOrders" to encodeSortOrdersJson(sortOrders),
         "visualiser" to encodeVisualiserJson(visualiser),
     )
@@ -191,6 +192,7 @@ fun parseSettingsBackup(json: String): SettingsRestoreResult {
         queueWriteIntervalSeconds = obj.intOrNull("queueWriteIntervalSeconds")
             ?.takeIf { it in AppSettings.QUEUE_WRITE_INTERVAL_CHOICES }
             ?: defaults.queueWriteIntervalSeconds,
+        notificationAction = obj.enumOrDefault("notificationAction", defaults.notificationAction),
         sortOrders = decodeSortOrdersJson(obj["sortOrders"]),
         visualiser = decodeVisualiserJson(visObj, defaults.visualiser),
     )

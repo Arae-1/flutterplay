@@ -18,7 +18,7 @@ class AppSettingsTest {
     fun theDefaultsAreTheDesignDefaults() {
         val settings = AppSettings()
         assertEquals(listOf(Tab.Home, Tab.Library, Tab.Search, Tab.Queue), settings.barTabs)
-        assertEquals(listOf(Tab.Playlists, Tab.Favourites, Tab.Downloads, Tab.Settings, Tab.Group), settings.hiddenTabs)
+        assertEquals(listOf(Tab.Playlists, Tab.Favourites, Tab.Downloads, Tab.Group, Tab.Settings), settings.hiddenTabs)
         assertEquals(listOf(Tile.Albums, Tile.Artists, Tile.Songs, Tile.Playlists, Tile.Favourites, Tile.Random), settings.shownTiles)
         assertEquals(HomeSection.entries, settings.shownSections)
         assertEquals(3, settings.homeColumns)
@@ -38,6 +38,7 @@ class AppSettingsTest {
         assertEquals(false, settings.showArtistInfo)
         assertEquals(true, settings.showArtistImages)
         assertEquals(VisualiserSettings(), settings.visualiser)
+        assertEquals(NotificationAction.Stop, settings.notificationAction)
         assertEquals(ChipSettings(format = true, output = true, speed = true, sleep = true), settings.chips)
         assertEquals(true, SettingsKeys.read(mutablePreferencesOf()).chips.speed)
     }
@@ -87,6 +88,7 @@ class AppSettingsTest {
             playModes = PlayModeSettings(ShuffleStyle.Weighted, repeatCount = 5, autoContinue = true, pitchCorrection = false),
             showArtistInfo = true,
             showArtistImages = false,
+            notificationAction = NotificationAction.Shuffle,
             visualiser = VisualiserSettings(
                 enabled = true,
                 style = VisualiserStyle.MirroredBars,
@@ -264,6 +266,7 @@ class AppSettingsTest {
             homeColumns = 4,
             chips = ChipSettings(format = false),
             crossfadeSeconds = 5,
+            notificationAction = NotificationAction.Repeat,
             downloadLimitGib = 20,
             offlineStorageDir = "/custom/offline",
             offlineProbeIntervalSeconds = 120,
@@ -291,6 +294,7 @@ class AppSettingsTest {
 
         val afterPlayback = customized.resetPlayback()
         assertEquals(defaults.crossfadeSeconds, afterPlayback.crossfadeSeconds)
+        assertEquals(NotificationAction.Stop, afterPlayback.notificationAction)
         assertEquals(20, afterPlayback.downloadLimitGib)
 
         val afterDownloads = customized.resetDownloads()

@@ -54,6 +54,10 @@ class LibraryListViewModel<T>(
     var filterOpen: Boolean by mutableStateOf(false)
         private set
 
+    /** True while a pull-to-refresh library sync is running. */
+    var refreshing: Boolean by mutableStateOf(false)
+        private set
+
     val list = PagedList(
         scope = viewModelScope,
         loadSections = { core.library.sections(kind, currentFilter()).map { Section(it.letter, it.offset) } },
@@ -93,6 +97,19 @@ class LibraryListViewModel<T>(
     fun toggleFilter() {
         filterOpen = !filterOpen
         if (!filterOpen && filterText.isNotEmpty()) changeFilterText("")
+    }
+
+    /** Ask the core to sync the library from the server; [reloadOnLibraryChange] refreshes [list]. */
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                core.syncLibraryAndWait(rescan = false)
+            } finally {
+                refreshing = false
+            }
+        }
     }
 
     private companion object {

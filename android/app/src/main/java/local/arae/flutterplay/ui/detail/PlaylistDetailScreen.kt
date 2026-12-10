@@ -80,6 +80,8 @@ class PlaylistDetailViewModel(private val core: CoreSession, val id: String) : V
         private set
     var missing: Boolean by mutableStateOf(false)
         private set
+    var refreshing: Boolean by mutableStateOf(false)
+        private set
 
     val songs = PagedList(viewModelScope) { offset, limit ->
         core.library.songs(core.visible(ListFilter(playlistId = id)), offset, limit).let { ListPage(it.rows, it.total) }
@@ -90,6 +92,21 @@ class PlaylistDetailViewModel(private val core: CoreSession, val id: String) : V
         reloadOnLibraryChange(core) {
             loadPlaylist()
             songs.refresh()
+        }
+    }
+
+    fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        viewModelScope.launch {
+            try {
+                if (core.syncLibraryAndWait(rescan = false)) {
+                    loadPlaylist()
+                    songs.refresh()
+                }
+            } finally {
+                refreshing = false
+            }
         }
     }
 
@@ -173,7 +190,11 @@ fun PlaylistDetailScreen(
             }
         }
     }
-    Box(modifier = Modifier.fillMaxSize()) {
+    DetailPullToRefreshBox(
+        isRefreshing = model.refreshing,
+        onRefresh = model::refresh,
+        modifier = Modifier.fillMaxSize(),
+    ) {
     LazyColumn(state = state, contentPadding = bottomListPadding(), modifier = Modifier.fillMaxSize().testTag(ListTag)) {
         item(key = "hero") { DetailHero(coverArtId = playlist?.coverArtId.orEmpty(), onBack = onBack) }
         if (playlist != null) {

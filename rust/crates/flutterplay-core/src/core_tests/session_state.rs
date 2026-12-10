@@ -183,3 +183,59 @@ fn a_forced_refresh_expires_cached_home_lists() {
     assert_eq!(cached.fetched_at_ms, 0);
     assert_eq!(cached.albums.len(), 1);
 }
+
+#[test]
+fn rescan_calls_start_scan_and_forces_library_sync() {
+    let transport = RecordingTransport::ok();
+    route_empty_library(&transport);
+    transport.route(
+        "getScanStatus",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","scanStatus":{"scanning":false,"count":1,"lastScan":"2026-01-01T00:00:00Z"}}}"#,
+    );
+    transport.route(
+        "startScan",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","scanStatus":{"scanning":false,"count":2,"lastScan":"2026-01-01T00:00:00Z"}}}"#,
+    );
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the first sync ends", |h| {
+        !h.session.awaiting_server && !h.session.syncing && h.session.last_sync.is_some()
+    });
+    assert_eq!(transport.queries_of("getArtists").len(), 1);
+
+    let before = harness.revision;
+    harness.core.send(Command::Rescan);
+    harness.until("the rescan sync ends", |h| {
+        h.revision > before && !h.session.syncing
+    });
+    assert_eq!(transport.queries_of("startScan").len(), 1);
+    assert_eq!(transport.queries_of("getArtists").len(), 2);
+    assert_eq!(harness.session.sync_error, None);
+}
+
+#[test]
+fn rescan_still_syncs_when_start_scan_fails() {
+    let transport = RecordingTransport::ok();
+    route_empty_library(&transport);
+    transport.route(
+        "getScanStatus",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","scanStatus":{"scanning":false,"count":1,"lastScan":"2026-01-01T00:00:00Z"}}}"#,
+    );
+    transport.route(
+        "startScan",
+        r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":50,"message":"User is not authorized"}}}"#,
+    );
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.until("the first sync ends", |h| {
+        !h.session.awaiting_server && !h.session.syncing && h.session.last_sync.is_some()
+    });
+    assert_eq!(transport.queries_of("getArtists").len(), 1);
+
+    let before = harness.revision;
+    harness.core.send(Command::Rescan);
+    harness.until("the rescan sync ends despite startScan failure", |h| {
+        h.revision > before && !h.session.syncing
+    });
+    assert_eq!(transport.queries_of("startScan").len(), 1);
+    assert_eq!(transport.queries_of("getArtists").len(), 2);
+    assert_eq!(harness.session.sync_error, None);
+}

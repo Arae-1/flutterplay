@@ -896,6 +896,8 @@ pub enum Command {
     Refresh {
         force: bool,
     },
+    /// Ask the server to scan its library, wait for the scan to finish, and sync the library with `force = true`.
+    Rescan,
     /// Go back to the setup form. The profile and the cache stay.
     SignInAgain,
     /// Delete the profile, the saved password, and the cache.
