@@ -214,10 +214,41 @@ class AppSettingsTest {
         var settings = AppSettings()
         settings = settings.withTab(Tab.Queue, false).withTab(Tab.Search, false)
         assertEquals(listOf(Tab.Home, Tab.Library), settings.barTabs)
+        assertEquals(
+            listOf(Tab.Playlists, Tab.Favourites, Tab.Downloads, Tab.Group, Tab.Settings, Tab.Queue, Tab.Search),
+            settings.hiddenTabs,
+        )
         assertSame(settings, settings.withTab(Tab.Library, false))
         settings = settings.withTab(Tab.Playlists, true).withTab(Tab.Favourites, true)
-        assertEquals(4, settings.barTabs.size)
+        assertEquals(listOf(Tab.Home, Tab.Library, Tab.Playlists, Tab.Favourites), settings.barTabs)
         assertSame(settings, settings.withTab(Tab.Settings, true))
+    }
+
+    @Test
+    fun moveTabInGroupReordersOnlyThatGroupAndNormalizesOrder() {
+        val interleaved = AppSettings(
+            tabs = listOf(
+                Choice(Tab.Home, true),
+                Choice(Tab.Playlists, false),
+                Choice(Tab.Library, true),
+                Choice(Tab.Favourites, false),
+                Choice(Tab.Search, true),
+                Choice(Tab.Downloads, false),
+                Choice(Tab.Queue, true),
+                Choice(Tab.Group, false),
+                Choice(Tab.Settings, false),
+            ),
+        )
+        val movedBar = interleaved.moveTabInGroup(on = true, from = 0, to = 2)
+        assertEquals(listOf(Tab.Library, Tab.Search, Tab.Home, Tab.Queue), movedBar.barTabs)
+        assertEquals(listOf(Tab.Playlists, Tab.Favourites, Tab.Downloads, Tab.Group, Tab.Settings), movedBar.hiddenTabs)
+        assertEquals(movedBar.barTabs + movedBar.hiddenTabs, movedBar.tabs.map { it.item })
+
+        val movedOverflow = movedBar.moveTabInGroup(on = false, from = 3, to = 1)
+        assertEquals(listOf(Tab.Library, Tab.Search, Tab.Home, Tab.Queue), movedOverflow.barTabs)
+        assertEquals(listOf(Tab.Playlists, Tab.Group, Tab.Favourites, Tab.Downloads, Tab.Settings), movedOverflow.hiddenTabs)
+        assertSame(movedOverflow, movedOverflow.moveTabInGroup(on = true, from = -1, to = 0))
+        assertSame(movedOverflow, movedOverflow.moveTabInGroup(on = false, from = 1, to = 1))
     }
 
     @Test

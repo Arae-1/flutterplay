@@ -86,21 +86,29 @@ import local.arae.flutterplay.ui.common.ScreenMargin
 import local.arae.flutterplay.ui.home.Tile
 import local.arae.flutterplay.ui.player.labelRes
 
-/** Bottom bar: the order of the tabs, the tabs that show in the bar (2 to 4), and the progress fill of the pill. */
+/** Bottom bar: the order of the bar and overflow tabs, the tabs that show in the bar (2 to 4), and the progress fill of the pill. */
 @Composable
 fun BottomBarPage(settings: AppSettings, model: SettingsModel, onBack: () -> Unit) {
+    val barChoices = settings.tabs.filter { it.on }
+    val overflowChoices = settings.tabs.filterNot { it.on }
     SettingsPage(title = stringResource(R.string.settings_bottom_bar), onBack = onBack, onReset = model::resetBottomBar) {
-        SectionLabel(stringResource(R.string.settings_tabs))
+        SectionLabel(stringResource(R.string.settings_bottom_bar))
         OrderedChoices(
-            choices = settings.tabs,
+            choices = barChoices,
             icon = { it.icon },
             label = { stringResource(it.label) },
-            onMove = { from, to -> model.change { it.copy(tabs = it.tabs.moved(from, to)) } },
+            onMove = { from, to -> model.change { it.moveTabInGroup(on = true, from = from, to = to) } },
             onSwitch = { tab, on -> model.change { it.withTab(tab, on) } },
-            canSwitch = { choice ->
-                val count = settings.barTabs.size
-                if (choice.on) count > AppSettings.MIN_BAR_TABS else count < AppSettings.MAX_BAR_TABS
-            },
+            canSwitch = { settings.barTabs.size > AppSettings.MIN_BAR_TABS },
+        )
+        SectionLabel(stringResource(R.string.settings_overflow_menu))
+        OrderedChoices(
+            choices = overflowChoices,
+            icon = { it.icon },
+            label = { stringResource(it.label) },
+            onMove = { from, to -> model.change { it.moveTabInGroup(on = false, from = from, to = to) } },
+            onSwitch = { tab, on -> model.change { it.withTab(tab, on) } },
+            canSwitch = { settings.barTabs.size < AppSettings.MAX_BAR_TABS },
         )
         SectionLabel(stringResource(R.string.settings_mini_player))
         SwitchRow(

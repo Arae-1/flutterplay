@@ -289,7 +289,7 @@
     <string name="settings_seed_hex">Hex colour</string>
     <string name="settings_preview">Preview</string>
     <string name="settings_pure_black">Pure black background</string>
-    <string name="settings_tabs">Tabs</string>
+    <string name="settings_overflow_menu">Overflow menu</string>
     <string name="settings_mini_player">Mini player</string>
     <string name="settings_progress_fill">Progress fill</string>
     <string name="settings_columns">Columns</string>

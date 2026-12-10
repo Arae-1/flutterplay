@@ -115,11 +115,30 @@ data class AppSettings(
 
     val shownSections: List<HomeSection> get() = homeSections.filter { it.on }.map { it.item }
 
-    /** The settings after a tab is switched. A switch that would leave the bar with fewer than 2 or more than 4 tabs does nothing. */
+    /**
+     * The settings after a tab is switched. A switch that would leave the bar with fewer than 2 or more than 4 tabs does nothing.
+     * The switched tab moves to the end of its new group, keeping enabled tabs before disabled tabs.
+     */
     fun withTab(tab: Tab, on: Boolean): AppSettings {
+        val current = tabs.firstOrNull { it.item == tab } ?: return this
+        if (current.on == on) return this
         val count = barTabs.size
         if (on && count >= MAX_BAR_TABS || !on && count <= MIN_BAR_TABS) return this
-        return copy(tabs = tabs.map { if (it.item == tab) it.copy(on = on) else it })
+        val enabled = tabs.filter { it.on && it.item != tab }
+        val disabled = tabs.filter { !it.on && it.item != tab }
+        val updated = Choice(tab, on)
+        return copy(
+            tabs = if (on) enabled + updated + disabled else enabled + disabled + updated,
+        )
+    }
+
+    /** Moves a tab within the enabled (`on = true`) or disabled (`on = false`) group, keeping `enabled + disabled` order. */
+    fun moveTabInGroup(on: Boolean, from: Int, to: Int): AppSettings {
+        val (enabled, disabled) = tabs.partition { it.on }
+        val group = if (on) enabled else disabled
+        if (from !in group.indices || to !in group.indices || from == to) return this
+        val reordered = group.toMutableList().also { it.add(to, it.removeAt(from)) }
+        return copy(tabs = if (on) reordered + disabled else enabled + reordered)
     }
 
     fun resetAppearance(): AppSettings = AppSettings().let { d ->
