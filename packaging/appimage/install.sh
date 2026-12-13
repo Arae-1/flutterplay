@@ -163,7 +163,9 @@ refresh_caches() {
     fi
     if command -v gtk-update-icon-cache >/dev/null 2>&1; then
         if [ -d "$HICOLOR_DIR" ]; then
-            if ! "${SUDO_CMD[@]}" gtk-update-icon-cache -q "$HICOLOR_DIR" >/dev/null 2>&1; then
+            # The -t option ignores a missing index.theme file.
+            # The -f option overwrites an existing cache file.
+            if ! "${SUDO_CMD[@]}" gtk-update-icon-cache -q -f -t "$HICOLOR_DIR" >/dev/null 2>&1; then
                 warn "gtk-update-icon-cache failed for $HICOLOR_DIR"
             fi
         fi
