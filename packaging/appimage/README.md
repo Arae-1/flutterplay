@@ -22,6 +22,87 @@ dist/flutterplay-*.AppImage
 
 Without FUSE, run `dist/flutterplay-*.AppImage --appimage-extract-and-run`.
 
+## Install
+
+The install script installs the AppImage files for one user by default.
+The script extracts the desktop file, the icon file, and the metainfo file from the AppImage.
+The script does not rebuild the AppImage.
+
+### Install for one user
+
+Run the script:
+
+```sh
+packaging/appimage/install.sh
+```
+
+Run the script with an AppImage path:
+
+```sh
+packaging/appimage/install.sh /path/to/flutterplay.AppImage
+```
+
+Give `--user` to select the user mode explicitly.
+Without a path argument, the script selects the newest `dist/flutterplay-*-x86_64.AppImage` file by modification time.
+
+The user mode uses `XDG_DATA_HOME` for data files.
+The default value of `XDG_DATA_HOME` is `~/.local/share`.
+The user mode uses `XDG_BIN_HOME` for the symlink.
+The default value of `XDG_BIN_HOME` is `~/.local/bin`.
+
+| File | Default path |
+| --- | --- |
+| Payload file | `~/.local/share/appimages/flutterplay.AppImage` |
+| Desktop file | `~/.local/share/applications/local.arae.flutterplay.desktop` |
+| Icon file | `~/.local/share/icons/hicolor/scalable/apps/local.arae.flutterplay.svg` |
+| Metainfo file | `~/.local/share/metainfo/local.arae.flutterplay.metainfo.xml` |
+| Symlink | `~/.local/bin/flutterplay` |
+
+### Install for all users
+
+Run the script with the `--system` option:
+
+```sh
+packaging/appimage/install.sh --system
+```
+
+The script uses `sudo` in system mode.
+The script installs the payload file at `/opt/flutterplay/flutterplay.AppImage`.
+The script installs the desktop file at `/usr/local/share/applications/local.arae.flutterplay.desktop`.
+The script installs the icon file at `/usr/local/share/icons/hicolor/scalable/apps/local.arae.flutterplay.svg`.
+The script installs the metainfo file at `/usr/local/share/metainfo/local.arae.flutterplay.metainfo.xml`.
+The script installs the symlink at `/usr/local/bin/flutterplay`.
+
+### Upgrade
+
+Run the install script again.
+The script overwrites the payload file at the stable path `flutterplay.AppImage`.
+The script does not create a version file for the payload.
+
+### Remove
+
+Run the script with the `--uninstall` option to remove the user install:
+
+```sh
+packaging/appimage/install.sh --uninstall
+```
+
+Run the script with the `--uninstall` option and the `--system` option to remove the system install:
+
+```sh
+packaging/appimage/install.sh --uninstall --system
+```
+
+The script removes the five installed files.
+The script does not remove settings files.
+Settings files stay on the disk.
+
+### FUSE
+
+The script prints a warning if `/dev/fuse` does not exist.
+Install the `fuse3` package or the `fuse` package.
+Use `--appimage-extract-and-run` to run the AppImage without FUSE.
+
 ## Requirements
 
 - podman (rootless is enough), `curl`, `sha256sum`, and `git` on the build machine
@@ -35,6 +116,7 @@ When `rust/Cargo.lock` changes, the image build fetches the crates again.
 ## Files
 
 - `build.sh`: host entry. It downloads the tools into `dist/appimage-tools/`, checks the SHA-256 value of each file, builds the image, and starts the build.
+- `install.sh`: installs the AppImage files for one user or for all users. It extracts the desktop file, the icon file, and the metainfo file from the AppImage.
 - `Containerfile`: the build environment. The base is `ubuntu:26.04`, pinned by digest. It adds rustup and the Rust toolchain, the CMake sources of Corrosion and cxx-qt-cmake, and the crates of `rust/Cargo.lock`.
 - `build-in-container.sh`: configure and build with CMake (Release, no tests, no network), install into an AppDir, bundle with linuxdeploy and its Qt plugin, and pack with appimagetool.
 - `AppRun`: start script. It adds the AppDir to `XDG_DATA_DIRS` and selects the Plasma platform theme.
