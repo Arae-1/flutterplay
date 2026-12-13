@@ -7,22 +7,41 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+INVOCATION_PWD="$PWD"
+
+# Detect a copy in the repository layout.
+# Use repository files only for a copy in the repository layout.
+IN_REPO=0
+REPO=""
+if [ "$(basename -- "$SCRIPT_DIR")" = "appimage" ]; then
+    if [ "$(basename -- "$(dirname -- "$SCRIPT_DIR")")" = "packaging" ]; then
+        IN_REPO=1
+        REPO="$(cd "$SCRIPT_DIR/../.." && pwd)"
+    fi
+fi
 
 print_usage() {
     cat <<'EOF'
-Usage: packaging/appimage/install.sh [--user | --system] [--uninstall] [-h | --help] [path-to-AppImage]
+Usage: packaging/appimage/install.sh [--user | --system] [--uninstall] [--source-dir <dir>] [-h | --help] [path-to-AppImage]
 
 Options:
-  --user       Install for the current user. This mode is the default.
-  --system     Install for all users. The script uses sudo.
-  --uninstall  Remove the installed files.
-  -h, --help   Show this help text.
+  --user             Install for the current user. This mode is the default.
+  --system           Install for all users. The script uses sudo.
+  --uninstall        Remove the installed files.
+  --source-dir <dir> Search the directory for an AppImage file to install.
+                     Use --source-dir=<dir> or --source-dir <dir>.
+  -h, --help         Show this help text.
 
 Argument:
   path-to-AppImage
-      AppImage file to install. The script uses the newest
-      dist/flutterplay-*-x86_64.AppImage file if you omit the path.
+      AppImage file to install.
+
+Source search:
+  Give a file path, or give --source-dir, or give neither.
+  Without both, the script searches these directories in this order:
+  the script directory, the current directory, the repository dist
+  directory (repository layout only), and the Downloads directory.
+  The script copies the source file. The script does not move the source file.
 EOF
 }
 
@@ -49,6 +68,8 @@ UNINSTALL=0
 END_OF_OPTIONS=0
 SOURCE=""
 SOURCE_GIVEN=0
+SOURCE_DIR=""
+SOURCE_DIR_GIVEN=0
 
 while [ "$#" -gt 0 ]; do
     if [ "$END_OF_OPTIONS" -eq 1 ]; then
@@ -74,6 +95,32 @@ while [ "$#" -gt 0 ]; do
         --uninstall)
             UNINSTALL=1
             ;;
+        --source-dir)
+            if [ "$SOURCE_DIR_GIVEN" -eq 1 ]; then
+                usage_error "Give --source-dir at most once."
+            fi
+            if [ "$#" -lt 2 ]; then
+                usage_error "Option --source-dir needs a directory value."
+            fi
+            case "$2" in
+                -*)
+                    usage_error "Option --source-dir needs a directory value."
+                    ;;
+            esac
+            SOURCE_DIR="$2"
+            SOURCE_DIR_GIVEN=1
+            shift
+            ;;
+        --source-dir=*)
+            if [ "$SOURCE_DIR_GIVEN" -eq 1 ]; then
+                usage_error "Give --source-dir at most once."
+            fi
+            SOURCE_DIR="${1#--source-dir=}"
+            if [ -z "$SOURCE_DIR" ]; then
+                usage_error "Option --source-dir needs a directory value."
+            fi
+            SOURCE_DIR_GIVEN=1
+            ;;
         --)
             END_OF_OPTIONS=1
             ;;
@@ -96,6 +143,30 @@ if [ "$USER_SEEN" -eq 1 ] && [ "$SYSTEM_SEEN" -eq 1 ]; then
 fi
 if [ "$SYSTEM_SEEN" -eq 1 ]; then
     MODE="system"
+fi
+if [ "$SOURCE_DIR_GIVEN" -eq 1 ] && [ "$SOURCE_GIVEN" -eq 1 ]; then
+    usage_error "Give a file path or --source-dir. Do not give both."
+fi
+if [ "$SOURCE_DIR_GIVEN" -eq 1 ] && [ "$UNINSTALL" -eq 1 ]; then
+    usage_error "Give --source-dir only for install. Do not give --source-dir with --uninstall."
+fi
+
+# Expand a leading tilde in the source directory.
+# Make a relative source directory absolute.
+if [ "$SOURCE_DIR_GIVEN" -eq 1 ]; then
+    case "$SOURCE_DIR" in
+        "~")
+            SOURCE_DIR="${HOME:-$INVOCATION_PWD}"
+            ;;
+        "~/"*)
+            SOURCE_DIR="${HOME:-$INVOCATION_PWD}/${SOURCE_DIR:2}"
+            ;;
+        /*)
+            ;;
+        *)
+            SOURCE_DIR="$INVOCATION_PWD/$SOURCE_DIR"
+            ;;
+    esac
 fi
 
 # Resolve the destination paths for the mode.
@@ -151,6 +222,80 @@ check_sudo_available() {
             die "System mode needs sudo. Sudo is not installed."
         fi
     fi
+}
+
+# Search a directory for an AppImage file.
+# The function selects the newest file in each pattern class.
+# The function ignores directories with an AppImage name.
+FIND_RESULT=""
+FIND_ALL=()
+pick_newest_match() {
+    local -n matches_ref="$1"
+    local candidate=""
+    local candidate_mtime=0
+    local best_mtime=-1
+    FIND_RESULT=""
+    for candidate in "${matches_ref[@]}"; do
+        if [ ! -f "$candidate" ]; then
+            continue
+        fi
+        candidate_mtime="$(stat -c %Y -- "$candidate")"
+        if [ "$candidate_mtime" -gt "$best_mtime" ]; then
+            FIND_RESULT="$candidate"
+            best_mtime="$candidate_mtime"
+        fi
+    done
+}
+
+find_in_dir() {
+    local dir="$1"
+    local allow_single_any="$2"
+    local candidate=""
+    local first_matches=()
+    local second_matches=()
+    local all_matches=()
+    FIND_RESULT=""
+    FIND_ALL=()
+    if [ ! -d "$dir" ]; then
+        return 0
+    fi
+    shopt -s nullglob nocaseglob
+    first_matches=("$dir"/flutterplay-*-x86_64.AppImage)
+    second_matches=("$dir"/flutterplay*.AppImage)
+    all_matches=("$dir"/*.AppImage)
+    shopt -u nullglob nocaseglob
+    for candidate in "${all_matches[@]}"; do
+        if [ -f "$candidate" ]; then
+            FIND_ALL+=("$candidate")
+        fi
+    done
+    pick_newest_match first_matches
+    if [ -n "$FIND_RESULT" ]; then
+        return 0
+    fi
+    pick_newest_match second_matches
+    if [ -n "$FIND_RESULT" ]; then
+        return 0
+    fi
+    if [ "$allow_single_any" -eq 1 ] && [ "${#FIND_ALL[@]}" -eq 1 ]; then
+        FIND_RESULT="${FIND_ALL[0]}"
+    fi
+    return 0
+}
+
+SEARCH_DIRS=()
+add_search_dir() {
+    local dir="$1"
+    local existing=""
+    if [ -z "$dir" ]; then
+        return 0
+    fi
+    for existing in "${SEARCH_DIRS[@]}"; do
+        if [ "$existing" = "$dir" ]; then
+            return 0
+        fi
+    done
+    SEARCH_DIRS+=("$dir")
 }
 
 refresh_caches() {
@@ -217,35 +362,81 @@ if [ "$UNINSTALL" -eq 1 ]; then
     exit 0
 fi
 
-# Select the newest AppImage file if the user gave no path.
-if [ "$SOURCE_GIVEN" -eq 0 ]; then
-    SEARCH_GLOB="$REPO/dist/flutterplay-*-x86_64.AppImage"
-    shopt -s nullglob
-    CANDIDATES=("$REPO"/dist/flutterplay-*-x86_64.AppImage)
-    shopt -u nullglob
-    if [ "${#CANDIDATES[@]}" -eq 0 ]; then
-        die "No AppImage file found. Searched: $SEARCH_GLOB"
+# Resolve the source AppImage file.
+# A file path argument has the first precedence.
+# The --source-dir option has the second precedence.
+# The automatic search has the third precedence.
+if [ "$SOURCE_GIVEN" -eq 1 ]; then
+    :
+elif [ "$SOURCE_DIR_GIVEN" -eq 1 ]; then
+    if [ ! -d "$SOURCE_DIR" ]; then
+        die "Source directory does not exist or is not a directory: $SOURCE_DIR"
     fi
-    SOURCE=""
-    SOURCE_MTIME=-1
-    for candidate in "${CANDIDATES[@]}"; do
-        if [ ! -f "$candidate" ]; then
-            continue
+    find_in_dir "$SOURCE_DIR" 1
+    if [ -n "$FIND_RESULT" ]; then
+        SOURCE="$FIND_RESULT"
+    elif [ "${#FIND_ALL[@]}" -gt 0 ]; then
+        printf 'Error: No AppImage file found in source directory: %s\n' "$SOURCE_DIR" >&2
+        printf 'AppImage files in the directory:\n' >&2
+        for listed_file in "${FIND_ALL[@]}"; do
+            printf '  %s\n' "$listed_file" >&2
+        done
+        printf 'Pass an explicit AppImage file path to install a file from this directory.\n' >&2
+        exit 1
+    else
+        die "No AppImage file found in source directory: $SOURCE_DIR"
+    fi
+else
+    # Search the script directory first.
+    # Search the current directory second.
+    # Search the repository dist directory third.
+    # Search the Downloads directory last.
+    add_search_dir "$SCRIPT_DIR"
+    add_search_dir "$INVOCATION_PWD"
+    if [ "$IN_REPO" -eq 1 ]; then
+        add_search_dir "$REPO/dist"
+    fi
+    DOWNLOADS_DIR=""
+    if [ -n "${XDG_DOWNLOAD_DIR:-}" ]; then
+        DOWNLOADS_DIR="$XDG_DOWNLOAD_DIR"
+        case "$DOWNLOADS_DIR" in
+            /*) ;;
+            *) DOWNLOADS_DIR="$INVOCATION_PWD/$DOWNLOADS_DIR" ;;
+        esac
+    else
+        if command -v xdg-user-dir >/dev/null 2>&1; then
+            XDG_DOWNLOAD_CANDIDATE="$(xdg-user-dir DOWNLOAD 2>/dev/null || true)"
+            case "$XDG_DOWNLOAD_CANDIDATE" in
+                /*) DOWNLOADS_DIR="$XDG_DOWNLOAD_CANDIDATE" ;;
+            esac
         fi
-        candidate_mtime="$(stat -c %Y -- "$candidate")"
-        if [ "$candidate_mtime" -gt "$SOURCE_MTIME" ]; then
-            SOURCE="$candidate"
-            SOURCE_MTIME="$candidate_mtime"
+        if [ -z "$DOWNLOADS_DIR" ] && [ -n "${HOME:-}" ]; then
+            DOWNLOADS_DIR="$HOME/Downloads"
+        fi
+    fi
+    add_search_dir "$DOWNLOADS_DIR"
+
+    SOURCE=""
+    for search_dir in "${SEARCH_DIRS[@]}"; do
+        find_in_dir "$search_dir" 0
+        if [ -n "$FIND_RESULT" ]; then
+            SOURCE="$FIND_RESULT"
+            break
         fi
     done
     if [ -z "$SOURCE" ]; then
-        die "No AppImage file found. Searched: $SEARCH_GLOB"
+        printf 'Error: No AppImage file found. Searched directories:\n' >&2
+        for search_dir in "${SEARCH_DIRS[@]}"; do
+            printf '  %s\n' "$search_dir" >&2
+        done
+        printf 'Pass a file path argument, or pass --source-dir=<dir>.\n' >&2
+        exit 1
     fi
 fi
 
 case "$SOURCE" in
     /*) ;;
-    *) SOURCE="$PWD/$SOURCE" ;;
+    *) SOURCE="$INVOCATION_PWD/$SOURCE" ;;
 esac
 
 # Run the safety checks before the script changes a destination.
@@ -294,16 +485,26 @@ choose_integration_file() {
     die "Integration file is missing: $file_name"
 }
 
+# Use repository fallback files only in the repository layout.
+FALLBACK_DESKTOP=""
+FALLBACK_ICON=""
+FALLBACK_METAINFO=""
+if [ "$IN_REPO" -eq 1 ]; then
+    FALLBACK_DESKTOP="$REPO/data/local.arae.flutterplay.desktop"
+    FALLBACK_ICON="$REPO/data/icons/local.arae.flutterplay.svg"
+    FALLBACK_METAINFO="$REPO/data/local.arae.flutterplay.metainfo.xml"
+fi
+
 extract_appimage_file 'usr/share/applications/local.arae.flutterplay.desktop'
-choose_integration_file "$TMP_WORK/squashfs-root/usr/share/applications/local.arae.flutterplay.desktop" "$REPO/data/local.arae.flutterplay.desktop" "local.arae.flutterplay.desktop"
+choose_integration_file "$TMP_WORK/squashfs-root/usr/share/applications/local.arae.flutterplay.desktop" "$FALLBACK_DESKTOP" "local.arae.flutterplay.desktop"
 DESKTOP_SRC="$CHOSEN_FILE"
 
 extract_appimage_file 'usr/share/icons/hicolor/scalable/apps/local.arae.flutterplay.svg'
-choose_integration_file "$TMP_WORK/squashfs-root/usr/share/icons/hicolor/scalable/apps/local.arae.flutterplay.svg" "$REPO/data/icons/local.arae.flutterplay.svg" "local.arae.flutterplay.svg"
+choose_integration_file "$TMP_WORK/squashfs-root/usr/share/icons/hicolor/scalable/apps/local.arae.flutterplay.svg" "$FALLBACK_ICON" "local.arae.flutterplay.svg"
 ICON_SRC="$CHOSEN_FILE"
 
 extract_appimage_file 'usr/share/metainfo/local.arae.flutterplay.metainfo.xml'
-choose_integration_file "$TMP_WORK/squashfs-root/usr/share/metainfo/local.arae.flutterplay.metainfo.xml" "$REPO/data/local.arae.flutterplay.metainfo.xml" "local.arae.flutterplay.metainfo.xml"
+choose_integration_file "$TMP_WORK/squashfs-root/usr/share/metainfo/local.arae.flutterplay.metainfo.xml" "$FALLBACK_METAINFO" "local.arae.flutterplay.metainfo.xml"
 METAINFO_SRC="$CHOSEN_FILE"
 
 # Rewrite the Exec line in the desktop file.

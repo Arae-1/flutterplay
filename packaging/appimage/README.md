@@ -43,7 +43,50 @@ packaging/appimage/install.sh /path/to/flutterplay.AppImage
 ```
 
 Give `--user` to select the user mode explicitly.
-Without a path argument, the script selects the newest `dist/flutterplay-*-x86_64.AppImage` file by modification time.
+
+The script copies the source file to the install path.
+The script does not move the source file.
+The script does not delete the source file.
+The install paths do not depend on the source directory.
+
+Run the script with a source directory:
+
+```sh
+packaging/appimage/install.sh --source-dir ~/Downloads
+```
+
+Use `--source-dir=<dir>` or `--source-dir <dir>`.
+The script searches the top level of the directory.
+The script selects the newest file with a flutterplay file name pattern.
+If the directory has one AppImage file only, the script uses that file.
+The script prints an error and installs nothing if the directory has unrelated AppImage files only.
+The error message lists the AppImage files in the directory.
+
+Without a file path and without `--source-dir`, the script searches directories in this order:
+
+1. The script directory.
+2. The current directory.
+3. The `dist` directory in the repository.
+4. The Downloads directory.
+
+The script uses the `dist` directory only for a copy in the repository layout.
+The script uses `XDG_DOWNLOAD_DIR` for the Downloads directory first.
+The script uses the output of `xdg-user-dir DOWNLOAD` second.
+The script uses `~/Downloads` last.
+The automatic search uses flutterplay file name patterns only.
+The script does not select an unrelated AppImage file in the automatic search.
+
+### Standalone copy
+
+Copy `install.sh` and the AppImage file to one directory.
+Run the script in that directory:
+
+```sh
+./install.sh
+```
+
+The script finds the AppImage file in the script directory.
+The script installs the files at the fixed paths.
 
 The user mode uses `XDG_DATA_HOME` for data files.
 The default value of `XDG_DATA_HOME` is `~/.local/share`.
@@ -116,7 +159,7 @@ When `rust/Cargo.lock` changes, the image build fetches the crates again.
 ## Files
 
 - `build.sh`: host entry. It downloads the tools into `dist/appimage-tools/`, checks the SHA-256 value of each file, builds the image, and starts the build.
-- `install.sh`: installs the AppImage files for one user or for all users. It extracts the desktop file, the icon file, and the metainfo file from the AppImage.
+- `install.sh`: installs the AppImage files for one user or for all users. It finds the AppImage file from a file path, from `--source-dir`, or from the automatic search. It extracts the desktop file, the icon file, and the metainfo file from the AppImage.
 - `Containerfile`: the build environment. The base is `ubuntu:26.04`, pinned by digest. It adds rustup and the Rust toolchain, the CMake sources of Corrosion and cxx-qt-cmake, and the crates of `rust/Cargo.lock`.
 - `build-in-container.sh`: configure and build with CMake (Release, no tests, no network), install into an AppDir, bundle with linuxdeploy and its Qt plugin, and pack with appimagetool.
 - `AppRun`: start script. It adds the AppDir to `XDG_DATA_DIRS` and selects the Plasma platform theme.
