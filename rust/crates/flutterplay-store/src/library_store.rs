@@ -498,6 +498,8 @@ impl LibraryStore {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         match Connection::open_with_flags(path, flags) {
             Ok(conn) => {
+                conn.pragma_update(None, "cache_size", -512)?;
+                conn.pragma_update(None, "mmap_size", 0)?;
                 self.conn = Some(conn);
                 Ok(())
             }
@@ -523,113 +525,235 @@ impl LibraryStore {
     fn rebuild_sort_keys(&mut self) -> StoreResult<()> {
         const VERSION: &str = "2";
         const STATE_KEY: &str = "sort_key_version";
+        const BATCH_SIZE: usize = 500;
 
         if self.sync_state(STATE_KEY)? == VERSION {
             return Ok(());
         }
 
-        let (albums, artists, songs, genres, playlists) = {
-            let conn = self.connection()?;
-
-            let albums = {
-                let mut stmt =
-                    conn.prepare("SELECT id, name, sort_name, artist_name FROM album")?;
-                let rows = stmt.query_map([], |row| {
-                    let id = text_col(row, 0)?;
-                    let name = text_col(row, 1)?;
-                    let sort_name = text_col(row, 2)?;
-                    let artist_name = text_col(row, 3)?;
-                    Ok((sort_key(&sort_name, &name), name_key(&artist_name), id))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-
-            let artists = {
-                let mut stmt = conn.prepare("SELECT id, name, sort_name FROM artist")?;
-                let rows = stmt.query_map([], |row| {
-                    let id = text_col(row, 0)?;
-                    let name = text_col(row, 1)?;
-                    let sort_name = text_col(row, 2)?;
-                    Ok((sort_key(&sort_name, &name), id))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-
-            let songs = {
-                let mut stmt =
-                    conn.prepare("SELECT id, title, album_name, artist_name FROM song")?;
-                let rows = stmt.query_map([], |row| {
-                    let id = text_col(row, 0)?;
-                    let title = text_col(row, 1)?;
-                    let album_name = text_col(row, 2)?;
-                    let artist_name = text_col(row, 3)?;
-                    Ok((
-                        name_key(&title),
-                        name_key(&album_name),
-                        name_key(&artist_name),
-                        id,
-                    ))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-
-            let genres = {
-                let mut stmt = conn.prepare("SELECT name FROM genre")?;
-                let rows = stmt.query_map([], |row| {
-                    let name = text_col(row, 0)?;
-                    Ok((name_key(&name), name))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-
-            let playlists = {
-                let mut stmt = conn.prepare("SELECT id, name FROM playlist")?;
-                let rows = stmt.query_map([], |row| {
-                    let id = text_col(row, 0)?;
-                    let name = text_col(row, 1)?;
-                    Ok((name_key(&name), id))
-                })?;
-                rows.collect::<rusqlite::Result<Vec<_>>>()?
-            };
-
-            (albums, artists, songs, genres, playlists)
-        };
-
         let conn = self.conn_mut()?;
         let tx = conn.transaction()?;
+
+        // Album
         {
-            let mut stmt =
-                tx.prepare("UPDATE album SET sort_key = ?1, artist_key = ?2 WHERE id = ?3")?;
-            for (sk, ak, id) in &albums {
-                stmt.execute(params![sk, ak, id])?;
+            let mut last_id: Option<String> = None;
+            loop {
+                let batch = {
+                    let mut stmt = match last_id.as_deref() {
+                        None => tx.prepare_cached(
+                            "SELECT id, name, sort_name, artist_name FROM album ORDER BY id LIMIT ?1",
+                        )?,
+                        Some(_) => tx.prepare_cached(
+                            "SELECT id, name, sort_name, artist_name FROM album WHERE id > ?1 ORDER BY id LIMIT ?2",
+                        )?,
+                    };
+                    let map_row = |row: &rusqlite::Row<'_>| {
+                        let id = text_col(row, 0)?;
+                        let name = text_col(row, 1)?;
+                        let sort_name = text_col(row, 2)?;
+                        let artist_name = text_col(row, 3)?;
+                        Ok((sort_key(&sort_name, &name), name_key(&artist_name), id))
+                    };
+                    match last_id.as_deref() {
+                        None => stmt
+                            .query_map(params![BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                        Some(cursor) => stmt
+                            .query_map(params![cursor, BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                    }
+                };
+                if batch.is_empty() {
+                    break;
+                }
+                let mut update = tx.prepare_cached(
+                    "UPDATE album SET sort_key = ?1, artist_key = ?2 WHERE id = ?3",
+                )?;
+                for (sk, ak, id) in &batch {
+                    update.execute(params![sk, ak, id])?;
+                }
+                if batch.len() < BATCH_SIZE {
+                    break;
+                }
+                last_id = batch.last().map(|(_, _, id)| id.clone());
             }
         }
+
+        // Artist
         {
-            let mut stmt = tx.prepare("UPDATE artist SET sort_key = ?1 WHERE id = ?2")?;
-            for (sk, id) in &artists {
-                stmt.execute(params![sk, id])?;
+            let mut last_id: Option<String> = None;
+            loop {
+                let batch = {
+                    let mut stmt = match last_id.as_deref() {
+                        None => tx.prepare_cached(
+                            "SELECT id, name, sort_name FROM artist ORDER BY id LIMIT ?1",
+                        )?,
+                        Some(_) => tx.prepare_cached(
+                            "SELECT id, name, sort_name FROM artist WHERE id > ?1 ORDER BY id LIMIT ?2",
+                        )?,
+                    };
+                    let map_row = |row: &rusqlite::Row<'_>| {
+                        let id = text_col(row, 0)?;
+                        let name = text_col(row, 1)?;
+                        let sort_name = text_col(row, 2)?;
+                        Ok((sort_key(&sort_name, &name), id))
+                    };
+                    match last_id.as_deref() {
+                        None => stmt
+                            .query_map(params![BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                        Some(cursor) => stmt
+                            .query_map(params![cursor, BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                    }
+                };
+                if batch.is_empty() {
+                    break;
+                }
+                let mut update =
+                    tx.prepare_cached("UPDATE artist SET sort_key = ?1 WHERE id = ?2")?;
+                for (sk, id) in &batch {
+                    update.execute(params![sk, id])?;
+                }
+                if batch.len() < BATCH_SIZE {
+                    break;
+                }
+                last_id = batch.last().map(|(_, id)| id.clone());
             }
         }
+
+        // Song
         {
-            let mut stmt = tx.prepare(
-                "UPDATE song SET sort_key = ?1, album_key = ?2, artist_key = ?3 WHERE id = ?4",
-            )?;
-            for (sk, alk, ark, id) in &songs {
-                stmt.execute(params![sk, alk, ark, id])?;
+            let mut last_id: Option<String> = None;
+            loop {
+                let batch = {
+                    let mut stmt = match last_id.as_deref() {
+                        None => tx.prepare_cached(
+                            "SELECT id, title, album_name, artist_name FROM song ORDER BY id LIMIT ?1",
+                        )?,
+                        Some(_) => tx.prepare_cached(
+                            "SELECT id, title, album_name, artist_name FROM song WHERE id > ?1 ORDER BY id LIMIT ?2",
+                        )?,
+                    };
+                    let map_row = |row: &rusqlite::Row<'_>| {
+                        let id = text_col(row, 0)?;
+                        let title = text_col(row, 1)?;
+                        let album_name = text_col(row, 2)?;
+                        let artist_name = text_col(row, 3)?;
+                        Ok((
+                            name_key(&title),
+                            name_key(&album_name),
+                            name_key(&artist_name),
+                            id,
+                        ))
+                    };
+                    match last_id.as_deref() {
+                        None => stmt
+                            .query_map(params![BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                        Some(cursor) => stmt
+                            .query_map(params![cursor, BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                    }
+                };
+                if batch.is_empty() {
+                    break;
+                }
+                let mut update = tx.prepare_cached(
+                    "UPDATE song SET sort_key = ?1, album_key = ?2, artist_key = ?3 WHERE id = ?4",
+                )?;
+                for (sk, alk, ark, id) in &batch {
+                    update.execute(params![sk, alk, ark, id])?;
+                }
+                if batch.len() < BATCH_SIZE {
+                    break;
+                }
+                last_id = batch.last().map(|(_, _, _, id)| id.clone());
             }
         }
+
+        // Genre
         {
-            let mut stmt = tx.prepare("UPDATE genre SET sort_key = ?1 WHERE name = ?2")?;
-            for (sk, name) in &genres {
-                stmt.execute(params![sk, name])?;
+            let mut last_name: Option<String> = None;
+            loop {
+                let batch = {
+                    let mut stmt = match last_name.as_deref() {
+                        None => {
+                            tx.prepare_cached("SELECT name FROM genre ORDER BY name LIMIT ?1")?
+                        }
+                        Some(_) => tx.prepare_cached(
+                            "SELECT name FROM genre WHERE name > ?1 ORDER BY name LIMIT ?2",
+                        )?,
+                    };
+                    let map_row = |row: &rusqlite::Row<'_>| {
+                        let name = text_col(row, 0)?;
+                        Ok((name_key(&name), name))
+                    };
+                    match last_name.as_deref() {
+                        None => stmt
+                            .query_map(params![BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                        Some(cursor) => stmt
+                            .query_map(params![cursor, BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                    }
+                };
+                if batch.is_empty() {
+                    break;
+                }
+                let mut update =
+                    tx.prepare_cached("UPDATE genre SET sort_key = ?1 WHERE name = ?2")?;
+                for (sk, name) in &batch {
+                    update.execute(params![sk, name])?;
+                }
+                if batch.len() < BATCH_SIZE {
+                    break;
+                }
+                last_name = batch.last().map(|(_, name)| name.clone());
             }
         }
+
+        // Playlist
         {
-            let mut stmt = tx.prepare("UPDATE playlist SET sort_key = ?1 WHERE id = ?2")?;
-            for (sk, id) in &playlists {
-                stmt.execute(params![sk, id])?;
+            let mut last_id: Option<String> = None;
+            loop {
+                let batch = {
+                    let mut stmt = match last_id.as_deref() {
+                        None => tx
+                            .prepare_cached("SELECT id, name FROM playlist ORDER BY id LIMIT ?1")?,
+                        Some(_) => tx.prepare_cached(
+                            "SELECT id, name FROM playlist WHERE id > ?1 ORDER BY id LIMIT ?2",
+                        )?,
+                    };
+                    let map_row = |row: &rusqlite::Row<'_>| {
+                        let id = text_col(row, 0)?;
+                        let name = text_col(row, 1)?;
+                        Ok((name_key(&name), id))
+                    };
+                    match last_id.as_deref() {
+                        None => stmt
+                            .query_map(params![BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                        Some(cursor) => stmt
+                            .query_map(params![cursor, BATCH_SIZE as i64], map_row)?
+                            .collect::<rusqlite::Result<Vec<_>>>()?,
+                    }
+                };
+                if batch.is_empty() {
+                    break;
+                }
+                let mut update =
+                    tx.prepare_cached("UPDATE playlist SET sort_key = ?1 WHERE id = ?2")?;
+                for (sk, id) in &batch {
+                    update.execute(params![sk, id])?;
+                }
+                if batch.len() < BATCH_SIZE {
+                    break;
+                }
+                last_id = batch.last().map(|(_, id)| id.clone());
             }
         }
+
         tx.execute(
             "INSERT INTO sync_state(key, value) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
             params![STATE_KEY, VERSION],

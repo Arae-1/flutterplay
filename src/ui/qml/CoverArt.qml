@@ -19,11 +19,11 @@ Item {
     /// A text for the place of the image, instead of the icon. An empty text shows the icon.
     property string fallbackText
 
-    /// The side of the image in device pixels, rounded up to a power of two between 64 and 1024. The provider
+    /// The side of the image in device pixels, rounded up to a power of two between 64 and 512. The provider
     /// asks the server for these sizes. It is 0 while the item has no size.
     readonly property int imageSize: {
         const pixels = Math.max(width, height) * Screen.devicePixelRatio;
-        return pixels > 0 ? Math.min(1024, Math.max(64, Math.pow(2, Math.ceil(Math.log2(pixels))))) : 0;
+        return pixels > 0 ? Math.min(512, Math.max(64, Math.pow(2, Math.ceil(Math.log2(pixels))))) : 0;
     }
     /// The size of the loaded image. It follows imageSize after the layout has been still for a short time. A size
     /// that follows the layout at once would load the image again at each step of the first layout, of a resize,
@@ -108,7 +108,7 @@ Item {
         id: image
         anchors.fill: parent
         asynchronous: true
-        cache: true
+        cache: false
         fillMode: Image.PreserveAspectCrop
         sourceSize: Qt.size(root.loadedSize, root.loadedSize)
         // Fall back to fallbackCoverArtId when coverArtId fails; otherwise retry once after a short delay.

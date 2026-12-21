@@ -6,7 +6,7 @@
 //! The clock reads `CLOCK_MONOTONIC_RAW`, as the C++ `SystemClock` does.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use flutterplay_core::{GroupClock, GroupPlatform};
 use flutterplay_group_discovery::mdns::{MdnsBrowser, MdnsPublisher};
@@ -18,6 +18,9 @@ use mdns_sd::ServiceDaemon;
 type PublisherPart = Arc<dyn DiscoveryPublisher>;
 /// The browser part of the group platform.
 type BrowserPart = Arc<dyn DiscoveryBrowser>;
+type PublishListener = Arc<dyn Fn(bool) + Send + Sync>;
+type BrowseListener = Arc<dyn Fn(DiscoveryEvent) + Send + Sync>;
+type DaemonFactory = Box<dyn FnMut() -> Result<ServiceDaemon, mdns_sd::Error> + Send>;
 
 /// The system clock of the group. It reads `CLOCK_MONOTONIC_RAW` in nanoseconds.
 #[derive(Debug, Clone, Copy, Default)]
@@ -38,66 +41,198 @@ impl Clock for MonotonicRawClock {
     }
 }
 
-/// Stops the mDNS daemon when the last user of it drops.
-struct DaemonOwner(ServiceDaemon);
+/// Lazily creates the mDNS daemon on first use and shuts it down when the last user drops.
+struct LazyDaemon {
+    factory: Mutex<DaemonFactory>,
+    daemon: Mutex<Option<ServiceDaemon>>,
+}
 
-impl Drop for DaemonOwner {
-    fn drop(&mut self) {
-        // The daemon thread runs until it gets the shutdown command. A failed shutdown leaves no
-        // resource to free.
-        let _ = self.0.shutdown();
+impl LazyDaemon {
+    fn new(
+        factory: impl FnMut() -> Result<ServiceDaemon, mdns_sd::Error> + Send + 'static,
+    ) -> Self {
+        Self {
+            factory: Mutex::new(Box::new(factory)),
+            daemon: Mutex::new(None),
+        }
+    }
+
+    fn with_existing(daemon: ServiceDaemon) -> Self {
+        Self {
+            factory: Mutex::new(Box::new(|| Err(mdns_sd::Error::Msg("already initialized".into())))),
+            daemon: Mutex::new(Some(daemon)),
+        }
+    }
+
+    fn get_or_init(&self) -> Option<ServiceDaemon> {
+        let mut guard = self.daemon.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(daemon) = guard.as_ref() {
+            return Some(daemon.clone());
+        }
+        let mut factory = self.factory.lock().unwrap_or_else(|e| e.into_inner());
+        match factory() {
+            Ok(daemon) => {
+                *guard = Some(daemon.clone());
+                Some(daemon)
+            }
+            Err(_) => None,
+        }
     }
 }
 
-/// Publishes the group. It delegates to `MdnsPublisher` and keeps the daemon running.
+impl Drop for LazyDaemon {
+    fn drop(&mut self) {
+        if let Some(daemon) = self.daemon.get_mut().unwrap_or_else(|e| e.into_inner()).take() {
+            // The daemon thread runs until it gets the shutdown command. A failed shutdown leaves no
+            // resource to free.
+            let _ = daemon.shutdown();
+        }
+    }
+}
+
+/// Publishes the group. Lazily starts the mDNS daemon on the first `publish` call.
 pub struct LinuxPublisher {
-    inner: MdnsPublisher,
+    listener: Mutex<Option<PublishListener>>,
+    inner: Mutex<Option<Arc<MdnsPublisher>>>,
     // Declared after `inner`, so `inner` drops first.
-    _daemon: Arc<DaemonOwner>,
+    daemon: Arc<LazyDaemon>,
+}
+
+impl LinuxPublisher {
+    fn new(daemon: Arc<LazyDaemon>) -> Self {
+        Self {
+            listener: Mutex::new(None),
+            inner: Mutex::new(None),
+            daemon,
+        }
+    }
+
+    fn ensure_inner(&self) -> Option<Arc<MdnsPublisher>> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(inner) = guard.as_ref() {
+            return Some(Arc::clone(inner));
+        }
+        let daemon = self.daemon.get_or_init()?;
+        let publisher = Arc::new(MdnsPublisher::with_daemon(daemon));
+        let listener = self.listener.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        publisher.set_listener(listener);
+        *guard = Some(Arc::clone(&publisher));
+        Some(publisher)
+    }
+
+    fn current_inner(&self) -> Option<Arc<MdnsPublisher>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(Arc::clone)
+    }
 }
 
 impl DiscoveryPublisher for LinuxPublisher {
     fn publish(&self, instance_name: &str, port: u16, txt: &BTreeMap<String, Vec<u8>>) {
-        self.inner.publish(instance_name, port, txt);
+        let Some(inner) = self.ensure_inner() else {
+            let listener = self.listener.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            if let Some(cb) = listener {
+                cb(false);
+            }
+            return;
+        };
+        inner.publish(instance_name, port, txt);
     }
 
     fn set_text(&self, txt: &BTreeMap<String, Vec<u8>>) {
-        self.inner.set_text(txt);
+        if let Some(inner) = self.current_inner() {
+            inner.set_text(txt);
+        }
     }
 
     fn stop(&self) {
-        self.inner.stop();
+        if let Some(inner) = self.current_inner() {
+            inner.stop();
+        }
     }
 
-    fn set_listener(&self, listener: Option<Arc<dyn Fn(bool) + Send + Sync>>) {
-        self.inner.set_listener(listener);
+    fn set_listener(&self, listener: Option<PublishListener>) {
+        *self.listener.lock().unwrap_or_else(|e| e.into_inner()) = listener.clone();
+        if let Some(inner) = self.current_inner() {
+            inner.set_listener(listener);
+        }
     }
 }
 
-/// Browses for groups. It delegates to `MdnsBrowser` and keeps the daemon running.
+/// Browses for groups. Lazily starts the mDNS daemon on the first `start` call.
 pub struct LinuxBrowser {
-    inner: MdnsBrowser,
+    listener: Mutex<Option<BrowseListener>>,
+    inner: Mutex<Option<Arc<MdnsBrowser>>>,
     // Declared after `inner`, so `inner` drops first.
-    _daemon: Arc<DaemonOwner>,
+    daemon: Arc<LazyDaemon>,
+}
+
+impl LinuxBrowser {
+    fn new(daemon: Arc<LazyDaemon>) -> Self {
+        Self {
+            listener: Mutex::new(None),
+            inner: Mutex::new(None),
+            daemon,
+        }
+    }
+
+    fn ensure_inner(&self) -> Option<Arc<MdnsBrowser>> {
+        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(inner) = guard.as_ref() {
+            return Some(Arc::clone(inner));
+        }
+        let daemon = self.daemon.get_or_init()?;
+        let browser = Arc::new(MdnsBrowser::with_daemon(daemon));
+        let listener = self.listener.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        browser.set_listener(listener);
+        *guard = Some(Arc::clone(&browser));
+        Some(browser)
+    }
+
+    fn current_inner(&self) -> Option<Arc<MdnsBrowser>> {
+        self.inner
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .map(Arc::clone)
+    }
 }
 
 impl DiscoveryBrowser for LinuxBrowser {
     fn start(&self) -> bool {
-        self.inner.start()
+        let Some(inner) = self.ensure_inner() else {
+            return false;
+        };
+        inner.start()
     }
 
     fn stop(&self) {
-        self.inner.stop();
+        if let Some(inner) = self.current_inner() {
+            inner.stop();
+        }
     }
 
-    fn set_listener(&self, listener: Option<Arc<dyn Fn(DiscoveryEvent) + Send + Sync>>) {
-        self.inner.set_listener(listener);
+    fn set_listener(&self, listener: Option<BrowseListener>) {
+        *self.listener.lock().unwrap_or_else(|e| e.into_inner()) = listener.clone();
+        if let Some(inner) = self.current_inner() {
+            inner.set_listener(listener);
+        }
     }
 }
 
-/// Builds the group platform of Linux. It uses a new mDNS daemon on the default port.
+/// Builds the group platform of Linux. The mDNS daemon starts lazily on first publish or browse.
 pub fn group_platform() -> GroupPlatform {
-    group_platform_with_daemon(ServiceDaemon::new)
+    let clock: GroupClock = Arc::new(MonotonicRawClock);
+    let daemon = Arc::new(LazyDaemon::new(ServiceDaemon::new));
+    let publisher: PublisherPart = Arc::new(LinuxPublisher::new(Arc::clone(&daemon)));
+    let browser: BrowserPart = Arc::new(LinuxBrowser::new(daemon));
+    GroupPlatform {
+        clock,
+        publisher: Some(publisher),
+        browser: Some(browser),
+    }
 }
 
 /// Builds the group platform with the daemon that `make_daemon` gives.
@@ -111,15 +246,9 @@ where
     let clock: GroupClock = Arc::new(MonotonicRawClock);
     let (publisher, browser): (Option<PublisherPart>, Option<BrowserPart>) = match make_daemon() {
         Ok(daemon) => {
-            let owner = Arc::new(DaemonOwner(daemon.clone()));
-            let publisher = LinuxPublisher {
-                inner: MdnsPublisher::with_daemon(daemon.clone()),
-                _daemon: Arc::clone(&owner),
-            };
-            let browser = LinuxBrowser {
-                inner: MdnsBrowser::with_daemon(daemon),
-                _daemon: owner,
-            };
+            let owner = Arc::new(LazyDaemon::with_existing(daemon));
+            let publisher = LinuxPublisher::new(Arc::clone(&owner));
+            let browser = LinuxBrowser::new(owner);
             (Some(Arc::new(publisher)), Some(Arc::new(browser)))
         }
         Err(_) => (None, None),

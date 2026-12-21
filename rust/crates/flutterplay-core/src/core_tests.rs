@@ -3764,7 +3764,7 @@ fn shutting_down_the_core_with_a_group_drops_the_players_and_server_handles() {
         let transport = RecordingTransport::ok();
         let harness = Harness::connected_with_decks(
             transport,
-            &[],
+            &[Command::SetCrossfadeSeconds(5)],
             make_factory(&drops),
             Some(make_factory(&drops)),
             Some(crate::GroupPlatform {

@@ -71,8 +71,8 @@ use crate::types::{
     FoundGroup, FoundGroupStatus, GroupClock, GroupEvent, GroupMember, GroupQueueItem, GroupRole,
     GroupSong, GroupState, GroupSuggestion, Mark, MarkChange, MarkFailure, Notice, NoticeCode,
     OfflineKind, OfflineState, PinError, PinFailure, PinKind, PinRequest, Platform, PlayerError,
-    PlayerErrorCode, PlayerState, ReplayGainSettings, ScrobbleAccountInfo, ScrobbleState,
-    SessionPhase, SessionState,
+    PlayerErrorCode, PlayerFactory, PlayerState, ReplayGainSettings, ScrobbleAccountInfo,
+    ScrobbleState, SessionPhase, SessionState,
     SleepTimerState, SongDetails, StoredOfflineSettings, SyncPhase, TrackerClockHandle, Update,
 };
 #[cfg(any(test, feature = "test-hooks"))]
@@ -292,18 +292,10 @@ impl Core {
             DeckId::Primary,
         )));
         let primary = DeckRecorder::new(Arc::clone(&primary_player));
-        let secondary = platform.secondary_player.map(|factory| {
-            DeckRecorder::new(factory(Arc::new(EventSink(
-                commands.clone(),
-                DeckId::Secondary,
-            ))))
-        });
+        let secondary_factory = platform.secondary_player;
         let mut controller = PlaybackController::new(primary.deck.clone(), PlayQueue::new());
         // The core fills the bare songs of its queue (see `request_bare_songs`). The controller waits for each fill.
         controller.set_fill_rule(Song::is_bare);
-        if let Some(secondary) = &secondary {
-            controller.set_secondary_player(Some(secondary.deck.clone()));
-        }
         let provider = Arc::clone(&shared);
         controller.set_stream_url_provider(Some(Box::new(move |song| provider.stream_url(song))));
         let provider = Arc::clone(&shared);
@@ -554,7 +546,8 @@ impl Core {
             groups_dirty: false,
             groups_sent: None,
             primary,
-            secondary,
+            secondary_factory,
+            secondary: None,
             crossfade_timer: None,
             clock_ns: 0,
             player_sent: None,
@@ -1420,7 +1413,8 @@ struct Actor {
     groups_dirty: bool,
     groups_sent: Option<Vec<FoundGroup>>,
     primary: DeckRecorder,
-    /// The second deck for the crossfade. The platform may give none.
+    /// The second deck for the crossfade. Created lazily when crossfade is enabled.
+    secondary_factory: Option<PlayerFactory>,
     secondary: Option<DeckRecorder>,
     crossfade_timer: Option<JoinHandle<()>>,
     clock_ns: i64,
@@ -2343,6 +2337,30 @@ impl Actor {
             .filter(|song| !queued.contains(&song.id))
             .collect();
         controller.continue_with(fresh);
+    }
+
+    fn ensure_secondary(&mut self) {
+        if self.secondary.is_some() {
+            return;
+        }
+        if let Some(factory) = self.secondary_factory.take() {
+            let player = factory(Arc::new(EventSink(self.commands.clone(), DeckId::Secondary)));
+            let audio = self.primary.player.audio_output_settings();
+            if !audio.device.is_empty() {
+                player.set_audio_device(&audio.device);
+            }
+            if audio.exclusive {
+                player.set_audio_exclusive(true);
+            }
+            if !audio.gapless {
+                player.set_gapless_audio(false);
+            }
+            let secondary = DeckRecorder::new(player);
+            self.controller
+                .lock()
+                .set_secondary_player(Some(secondary.deck.clone()));
+            self.secondary = Some(secondary);
+        }
     }
 
     fn crossfade_timer_command(&mut self, command: ControllerTimerCommand) {
@@ -3490,7 +3508,10 @@ impl Actor {
                 self.sleep_sent = None;
             }
             Command::SetCrossfadeSeconds(seconds) => {
-                self.controller.lock().set_crossfade_seconds(seconds)
+                if seconds > 0 {
+                    self.ensure_secondary();
+                }
+                self.controller.lock().set_crossfade_seconds(seconds);
             }
             Command::SetReplayGain(settings) => self.controller.lock().set_replay_gain(settings),
             Command::SetEqualizerEnabled(enabled) => self.update_equalizer(EqSettings {

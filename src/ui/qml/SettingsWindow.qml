@@ -54,7 +54,11 @@ Kirigami.ApplicationWindow {
 
     pageStack.globalToolBar.style: Kirigami.ApplicationHeaderStyle.ToolBar
 
-    Component.onCompleted: openCategory("general")
+    onVisibleChanged: {
+        if (visible && currentCategory.length === 0) {
+            openCategory("general");
+        }
+    }
 
     onHasServerChanged: {
         if (!hasServer && serverCategories.includes(currentCategory)) {

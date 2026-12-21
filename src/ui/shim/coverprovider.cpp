@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include <QBuffer>
 #include <QImage>
 #include <QImageReader>
 #include <QPointer>
@@ -17,8 +18,20 @@ namespace Flutterplay
 {
 namespace
 {
-/// The size of the offline cover files. A smaller request is made from the file.
-constexpr int kOfflineCoverSize = 512;
+/// Decode an image at most `targetSize` on its longest side, asking the reader to downscale during decode when possible.
+QImage decodeScaled(QImageReader &reader, int targetSize)
+{
+    reader.setAutoTransform(true);
+    const QSize orig = reader.size();
+    if (orig.isValid() && targetSize > 0 && (orig.width() > targetSize || orig.height() > targetSize)) {
+        reader.setScaledSize(orig.scaled(targetSize, targetSize, Qt::KeepAspectRatio));
+    }
+    QImage image = reader.read();
+    if (!image.isNull() && targetSize > 0 && qMax(image.width(), image.height()) > targetSize) {
+        image = image.scaled(targetSize, targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    return image;
+}
 
 /// The response of one request. The image is made on a thread of the pool and handed to the thread of the response.
 class CoverArtResponse : public QQuickImageResponse
@@ -53,17 +66,15 @@ public:
 
 private:
     /// The offline file comes first. A file that is no image gives the cover of the core without the file. A smaller size is scaled
-    /// from the offline file. An empty image shows the error status of the Image item.
+    /// during decode when supported. An empty image shows the error status of the Image item.
     static QImage load(const QString &id, int size)
     {
         const QByteArray utf8 = id.toUtf8();
         const QString path = fromRust(Flutterplay::Cover::cover_offline_path(rust::Str(utf8.constData(), size_t(utf8.size()))));
         if (!path.isEmpty()) {
-            QImage image = QImageReader(path).read();
+            QImageReader reader(path);
+            const QImage image = decodeScaled(reader, size);
             if (!image.isNull()) {
-                if (size < kOfflineCoverSize) {
-                    image = image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-                }
                 return image;
             }
             return decode(id, size, false);
@@ -71,7 +82,7 @@ private:
         return decode(id, size, true);
     }
 
-    /// The image of the core. The bytes come as the core sends them; the image is decoded as they are.
+    /// The image of the core. Decoded through QImageReader on a raw QByteArray view to avoid an extra copy and full-size decode.
     static QImage decode(const QString &id, int size, bool useOfflineFile)
     {
         const QByteArray utf8 = id.toUtf8();
@@ -79,7 +90,12 @@ private:
         if (bytes.empty()) {
             return QImage();
         }
-        return QImage::fromData(bytes.data(), int(bytes.size()));
+        const QByteArray raw = QByteArray::fromRawData(reinterpret_cast<const char *>(bytes.data()), qsizetype(bytes.size()));
+        QBuffer buffer;
+        buffer.setData(raw);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer);
+        return decodeScaled(reader, size);
     }
 
     static QString fromRust(const rust::String &text)
@@ -100,12 +116,12 @@ private:
 int CoverArtProvider::bucketFor(const QSize &requestedSize)
 {
     const int wanted = qMax(requestedSize.width(), requestedSize.height());
-    for (const int bucket : {64, 128, 256, 512}) {
+    for (const int bucket : {64, 128, 256}) {
         if (wanted <= bucket) {
             return bucket;
         }
     }
-    return 1024;
+    return 512;
 }
 
 QQuickImageResponse *CoverArtProvider::requestImageResponse(const QString &id, const QSize &requestedSize)

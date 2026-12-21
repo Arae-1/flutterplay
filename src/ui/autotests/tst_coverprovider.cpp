@@ -83,8 +83,8 @@ private Q_SLOTS:
         QCOMPARE(CoverArtProvider::bucketFor(QSize(64, 10)), 64);
         QCOMPARE(CoverArtProvider::bucketFor(QSize(65, 1)), 128);
         QCOMPARE(CoverArtProvider::bucketFor(QSize(300, 300)), 512);
-        QCOMPARE(CoverArtProvider::bucketFor(QSize(513, 1)), 1024);
-        QCOMPARE(CoverArtProvider::bucketFor(QSize(5000, 1)), 1024);
+        QCOMPARE(CoverArtProvider::bucketFor(QSize(513, 1)), 512);
+        QCOMPARE(CoverArtProvider::bucketFor(QSize(5000, 1)), 512);
     }
 
     void aCoverOfTheServerGivesAnImageOfItsOwnSize()

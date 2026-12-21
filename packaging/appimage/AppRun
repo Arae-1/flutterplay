@@ -5,6 +5,14 @@ HERE="$(dirname "$(readlink -f "$0")")"
 APPDIR="${APPDIR:-$HERE}"
 export APPDIR
 
+# Cap glibc malloc arenas before shared library initialization so worker threads do not retain freed heap indefinitely.
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+
+# Use software rendering and SHM buffers by default to avoid loading EGL/Mesa/LLVM libraries and extra threads.
+export QT_QUICK_BACKEND="${QT_QUICK_BACKEND:-software}"
+export QT_WAYLAND_CLIENT_BUFFER_INTEGRATION="${QT_WAYLAND_CLIENT_BUFFER_INTEGRATION:-shm}"
+export QT_XCB_GL_INTEGRATION="${QT_XCB_GL_INTEGRATION:-none}"
+
 # linuxdeploy runs its hooks before this script.
 # The notification file flutterplay.notifyrc is in share/knotifications6 of the AppDir.
 # The system data directories stay in the list, so the program finds the icon theme of the system.

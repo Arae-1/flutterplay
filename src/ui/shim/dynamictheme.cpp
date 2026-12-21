@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui/shim/dynamictheme.h"
 
+#include <QBuffer>
 #include <QColor>
 #include <QCryptographicHash>
 #include <QFile>
@@ -23,6 +24,21 @@ namespace
 constexpr const char *kSchemePathProperty = "KDE_COLOR_SCHEME_PATH";
 /// The number of roles expected from `flutterplay_theme::QtPalette::to_array()`.
 constexpr std::size_t kPaletteRoleCount = 18;
+
+/// Decode an image at most `targetSize` on its longest side, asking the reader to downscale during decode when possible.
+QImage decodeScaled(QImageReader &reader, int targetSize)
+{
+    reader.setAutoTransform(true);
+    const QSize orig = reader.size();
+    if (orig.isValid() && targetSize > 0 && (orig.width() > targetSize || orig.height() > targetSize)) {
+        reader.setScaledSize(orig.scaled(targetSize, targetSize, Qt::KeepAspectRatio));
+    }
+    QImage image = reader.read();
+    if (!image.isNull() && targetSize > 0 && std::max(image.width(), image.height()) > targetSize) {
+        image = image.scaled(targetSize, targetSize, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    }
+    return image;
+}
 } // namespace
 
 /// The state of the writer: the folder of the scheme files, and the system state before the first scheme.
@@ -100,14 +116,21 @@ private:
 
 rust::Vec<uint8_t> decodeCoverSample(const QString &file, rust::Slice<const uint8_t> data, uint32_t maxSide, uint32_t &width, uint32_t &height)
 {
-    const QImage image = file.isEmpty() ? QImage::fromData(data.data(), static_cast<int>(data.size())) : QImageReader(file).read();
-    if (image.isNull()) {
-        return {};
-    }
-    QImage sample = image;
     const int side = static_cast<int>(maxSide);
-    if (std::max(image.width(), image.height()) > side) {
-        sample = image.scaled(side, side, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+    QImage sample;
+    if (file.isEmpty()) {
+        const QByteArray raw = QByteArray::fromRawData(reinterpret_cast<const char *>(data.data()), static_cast<qsizetype>(data.size()));
+        QBuffer buffer;
+        buffer.setData(raw);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer);
+        sample = decodeScaled(reader, side);
+    } else {
+        QImageReader reader(file);
+        sample = decodeScaled(reader, side);
+    }
+    if (sample.isNull()) {
+        return {};
     }
     // Bytes in the order red, green, blue, alpha, not premultiplied. A line of this format has no padding.
     sample = sample.convertToFormat(QImage::Format_RGBA8888);

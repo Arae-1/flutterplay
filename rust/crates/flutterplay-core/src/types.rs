@@ -50,7 +50,7 @@ pub struct CoreConfig {
 impl Default for CoreConfig {
     fn default() -> Self {
         Self {
-            worker_threads: 2,
+            worker_threads: 1,
             #[cfg(any(test, feature = "test-hooks"))]
             write_timings: WriteTimings::default(),
             #[cfg(any(test, feature = "test-hooks"))]

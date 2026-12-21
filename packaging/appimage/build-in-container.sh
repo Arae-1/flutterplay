@@ -84,4 +84,8 @@ linuxdeploy-x86_64.AppImage \
     --deploy-deps-only "$APPDIR/usr/plugins/wayland-graphics-integration-client" \
     --plugin qt
 
+if command -v strip >/dev/null 2>&1; then
+    strip --strip-unneeded "$APPDIR/usr/bin/flutterplay"
+fi
+
 appimagetool-x86_64.AppImage --no-appstream --runtime-file /tools/runtime-x86_64 "$APPDIR" "/out/$APPIMAGE_NAME"

@@ -77,6 +77,9 @@ pub fn open_sqlite(path: impl AsRef<Path>, migrations: &[&str]) -> StoreResult<C
     let mut conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
+    conn.pragma_update(None, "cache_size", -512)?;
+    conn.pragma_update(None, "mmap_size", 0)?;
+    conn.pragma_update(None, "temp_store", "FILE")?;
     apply_migrations(&mut conn, migrations)?;
     Ok(conn)
 }

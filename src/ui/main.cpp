@@ -19,6 +19,7 @@
 
 #include <QApplication>
 #include <QIcon>
+#include <QPixmapCache>
 #include <QQmlApplicationEngine>
 #ifdef FLUTTERPLAY_BENCH
 #include <QQmlComponent>
@@ -27,6 +28,9 @@
 #include <QQuickStyle>
 #include <QWindow>
 
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include <clocale>
 #include <cstdio>
 #include <memory>
@@ -40,8 +44,13 @@ const QString kAppIconName = QStringLiteral("local.arae.flutterplay");
 
 int main(int argc, char *argv[])
 {
+#ifdef __GLIBC__
+    // Cap glibc malloc arenas before Qt or worker threads start so freed heap does not stay pinned in many arenas.
+    mallopt(M_ARENA_MAX, 2);
+#endif
     KIconTheme::initTheme();
     QApplication app(argc, argv);
+    QPixmapCache::setCacheLimit(8 * 1024);
     KLocalizedString::setApplicationDomain("flutterplay");
 
     KAboutData aboutData(QStringLiteral("flutterplay"),
@@ -158,26 +167,43 @@ int main(int argc, char *argv[])
     OfflineRustForeign::instance = &rustOffline;
 
     Flutterplay::Rust::TrayIcon rustTray;
+    TrayRustForeign::instance = &rustTray;
+
+    Flutterplay::Rust::GlobalShortcuts rustShortcuts;
+    GlobalShortcutsRustForeign::instance = &rustShortcuts;
+
+    AppShortcutsRustForeign::instance = Flutterplay::Shim::makeAppShortcuts(KSharedConfig::openConfig(), QCoreApplication::instance());
+
+    // Notifications for new songs and errors.
+    Flutterplay::Rust::Notifier rustNotifier;
+
+    // Group events show a message in an active window, or a notification.
+    Flutterplay::Rust::GroupNotifier rustGroupNotifier;
+    GroupNotifierRustForeign::instance = &rustGroupNotifier;
+    // The group needs the notifier and the offline mode. It uses them at once.
+    rustPlayback.getGroup()->linkGroupNotifier(&rustGroupNotifier);
+    rustPlayback.getGroup()->linkOfflineMode(backend.offlineModeOf());
+    rustPlayback.linkOfflineMode(backend.offlineModeOf());
+    rustBookmarks.linkOfflineMode(backend.offlineModeOf());
+    rustRadio.linkOfflineMode(backend.offlineModeOf());
+
+    // Start the core runtime before the desktop integration services so they reuse its Tokio runtime
+    // instead of creating separate fallback runtimes.
+    backend.start();
+
     if (!rustTray.start()) {
         qWarning().noquote() << "The player runs without a system tray:" << rustTray.errorMessage();
     }
-    TrayRustForeign::instance = &rustTray;
     rustTray.bindController(rustPlayback.getController());
 
-    Flutterplay::Rust::GlobalShortcuts rustShortcuts;
     if (!rustShortcuts.start()) {
         qWarning().noquote() << "The service for global shortcuts is not available. The application runs without global shortcuts:"
                              << rustShortcuts.errorMessage();
     } else if (!rustShortcuts.isAvailable()) {
         qInfo() << "The service for global shortcuts is not available. The application runs without global shortcuts.";
     }
-    GlobalShortcutsRustForeign::instance = &rustShortcuts;
     rustShortcuts.bindController(rustPlayback.getController());
 
-    AppShortcutsRustForeign::instance = Flutterplay::Shim::makeAppShortcuts(KSharedConfig::openConfig(), QCoreApplication::instance());
-
-    // Notifications for new songs and errors.
-    Flutterplay::Rust::Notifier rustNotifier;
     if (!rustNotifier.start()) {
         qWarning().noquote() << "The player runs without desktop notifications:" << rustNotifier.errorMessage();
     }
@@ -186,8 +212,6 @@ int main(int argc, char *argv[])
         rustNotifier.setNotifyOnSongChange(rustSettings.notifyOnSongChangeValue());
     });
 
-    // Group events show a message in an active window, or a notification.
-    Flutterplay::Rust::GroupNotifier rustGroupNotifier;
     if (!rustGroupNotifier.start()) {
         qWarning().noquote() << "The player runs without group desktop notifications:" << rustGroupNotifier.errorMessage();
     }
@@ -195,13 +219,6 @@ int main(int argc, char *argv[])
     QObject::connect(&rustSettings, &Flutterplay::Rust::AppSettings::notifyGroupEventsChanged, &rustGroupNotifier, [&rustSettings, &rustGroupNotifier]() {
         rustGroupNotifier.setNotifyGroupEvents(rustSettings.notifyGroupEventsValue());
     });
-    GroupNotifierRustForeign::instance = &rustGroupNotifier;
-    // The group needs the notifier and the offline mode. It uses them at once.
-    rustPlayback.getGroup()->linkGroupNotifier(&rustGroupNotifier);
-    rustPlayback.getGroup()->linkOfflineMode(backend.offlineModeOf());
-    rustPlayback.linkOfflineMode(backend.offlineModeOf());
-    rustBookmarks.linkOfflineMode(backend.offlineModeOf());
-    rustRadio.linkOfflineMode(backend.offlineModeOf());
 
     Flutterplay::Rust::SleepTimer rustSleepTimer;
     SleepTimerRustForeign::instance = &rustSleepTimer;
@@ -246,6 +263,10 @@ int main(int argc, char *argv[])
         },
         Qt::QueuedConnection);
     engine.loadFromModule("local.arae.flutterplay.app", "Main");
+#ifdef __GLIBC__
+    // Return temporary QML parsing and compilation heap pages to the OS after initial window load.
+    malloc_trim(0);
+#endif
 
     // The application has one main window. It is the only root object.
     QWindow *mainWindow = nullptr;
@@ -304,7 +325,6 @@ int main(int argc, char *argv[])
     }
     QObject::connect(&rustTray, &Flutterplay::Rust::TrayIcon::quitRequested, &rustPlayback, &Flutterplay::Rust::Playback::requestQuit);
 
-    backend.start();
     rustHttpApi.start();
     configureHttpApi();
     return app.exec();

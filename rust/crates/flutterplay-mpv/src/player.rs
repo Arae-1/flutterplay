@@ -273,8 +273,26 @@ impl MpvPlayer {
         // The built-in script "auto_profiles" registers hooks.
         // The player has no profiles. mpv warns about the open hooks when it closes.
         set("load-auto-profiles", "no");
+        set("load-scripts", "no");
+        // Disable built-in Lua scripts that are not covered by load-scripts=no.
+        set("load-stats-overlay", "no");
+        set("load-console", "no");
+        set("load-select", "no");
+        set("load-positioning", "no");
+        set("load-commands", "no");
+        set("load-context-menu", "no");
+        set("osc", "no");
+        set("osd-bar", "no");
+        set("input-default-bindings", "no");
+        set("input-vo-keyboard", "no");
+        set("sub-auto", "no");
+        set("demuxer-max-bytes", "4MiB");
+        set("demuxer-max-back-bytes", "1MiB");
+        set("demuxer-readahead-secs", "10");
         set("idle", "yes");
         set("vid", "no");
+        set("vo", "null");
+        set("hwdec", "no");
         set("audio-display", "no");
         set(
             "gapless-audio",

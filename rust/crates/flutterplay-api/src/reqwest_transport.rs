@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::error::Error as StdError;
 use std::fmt;
 use std::io;
-use std::sync::{Arc, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
 
 use flutterplay_types::{ApiError, ErrorKind, ServerProfile, network_code};
 use reqwest::redirect::{Action, Attempt, Policy};
@@ -114,9 +114,23 @@ pub fn redirect_policy(attempt: Attempt<'_>, confirmed: &ConfirmedOrigins) -> Ac
 #[derive(Clone)]
 pub struct ReqwestTransport {
     client: reqwest::Client,
-    /// The client for a request that does not follow redirects.
-    client_without_redirects: reqwest::Client,
+    /// The client for a request that does not follow redirects, created on first use.
+    client_without_redirects: Arc<Mutex<Option<reqwest::Client>>>,
     handle: Handle,
+}
+
+fn build_client(policy: Policy) -> Result<reqwest::Client, ApiError> {
+    reqwest::Client::builder()
+        .pool_max_idle_per_host(2)
+        .redirect(policy)
+        .build()
+        .map_err(|error| {
+            ApiError::new(
+                ErrorKind::Network,
+                format!("The HTTP client cannot start: {}", chain_text(&error)),
+                network_code::UNKNOWN,
+            )
+        })
 }
 
 impl ReqwestTransport {
@@ -136,36 +150,41 @@ impl ReqwestTransport {
         handle: Handle,
         confirmed: ConfirmedOrigins,
     ) -> Result<Self, ApiError> {
-        let build = |policy: Policy| {
-            reqwest::Client::builder()
-                .redirect(policy)
-                .build()
-                .map_err(|error| {
-                    ApiError::new(
-                        ErrorKind::Network,
-                        format!("The HTTP client cannot start: {}", chain_text(&error)),
-                        network_code::UNKNOWN,
-                    )
-                })
-        };
         Ok(Self {
-            client: build(Policy::custom(move |attempt| {
+            client: build_client(Policy::custom(move |attempt| {
                 redirect_policy(attempt, &confirmed)
             }))?,
-            client_without_redirects: build(Policy::none())?,
+            client_without_redirects: Arc::new(Mutex::new(None)),
             handle,
         })
+    }
+
+    fn client_without_redirects(&self) -> Result<reqwest::Client, TransportError> {
+        let mut slot = self
+            .client_without_redirects
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if let Some(client) = slot.as_ref() {
+            return Ok(client.clone());
+        }
+        let client = build_client(Policy::none())
+            .map_err(|error| TransportError::network(error.detail, error.code))?;
+        *slot = Some(client.clone());
+        Ok(client)
     }
 }
 
 impl HttpTransport for ReqwestTransport {
     fn send(&self, request: HttpRequest) -> BoxFuture<Result<HttpResponse, TransportError>> {
         let client = if request.follow_redirects {
-            &self.client
+            self.client.clone()
         } else {
-            &self.client_without_redirects
+            match self.client_without_redirects() {
+                Ok(client) => client,
+                Err(error) => return Box::pin(async move { Err(error) }),
+            }
         };
-        let task = self.handle.spawn(exchange(client.clone(), request));
+        let task = self.handle.spawn(exchange(client, request));
         Box::pin(async move {
             task.await.unwrap_or_else(|_| {
                 Err(TransportError::network(
