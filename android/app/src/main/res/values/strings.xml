@@ -195,6 +195,8 @@
     <string name="smart_playlist_comment">Comment</string>
     <string name="smart_playlist_rules">Rules</string>
     <string name="smart_playlist_match">Match</string>
+    <string name="smart_playlist_field">Field</string>
+    <string name="smart_playlist_operator">Operator</string>
     <string name="smart_playlist_add_rule">Add rule</string>
     <string name="smart_playlist_remove_rule">Remove rule</string>
     <string name="smart_playlist_sort">Sort</string>

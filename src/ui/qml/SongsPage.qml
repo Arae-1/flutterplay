@@ -30,36 +30,16 @@ Kirigami.Page {
     header: ColumnLayout {
         spacing: 0
 
-        RowLayout {
+        QQC2.Label {
             Layout.fillWidth: true
             Layout.leftMargin: Kirigami.Units.largeSpacing
             Layout.rightMargin: Kirigami.Units.largeSpacing
             Layout.topMargin: Kirigami.Units.smallSpacing
-            visible: root.isSmartPlaylist
-            spacing: Kirigami.Units.smallSpacing
-
-            QQC2.Label {
-                objectName: "smartPlaylistHeaderBadge"
-                text: i18nc("@info smart playlist badge", "Smart")
-                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                color: Kirigami.Theme.highlightColor
-                leftPadding: Kirigami.Units.smallSpacing
-                rightPadding: Kirigami.Units.smallSpacing
-                topPadding: 1
-                bottomPadding: 1
-                background: Rectangle {
-                    radius: Kirigami.Units.cornerRadius
-                    color: Kirigami.Theme.highlightColor
-                    opacity: 0.15
-                }
-            }
-            QQC2.Label {
-                Layout.fillWidth: true
-                visible: root.playlistInfo && root.playlistInfo.comment && root.playlistInfo.comment.length > 0
-                text: root.playlistInfo ? root.playlistInfo.comment : ""
-                opacity: 0.7
-                elide: Text.ElideRight
-            }
+            Layout.bottomMargin: Kirigami.Units.smallSpacing
+            visible: root.isPlaylist && root.playlistInfo && root.playlistInfo.comment && root.playlistInfo.comment.length > 0
+            text: root.playlistInfo && root.playlistInfo.comment ? root.playlistInfo.comment : ""
+            opacity: 0.7
+            elide: Text.ElideRight
         }
 
         SortBar {
@@ -100,6 +80,7 @@ Kirigami.Page {
             visible: root.isPlaylist
             icon.name: "edit-copy"
             text: i18nc("@action:button", "Copy playlist code")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             onTriggered: Playlists.copyCode(root.playlistId)
         },
         Kirigami.Action {
@@ -107,6 +88,7 @@ Kirigami.Page {
             visible: root.isOwnedPlaylist && root.isSmartPlaylist
             icon.name: "configure"
             text: i18nc("@action:button", "Edit rules…")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: !Backend.offlineMode.offline
             tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: {
@@ -125,6 +107,7 @@ Kirigami.Page {
             visible: root.isOwnedPlaylist
             icon.name: "edit-rename"
             text: i18nc("@action:button", "Rename…")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: !Backend.offlineMode.offline
             tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: newPlaylistDialog.openRename(root.playlistId, root.title)
@@ -134,6 +117,7 @@ Kirigami.Page {
             visible: root.isOwnedPlaylist
             icon.name: "edit-delete"
             text: i18nc("@action:button", "Delete…")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
             enabled: !Backend.offlineMode.offline
             tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
             onTriggered: deletePlaylistDialog.open()

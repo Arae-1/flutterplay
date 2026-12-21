@@ -2,7 +2,6 @@
 package local.arae.flutterplay.ui.playlists
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,19 +12,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenu
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -39,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,6 +67,7 @@ object SmartPlaylistEditorTags {
  * When [initialRulesJson] contains nested or unsupported expressions, it opens in raw JSON mode
  * so existing rules are preserved without loss.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmartPlaylistEditorDialog(
     title: String,
@@ -130,9 +139,9 @@ fun SmartPlaylistEditorDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 460.dp)
+                    .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedTextField(
                     value = name,
@@ -156,7 +165,12 @@ fun SmartPlaylistEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(stringResource(R.string.playlist_public), style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        text = stringResource(R.string.playlist_public),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp),
+                    )
                     Switch(
                         checked = isPublic,
                         onCheckedChange = { isPublic = it },
@@ -164,21 +178,19 @@ fun SmartPlaylistEditorDialog(
                     )
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(stringResource(R.string.smart_playlist_rules), style = MaterialTheme.typography.titleSmall)
-                    TextButton(
+                Text(
+                    text = stringResource(R.string.smart_playlist_rules),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    SegmentedButton(
+                        selected = !rawMode,
                         onClick = {
-                            if (!rawMode) {
-                                val parsedLimit = limitText.trim().toIntOrNull()
-                                rawJson = SmartPlaylistRules.serialize(criteria.copy(limit = parsedLimit))
-                                rawMode = true
-                            } else {
+                            if (rawMode) {
                                 when (val reparsed = SmartPlaylistRules.parse(rawJson)) {
                                     is ParsedSmartRules.Structured -> {
                                         criteria = reparsed.criteria
@@ -192,14 +204,22 @@ fun SmartPlaylistEditorDialog(
                                 }
                             }
                         },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(
-                            stringResource(
-                                if (rawMode) R.string.smart_playlist_visual_mode else R.string.smart_playlist_raw_mode,
-                            ),
-                        )
-                    }
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        label = { Text(stringResource(R.string.smart_playlist_visual_mode), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
+                    SegmentedButton(
+                        selected = rawMode,
+                        onClick = {
+                            if (!rawMode) {
+                                val parsedLimit = limitText.trim().toIntOrNull()
+                                rawJson = SmartPlaylistRules.serialize(criteria.copy(limit = parsedLimit))
+                                rawMode = true
+                                errorMessage = null
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        label = { Text(stringResource(R.string.smart_playlist_raw_mode), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    )
                 }
 
                 if (rawMode) {
@@ -210,19 +230,31 @@ fun SmartPlaylistEditorDialog(
                             errorMessage = null
                         },
                         label = { Text(stringResource(R.string.smart_playlist_raw_json)) },
-                        minLines = 5,
-                        maxLines = 10,
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        minLines = 6,
+                        maxLines = 12,
                         modifier = Modifier.fillMaxWidth().testTag(SmartPlaylistEditorTags.RawJsonField),
                     )
                 } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(R.string.smart_playlist_match), style = MaterialTheme.typography.bodyMedium)
-                        SmartMatch.entries.forEach { match ->
-                            FilterChip(
-                                selected = criteria.match == match,
-                                onClick = { criteria = criteria.copy(match = match) },
-                                label = { Text(match.label) },
-                            )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.smart_playlist_match),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.weight(1f)) {
+                            SmartMatch.entries.forEachIndexed { index, match ->
+                                SegmentedButton(
+                                    selected = criteria.match == match,
+                                    onClick = { criteria = criteria.copy(match = match) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = SmartMatch.entries.size),
+                                    label = { Text(match.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                )
+                            }
                         }
                     }
 
@@ -245,44 +277,38 @@ fun SmartPlaylistEditorDialog(
                         )
                     }
 
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = {
                             criteria = criteria.copy(rules = criteria.rules + SmartRule())
                             errorMessage = null
                         },
                         shapes = ButtonDefaults.shapes(),
-                        modifier = Modifier.testTag(SmartPlaylistEditorTags.AddRule),
+                        modifier = Modifier.fillMaxWidth().testTag(SmartPlaylistEditorTags.AddRule),
                     ) {
                         Icon(painterResource(R.drawable.ic_add), contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.smart_playlist_add_rule))
                     }
 
-                    HorizontalDivider()
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                    Row(
+                    ExposedSelectorField(
+                        label = stringResource(R.string.smart_playlist_sort),
+                        selectedLabel = SmartPlaylistRules.sortChoices.firstOrNull { it.first == criteria.sort }?.second
+                            ?: criteria.sort,
+                        options = SmartPlaylistRules.sortChoices,
+                        onSelect = { selected -> criteria = criteria.copy(sort = selected) },
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(modifier = Modifier.weight(1f)) {
-                            SelectorButton(
-                                label = SmartPlaylistRules.sortChoices.firstOrNull { it.first == criteria.sort }?.second
-                                    ?: criteria.sort,
-                                options = SmartPlaylistRules.sortChoices,
-                                onSelect = { selected -> criteria = criteria.copy(sort = selected) },
-                                prefix = "${stringResource(R.string.smart_playlist_sort)}: ",
-                            )
-                        }
-                    }
+                    )
 
                     if (criteria.sort.isNotBlank()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            SmartSortOrder.entries.forEach { order ->
-                                FilterChip(
+                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                            SmartSortOrder.entries.forEachIndexed { index, order ->
+                                SegmentedButton(
                                     selected = criteria.order == order,
                                     onClick = { criteria = criteria.copy(order = order) },
-                                    label = { Text(order.label) },
+                                    shape = SegmentedButtonDefaults.itemShape(index = index, count = SmartSortOrder.entries.size),
+                                    label = { Text(order.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 )
                             }
                         }
@@ -329,6 +355,7 @@ fun SmartPlaylistEditorDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SmartRuleRow(
     rule: SmartRule,
@@ -337,23 +364,28 @@ private fun SmartRuleRow(
     onRemove: () -> Unit,
 ) {
     val operators = remember(rule.field.type) { SmartOperator.forType(rule.field.type) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(modifier = Modifier.weight(1f)) {
-                SelectorButton(
-                    label = rule.field.label,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ExposedSelectorField(
+                    label = stringResource(R.string.smart_playlist_field),
+                    selectedLabel = rule.field.label,
                     options = SmartField.entries.map { it.key to it.label },
                     onSelect = { key ->
-                        val nextField = SmartField.fromKey(key) ?: return@SelectorButton
+                        val nextField = SmartField.fromKey(key) ?: return@ExposedSelectorField
                         val nextOps = SmartOperator.forType(nextField.type)
                         val nextOp = if (rule.operator in nextOps) rule.operator else nextOps.first()
                         val nextValue = when {
@@ -363,140 +395,146 @@ private fun SmartRuleRow(
                         }
                         onUpdate(SmartRule(field = nextField, operator = nextOp, value = nextValue, rangeEnd = ""))
                     },
+                    modifier = Modifier.weight(1f),
                 )
-            }
-            if (canRemove) {
-                IconButton(onClick = onRemove, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        painterResource(R.drawable.ic_delete),
-                        contentDescription = stringResource(R.string.smart_playlist_remove_rule),
-                        modifier = Modifier.size(20.dp),
-                    )
+                if (canRemove) {
+                    IconButton(onClick = onRemove) {
+                        Icon(
+                            painterResource(R.drawable.ic_delete),
+                            contentDescription = stringResource(R.string.smart_playlist_remove_rule),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
                 }
             }
-        }
 
-        SelectorButton(
-            label = rule.operator.label,
-            options = operators.map { it.key to it.label },
-            onSelect = { key ->
-                val nextOp = SmartOperator.fromKey(key) ?: return@SelectorButton
-                onUpdate(rule.copy(operator = nextOp, rangeEnd = if (nextOp.isRange) rule.rangeEnd else ""))
-            },
-        )
+            ExposedSelectorField(
+                label = stringResource(R.string.smart_playlist_operator),
+                selectedLabel = rule.operator.label,
+                options = operators.map { it.key to it.label },
+                onSelect = { key ->
+                    val nextOp = SmartOperator.fromKey(key) ?: return@ExposedSelectorField
+                    onUpdate(rule.copy(operator = nextOp, rangeEnd = if (nextOp.isRange) rule.rangeEnd else ""))
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
 
-        when {
-            rule.operator.takesNoValue -> Unit
-            rule.operator.isRange -> {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            when {
+                rule.operator.takesNoValue -> Unit
+                rule.operator.isRange -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedTextField(
+                            value = rule.value,
+                            onValueChange = { onUpdate(rule.copy(value = it)) },
+                            label = { Text(stringResource(R.string.smart_playlist_range_from)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                        OutlinedTextField(
+                            value = rule.rangeEnd,
+                            onValueChange = { onUpdate(rule.copy(rangeEnd = it)) },
+                            label = { Text(stringResource(R.string.smart_playlist_range_to)) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                rule.field.type == SmartFieldType.Boolean -> {
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = rule.value == "true",
+                            onClick = { onUpdate(rule.copy(value = "true")) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            label = { Text(stringResource(R.string.smart_playlist_true)) },
+                        )
+                        SegmentedButton(
+                            selected = rule.value == "false",
+                            onClick = { onUpdate(rule.copy(value = "false")) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            label = { Text(stringResource(R.string.smart_playlist_false)) },
+                        )
+                    }
+                }
+                rule.operator.isRelativeDays -> {
+                    OutlinedTextField(
+                        value = rule.value,
+                        onValueChange = { onUpdate(rule.copy(value = it.filter(Char::isDigit))) },
+                        label = { Text(stringResource(R.string.smart_playlist_days)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                rule.field.type == SmartFieldType.Numeric -> {
                     OutlinedTextField(
                         value = rule.value,
                         onValueChange = { onUpdate(rule.copy(value = it)) },
-                        label = { Text(stringResource(R.string.smart_playlist_range_from)) },
+                        label = { Text(stringResource(R.string.smart_playlist_value)) },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
+                }
+                rule.field.type == SmartFieldType.Date -> {
                     OutlinedTextField(
-                        value = rule.rangeEnd,
-                        onValueChange = { onUpdate(rule.copy(rangeEnd = it)) },
-                        label = { Text(stringResource(R.string.smart_playlist_range_to)) },
+                        value = rule.value,
+                        onValueChange = { onUpdate(rule.copy(value = it)) },
+                        label = { Text(stringResource(R.string.smart_playlist_date)) },
                         singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-            rule.field.type == SmartFieldType.Boolean -> {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = rule.value == "true",
-                        onClick = { onUpdate(rule.copy(value = "true")) },
-                        label = { Text(stringResource(R.string.smart_playlist_true)) },
-                    )
-                    FilterChip(
-                        selected = rule.value == "false",
-                        onClick = { onUpdate(rule.copy(value = "false")) },
-                        label = { Text(stringResource(R.string.smart_playlist_false)) },
+                else -> {
+                    OutlinedTextField(
+                        value = rule.value,
+                        onValueChange = { onUpdate(rule.copy(value = it)) },
+                        label = { Text(stringResource(R.string.smart_playlist_value)) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-            }
-            rule.operator.isRelativeDays -> {
-                OutlinedTextField(
-                    value = rule.value,
-                    onValueChange = { onUpdate(rule.copy(value = it.filter(Char::isDigit))) },
-                    label = { Text(stringResource(R.string.smart_playlist_days)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            rule.field.type == SmartFieldType.Numeric -> {
-                OutlinedTextField(
-                    value = rule.value,
-                    onValueChange = { onUpdate(rule.copy(value = it)) },
-                    label = { Text(stringResource(R.string.smart_playlist_value)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            rule.field.type == SmartFieldType.Date -> {
-                OutlinedTextField(
-                    value = rule.value,
-                    onValueChange = { onUpdate(rule.copy(value = it)) },
-                    label = { Text(stringResource(R.string.smart_playlist_date)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            else -> {
-                OutlinedTextField(
-                    value = rule.value,
-                    onValueChange = { onUpdate(rule.copy(value = it)) },
-                    label = { Text(stringResource(R.string.smart_playlist_value)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SelectorButton(
+private fun ExposedSelectorField(
     label: String,
+    selectedLabel: String,
     options: List<Pair<String, String>>,
     onSelect: (String) -> Unit,
-    prefix: String = "",
+    modifier: Modifier = Modifier,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    Box {
-        OutlinedButton(
-            onClick = { expanded = true },
-            shapes = ButtonDefaults.shapes(),
-            modifier = Modifier.fillMaxWidth(),
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = modifier,
+    ) {
+        OutlinedTextField(
+            value = selectedLabel,
+            onValueChange = {},
+            readOnly = true,
+            singleLine = true,
+            label = { Text(label) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(),
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
         ) {
-            Text(
-                text = "$prefix$label",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                painterResource(R.drawable.ic_keyboard_arrow_down),
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             options.forEach { (key, optionLabel) ->
                 DropdownMenuItem(
                     text = { Text(optionLabel) },
@@ -504,6 +542,7 @@ private fun SelectorButton(
                         expanded = false
                         onSelect(key)
                     },
+                    contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding,
                 )
             }
         }

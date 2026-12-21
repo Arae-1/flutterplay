@@ -304,7 +304,7 @@ ListView {
             CoverArt {
                 implicitWidth: Kirigami.Units.gridUnit * 2.5
                 coverArtId: delegate.coverArtId
-                fallbackIcon: "view-media-playlist"
+                fallbackIcon: delegate.isSmart ? "view-filter" : "view-media-playlist"
                 visible: root.contentAreaWidth >= Kirigami.Units.gridUnit * 14
             }
             QQC2.Label {
@@ -314,19 +314,9 @@ ListView {
             }
             QQC2.Label {
                 objectName: "smartPlaylistBadge"
-                visible: delegate.isSmart
-                text: i18nc("@info smart playlist badge", "Smart")
-                font.pointSize: Kirigami.Theme.smallFont.pointSize
-                color: Kirigami.Theme.highlightColor
-                leftPadding: Kirigami.Units.smallSpacing
-                rightPadding: Kirigami.Units.smallSpacing
-                topPadding: 1
-                bottomPadding: 1
-                background: Rectangle {
-                    radius: Kirigami.Units.cornerRadius
-                    color: Kirigami.Theme.highlightColor
-                    opacity: 0.15
-                }
+                visible: delegate.isSmart && root.contentAreaWidth >= Kirigami.Units.gridUnit * 18
+                text: i18nc("@info smart playlist label", "Smart")
+                opacity: 0.7
             }
             QQC2.Label {
                 visible: root.contentAreaWidth >= Kirigami.Units.gridUnit * 18 && ((root.sharedOnly && delegate.owner.length > 0) || (!root.sharedOnly && delegate.isPublic))

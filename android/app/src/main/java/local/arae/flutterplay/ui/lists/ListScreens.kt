@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.Tab
@@ -76,6 +77,7 @@ import local.arae.flutterplay.ui.common.FastScrollbar
 import local.arae.flutterplay.ui.common.ListLayout
 import local.arae.flutterplay.ui.common.LocalCore
 import local.arae.flutterplay.ui.common.ListRowPlaceholder
+import local.arae.flutterplay.ui.common.OfflineIconSize
 import local.arae.flutterplay.ui.common.OfflineStateIcon
 import local.arae.flutterplay.ui.common.PageEffect
 import local.arae.flutterplay.ui.common.rememberPinMark
@@ -490,8 +492,8 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                                     Icon(
                                         painterResource(R.drawable.ic_auto_awesome),
                                         contentDescription = stringResource(R.string.playlist_smart),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(18.dp),
+                                        tint = LocalContentColor.current,
+                                        modifier = Modifier.size(OfflineIconSize),
                                     )
                                 }
                                 if (pinMark != null) {
