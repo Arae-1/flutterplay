@@ -76,6 +76,16 @@ Kirigami.Page {
             itemName: root.title
         },
         Kirigami.Action {
+            objectName: "saveToDownloadsAction"
+            visible: root.albumId.length > 0 || root.isPlaylist
+            icon.name: "download"
+            text: i18nc("@action:button", "Save to Downloads")
+            displayHint: Kirigami.DisplayHint.AlwaysHide
+            enabled: !Backend.offlineMode.offline
+            tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
+            onTriggered: Offline.exportToDownloads(root.isPlaylist ? Offline.Playlist : Offline.Album, root.isPlaylist ? root.playlistId : root.albumId)
+        },
+        Kirigami.Action {
             objectName: "copyPlaylistCodeAction"
             visible: root.isPlaylist
             icon.name: "edit-copy"

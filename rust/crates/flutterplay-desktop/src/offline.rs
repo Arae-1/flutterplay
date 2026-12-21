@@ -26,7 +26,8 @@ use std::pin::Pin;
 
 use cxx_qt::Threading;
 use flutterplay_core::{
-    Command, DownloadsState, NoticeCode, PinFailure, SessionPhase, StoredOfflineSettings, Update,
+    Command, DownloadsState, ExportOutcome, NoticeCode, PinFailure, SessionPhase,
+    StoredOfflineSettings, Update,
 };
 use flutterplay_desktop_logic::dispatcher::{Delta, Registration};
 use flutterplay_desktop_logic::offline::{
@@ -52,11 +53,11 @@ use crate::runtime;
 use crate::search::block_on_core;
 
 use ffi::{
-    make_offline_pins_model, offline_format_bytes, offline_guard_text, offline_store_chosen,
-    offline_store_directory, offline_store_quality, offline_store_values, offline_text_of,
-    pin_failed_text, pin_failure_text, pin_kind_text, pin_missing_text, pin_ready_of_text,
-    pin_song_count_text, redownload_failed_text, redownload_nothing_text, redownload_queued_text,
-    state_tip_text,
+    export_failed_text, export_saved_text, make_offline_pins_model, offline_format_bytes,
+    offline_guard_text, offline_store_chosen, offline_store_directory, offline_store_quality,
+    offline_store_values, offline_text_of, pin_failed_text, pin_failure_text, pin_kind_text,
+    pin_missing_text, pin_ready_of_text, pin_song_count_text, redownload_failed_text,
+    redownload_nothing_text, redownload_queued_text, state_tip_text,
 };
 
 /// The separator of the parts of the detail text.
@@ -197,6 +198,10 @@ pub(crate) mod ffi {
         fn redownloadNothingText() -> QString;
         #[rust_name = "redownload_failed_text"]
         fn redownloadFailedText() -> QString;
+        #[rust_name = "export_saved_text"]
+        fn exportSavedText(saved: i32, failed: i32) -> QString;
+        #[rust_name = "export_failed_text"]
+        fn exportFailedText(reason: &QString) -> QString;
     }
 
     /// The kinds of item. The values are the values of `PinKind`. QML sees the name `Kind` through the shim `OfflineControllerEnums`.
@@ -411,6 +416,9 @@ pub(crate) mod ffi {
         /// Read the free space of the folder once. The call asks the file system, so a binding shall not call it.
         #[qinvokable]
         fn refresh_free_space(self: Pin<&mut OfflineController>);
+        /// Export a song, album, or playlist to the Downloads folder. `kind` is `Offline.Song`, `Offline.Album`, or `Offline.Playlist`.
+        #[qinvokable]
+        fn export_to_downloads(self: Pin<&mut OfflineController>, kind: i32, item_id: &QString);
     }
 
     impl cxx_qt::Threading for OfflineController {}
@@ -595,6 +603,7 @@ enum Feed {
         code: NoticeCode,
         detail: String,
     },
+    ExportDone(ExportOutcome),
 }
 
 pub struct Feeds(Vec<Feed>);
@@ -645,6 +654,7 @@ fn feed_of(update: &Update) -> Option<Feeds> {
                 detail: notice.detail.clone(),
             }
         }
+        Update::ExportDone(outcome) => Feed::ExportDone(outcome.clone()),
         _ => return None,
     };
     Some(Feeds(vec![feed]))
@@ -812,6 +822,7 @@ impl OfflineController {
                     error,
                 } => self.as_mut().apply_move_finished(ok, cancelled, error),
                 Feed::Notice { code, detail } => self.as_mut().apply_notice(code, &detail),
+                Feed::ExportDone(outcome) => self.as_mut().apply_export_done(outcome),
             }
         }
     }
@@ -1475,5 +1486,34 @@ impl OfflineController {
 
     fn resume(self: Pin<&mut Self>) {
         send(Command::ResumeDownloads);
+    }
+
+    fn export_to_downloads(mut self: Pin<&mut Self>, kind: i32, item_id: &QString) {
+        if self.rust().controller.offline {
+            let text = offline_guard_text();
+            self.as_mut().message(&text);
+            return;
+        }
+        let kind = match kind {
+            1 => PinKind::Album,
+            2 => PinKind::Playlist,
+            _ => PinKind::Song,
+        };
+        let item_id = item_id.to_string();
+        if item_id.is_empty() {
+            return;
+        }
+        send(Command::ExportToDownloads { kind, item_id });
+    }
+
+    fn apply_export_done(mut self: Pin<&mut Self>, outcome: ExportOutcome) {
+        let text = if outcome.saved == 0 {
+            export_failed_text(&QString::from(outcome.first_error.as_str()))
+        } else {
+            let saved = i32::try_from(outcome.saved).unwrap_or(i32::MAX);
+            let failed = i32::try_from(outcome.failed).unwrap_or(i32::MAX);
+            export_saved_text(saved, failed)
+        };
+        self.as_mut().message(&text);
     }
 }

@@ -56,6 +56,10 @@
             "signature": "confirmFolder(QString)"
         },
         {
+            "returns": "void",
+            "signature": "exportToDownloads(int,QString)"
+        },
+        {
             "returns": "QString",
             "signature": "folderProblem(QString)"
         },

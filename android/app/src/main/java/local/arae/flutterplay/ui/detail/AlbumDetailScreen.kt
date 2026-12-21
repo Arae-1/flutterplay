@@ -29,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -53,11 +54,13 @@ import local.arae.flutterplay.ui.common.ListTag
 import local.arae.flutterplay.core.AlbumRow
 import local.arae.flutterplay.core.ListFilter
 import local.arae.flutterplay.core.MarkKind
+import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.core.PinKindView
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import local.arae.flutterplay.ui.player.LocalPlaybackFacts
 import local.arae.flutterplay.core.SongRow
 import local.arae.flutterplay.data.CoreSession
+import local.arae.flutterplay.data.DeviceDownloader
 import local.arae.flutterplay.ui.common.ListLoading
 import local.arae.flutterplay.ui.common.ListMessage
 import local.arae.flutterplay.ui.common.FastScrollMinRows
@@ -158,6 +161,8 @@ fun AlbumDetailScreen(
 ) {
     val album = model.album
     val core = LocalCore.current
+    val context = LocalContext.current
+    val offline by core.offline.collectAsStateWithLifecycle()
     val actions = LocalPlaybackActions.current
     val songs = model.songs
     val entries = remember(songs.rows) { albumEntries(songs.rows) }
@@ -192,6 +197,11 @@ fun AlbumDetailScreen(
                             text = stringResource(R.string.song_go_to_artist),
                             enabled = !album?.artistId.isNullOrEmpty(),
                             onClick = { album?.let { onArtist(it.artistId) } },
+                        ),
+                        MenuEntry(
+                            text = stringResource(R.string.action_save_to_downloads),
+                            enabled = songs.rows.isNotEmpty() && offline.kind == OfflineKindView.ONLINE,
+                            onClick = { DeviceDownloader.saveToDownloads(context, core, PinKindView.ALBUM, model.id) },
                         ),
                     ),
                 )

@@ -37,4 +37,8 @@ QString redownloadQueuedText(std::int32_t count);
 QString redownloadNothingText();
 /// "The library cache failed.".
 QString redownloadFailedText();
+/// "Saved to Downloads" or "Saved %1 song(s) to Downloads" (optionally with failed count).
+QString exportSavedText(std::int32_t saved, std::int32_t failed);
+/// "Download failed" or "Download failed: %1".
+QString exportFailedText(const QString &reason);
 } // namespace Flutterplay::Shim

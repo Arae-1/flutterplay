@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
 import QtQuick.Controls as QQC2
+import org.kde.kirigami as Kirigami
 import local.arae.flutterplay.app
 
 /// The menu of an album tile: the play actions, the playlists, the favorite item, and the offline pin.
@@ -41,5 +42,16 @@ PlayMenu {
         kind: Offline.Album
         itemId: root.albumId
         itemName: root.album ? root.album.name : ""
+    }
+    QQC2.MenuItem {
+        objectName: "saveToDownloadsMenuItem"
+        icon.name: "download"
+        text: i18nc("@action:inmenu", "Save to Downloads")
+        enabled: root.albumId.length > 0 && !Backend.offlineMode.offline
+        onTriggered: Offline.exportToDownloads(Offline.Album, root.albumId)
+
+        QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+        QQC2.ToolTip.visible: hovered && !enabled && Backend.offlineMode.offline
+        QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
     }
 }

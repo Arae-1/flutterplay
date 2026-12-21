@@ -86,4 +86,20 @@ QString redownloadFailedText()
 {
     return i18nc("@info:status", "The library cache failed.");
 }
+
+QString exportSavedText(std::int32_t saved, std::int32_t failed)
+{
+    if (failed == 0) {
+        if (saved == 1) {
+            return i18nc("@info:status", "Saved to Downloads");
+        }
+        return i18ncp("@info:status", "Saved %1 song to Downloads", "Saved %1 songs to Downloads", saved);
+    }
+    return i18ncp("@info:status", "Saved %1 song to Downloads (%2 failed)", "Saved %1 songs to Downloads (%2 failed)", saved, failed);
+}
+
+QString exportFailedText(const QString &reason)
+{
+    return reason.isEmpty() ? i18nc("@info:status", "Download failed") : i18nc("@info:status", "Download failed: %1", reason);
+}
 } // namespace Flutterplay::Shim

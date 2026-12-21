@@ -179,6 +179,17 @@ ListView {
             itemName: menu.playlistName
         }
         QQC2.MenuItem {
+            objectName: "saveToDownloadsMenuItem"
+            icon.name: "download"
+            text: i18nc("@action:inmenu", "Save to Downloads")
+            enabled: menu.playlistId.length > 0 && !Backend.offlineMode.offline
+            onTriggered: Offline.exportToDownloads(Offline.Playlist, menu.playlistId)
+
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+            QQC2.ToolTip.visible: hovered && !enabled && Backend.offlineMode.offline
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
+        QQC2.MenuItem {
             objectName: "copyPlaylistCodeItem"
             icon.name: "edit-copy"
             text: i18nc("@action:inmenu", "Copy playlist code")

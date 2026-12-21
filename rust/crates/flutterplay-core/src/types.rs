@@ -848,6 +848,8 @@ pub enum Update {
     PlaylistFailed(CoreError),
     /// The answer of `Command::PlaylistExport`.
     PlaylistExport(PlaylistExport),
+    /// The result of `Command::ExportToDownloads`.
+    ExportDone(crate::export::ExportOutcome),
     /// The server refused the request for similar songs. The queue stays as it is.
     SimilarSongsFailed(CoreError),
     Offline(OfflineState),
@@ -1227,6 +1229,12 @@ pub enum Command {
     PlaylistExport {
         id: String,
         file: Option<String>,
+    },
+    /// Download a song, album, or playlist into the device Downloads directory.
+    /// The result arrives as `Update::ExportDone`.
+    ExportToDownloads {
+        kind: PinKind,
+        item_id: String,
     },
     /// Start a group. The port 0 selects a free port. The group name is the label of the group. The display name is the name
     /// of the host in the member list and in the queue. A start that does not work gives `GroupEvent::HostFailed`. In offline mode

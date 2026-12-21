@@ -857,4 +857,10 @@
     <string name="selection_delete_radio_title">Delete radio stations</string>
     <string name="selection_delete_radio_text">Delete %1$d selected radio stations?</string>
     <string name="selection_remove_offline_text">Remove %1$d selected items from offline? The downloaded files are deleted.</string>
+    <string name="action_save_to_downloads">Save to Downloads</string>
+    <string name="downloads_export_saved_one">Saved to Downloads</string>
+    <string name="downloads_export_saved_many">Saved %1$d songs to Downloads</string>
+    <string name="downloads_export_saved_partial">Saved %1$d songs to Downloads (%2$d failed)</string>
+    <string name="downloads_export_failed">Download failed</string>
+    <string name="downloads_export_failed_detail">Download failed: %1$s</string>
 </resources>

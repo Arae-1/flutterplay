@@ -990,6 +990,28 @@ impl Core {
         )
     }
 
+    /// Resolve a song, album, or playlist from the library cache into signed download targets.
+    /// Platforms such as Android can stream these targets directly into `MediaStore.Downloads`.
+    pub async fn export_targets(
+        &self,
+        kind: flutterplay_offline::PinKind,
+        item_id: String,
+    ) -> Result<Vec<crate::export::ExportTarget>, CoreError> {
+        let server = self.server()?;
+        self.on_runtime(async move {
+            let api = Arc::clone(&server.subsonic);
+            server
+                .library
+                .run(move |store| {
+                    Ok(crate::export::build_export_targets(
+                        store, &api, kind, &item_id,
+                    ))
+                })
+                .await?
+        })
+        .await
+    }
+
     pub async fn cover_art_file(&self, cover_art_id: String, size: i32) -> Option<String> {
         let server = self.current_server()?;
         self.on_runtime(async move {

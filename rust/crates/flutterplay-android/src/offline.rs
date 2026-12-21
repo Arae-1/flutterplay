@@ -3,12 +3,36 @@
 //! The core sends more than the UI needs. This module keeps what the screens use (OFFLINE_DESIGN.md section 12).
 
 use flutterplay_core::{
-    DownloadsState, FileProgress, OfflineKind, OfflineState, PinError, PinKind, StopReason,
-    StoredOfflineSettings,
+    DownloadsState, ExportTarget, FileProgress, OfflineKind, OfflineState, PinError, PinKind,
+    StopReason, StoredOfflineSettings,
 };
 use flutterplay_offline::{
     FileState, MoveProgress, NeededSong, OfflinePin, RootProblem, StorageMoveError,
 };
+
+/// One audio file resolved for export into `MediaStore.Downloads`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct ExportTargetView {
+    pub song_id: String,
+    pub url: String,
+    pub fallback_url: String,
+    pub relative_dir: String,
+    pub file_name: String,
+    pub mime_type: String,
+}
+
+impl From<ExportTarget> for ExportTargetView {
+    fn from(target: ExportTarget) -> Self {
+        Self {
+            song_id: target.song_id,
+            url: target.url,
+            fallback_url: target.fallback_url,
+            relative_dir: target.relative_dir,
+            file_name: target.file_name,
+            mime_type: target.mime_type,
+        }
+    }
+}
 
 /// What a pin holds. The names are the same as the ones of the core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]

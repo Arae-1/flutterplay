@@ -171,6 +171,14 @@ impl SubsonicClient {
         self.request_url("stream", &parameters)
     }
 
+    /// The signed URL that downloads the original file of a song.
+    /// The URL holds the login token. Do not log it.
+    pub fn download_url(&self, song_id: &str) -> ApiResult<Url> {
+        let mut parameters = Query::new();
+        parameters.add("id", song_id);
+        self.request_url("download", &parameters)
+    }
+
     /// Send the request now, and return the future of the checked answer object.
     fn send(
         &self,
@@ -695,5 +703,56 @@ impl SubsonicClient {
         let mut parameters = Query::new();
         parameters.add("id", id);
         self.send_action("deleteInternetRadioStation", &parameters)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::transport::{
+        ApiTransport, BoxFuture, HttpResponse, HttpTransport, TransportError, TransportErrorKind,
+    };
+    use std::collections::HashMap;
+
+    struct DummyTransport;
+
+    impl HttpTransport for DummyTransport {
+        fn send(&self, _request: HttpRequest) -> BoxFuture<Result<HttpResponse, TransportError>> {
+            Box::pin(async {
+                Err(TransportError {
+                    kind: TransportErrorKind::Network,
+                    text: "unused".to_owned(),
+                    code: network_code::PROTOCOL_UNKNOWN,
+                    url: None,
+                })
+            })
+        }
+    }
+
+    #[test]
+    fn download_url_uses_rest_download_with_id_and_auth() {
+        let profile = ServerProfile {
+            base_url: "https://music.example.com/navidrome".to_owned(),
+            user_name: "alice".to_owned(),
+            ..ServerProfile::default()
+        };
+        let transport = ApiTransport::new(Arc::new(DummyTransport));
+        let client = SubsonicClient::new(profile, "secret", transport);
+
+        let url = client.download_url("song-42").expect("download_url");
+        assert_eq!(url.scheme(), "https");
+        assert_eq!(url.host_str(), Some("music.example.com"));
+        assert_eq!(url.path(), "/navidrome/rest/download");
+
+        let params: HashMap<String, String> = url.query_pairs().into_owned().collect();
+        assert_eq!(params.get("id").map(String::as_str), Some("song-42"));
+        assert_eq!(params.get("u").map(String::as_str), Some("alice"));
+        assert_eq!(params.get("v").map(String::as_str), Some(API_VERSION));
+        assert_eq!(params.get("c").map(String::as_str), Some(CLIENT_NAME));
+        assert_eq!(params.get("f").map(String::as_str), Some("json"));
+        let salt = params.get("s").expect("salt");
+        assert!(!salt.is_empty());
+        let token = params.get("t").expect("token");
+        assert_eq!(token, &make_token("secret", salt));
     }
 }

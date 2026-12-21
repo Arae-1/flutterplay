@@ -9,6 +9,7 @@ mod core;
 #[cfg(test)]
 mod core_tests;
 mod covers;
+mod export;
 mod group_control;
 #[cfg(test)]
 mod group_sim;
@@ -34,6 +35,10 @@ mod types;
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub use core::{Core, UpdateStream, is_plain_http, is_valid_address};
+pub use export::{
+    ExportOutcome, ExportTarget, build_export_targets, mime_type_for_suffix, run_export,
+    sanitize_segment,
+};
 pub use flutterplay_offline::OfflinePin;
 pub use flutterplay_platform::{AudioDeviceInfo, AudioOutputSettings};
 pub use flutterplay_playback::TrackerClock;

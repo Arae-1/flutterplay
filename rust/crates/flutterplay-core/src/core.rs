@@ -513,12 +513,17 @@ impl Core {
             }
             group
         });
+        let export_downloader = ReqwestDownloader::new(handle.clone(), confirmed_origins.clone())
+            .ok()
+            .map(Arc::new);
         let mut actor = Actor {
             commands: commands.clone(),
             updates,
             handle: handle.clone(),
             data_dir: platform.paths.data_dir(),
             cache_dir: platform.paths.cache_dir(),
+            download_dir: platform.paths.download_dir(),
+            export_downloader,
             secrets: platform.secrets,
             transport,
             confirmed_origins,
@@ -1111,6 +1116,11 @@ enum Msg {
         epoch: u64,
         export: PlaylistExport,
     },
+    /// The result of `Command::ExportToDownloads`.
+    ExportDone {
+        epoch: u64,
+        outcome: crate::export::ExportOutcome,
+    },
     /// The server refused a mark. The failure holds the value from before.
     MarkFailed {
         epoch: u64,
@@ -1374,6 +1384,8 @@ struct Actor {
     handle: Handle,
     data_dir: String,
     cache_dir: String,
+    download_dir: String,
+    export_downloader: Option<Arc<ReqwestDownloader>>,
     secrets: Arc<dyn SecretStore>,
     transport: Result<Arc<ApiTransport>, CoreError>,
     /// The http origins that a redirect may reach. It follows the profile of the open session.
@@ -2926,6 +2938,9 @@ impl Actor {
             Msg::PlaylistExported { epoch, export } if epoch == self.epoch => {
                 self.send(Update::PlaylistExport(export));
             }
+            Msg::ExportDone { epoch, outcome } if epoch == self.epoch => {
+                self.send(Update::ExportDone(outcome));
+            }
             Msg::PlaylistDone { epoch, answer } if epoch == self.epoch => {
                 if answer.touched {
                     self.library_changed();
@@ -3503,6 +3518,7 @@ impl Actor {
                 self.playlist_create(&name, public, song_ids);
             }
             Command::PlaylistExport { id, file } => self.playlist_export(id, file),
+            Command::ExportToDownloads { kind, item_id } => self.export_to_downloads(kind, item_id),
             Command::DeleteRadioStation { id } => self.delete_radio_station(id),
             Command::PlayBookmark { song, position_ms } => self.play_bookmark(*song, position_ms),
             Command::PlaySimilar { id, seed } => self.play_similar(id, seed),
@@ -4747,6 +4763,93 @@ impl Actor {
                 },
             };
             let _ = commands.send(Msg::PlaylistExported { epoch, export });
+        });
+    }
+
+    fn export_to_downloads(&self, kind: PinKind, item_id: String) {
+        let (commands, epoch) = (self.commands.clone(), self.epoch);
+        let download_dir = self.download_dir.clone();
+        if item_id.is_empty() {
+            let _ = commands.send(Msg::ExportDone {
+                epoch,
+                outcome: crate::export::ExportOutcome {
+                    saved: 0,
+                    failed: 1,
+                    destination: download_dir,
+                    first_error: "item id is empty".to_owned(),
+                },
+            });
+            return;
+        }
+        let Some(server) = self.server.as_ref() else {
+            let _ = commands.send(Msg::ExportDone {
+                epoch,
+                outcome: crate::export::ExportOutcome {
+                    saved: 0,
+                    failed: 1,
+                    destination: download_dir,
+                    first_error: "not connected to a server".to_owned(),
+                },
+            });
+            return;
+        };
+        let Some(library) = server.library.clone() else {
+            let _ = commands.send(Msg::ExportDone {
+                epoch,
+                outcome: crate::export::ExportOutcome {
+                    saved: 0,
+                    failed: 1,
+                    destination: download_dir,
+                    first_error: "library is not open".to_owned(),
+                },
+            });
+            return;
+        };
+        let Some(downloader) = self.export_downloader.clone() else {
+            let _ = commands.send(Msg::ExportDone {
+                epoch,
+                outcome: crate::export::ExportOutcome {
+                    saved: 0,
+                    failed: 1,
+                    destination: download_dir,
+                    first_error: "downloader is unavailable".to_owned(),
+                },
+            });
+            return;
+        };
+        let api = Arc::clone(&server.subsonic);
+        let handle = self.handle.clone();
+        self.handle.spawn(async move {
+            let targets = library
+                .run(move |store| {
+                    Ok(crate::export::build_export_targets(
+                        store, &api, kind, &item_id,
+                    ))
+                })
+                .await
+                .and_then(|res| res);
+            let outcome = match targets {
+                Err(err) => crate::export::ExportOutcome {
+                    saved: 0,
+                    failed: 1,
+                    destination: download_dir,
+                    first_error: err.detail,
+                },
+                Ok(targets) => {
+                    let dl: Arc<dyn flutterplay_platform::Downloader> = downloader;
+                    let dir = std::path::PathBuf::from(download_dir.clone());
+                    handle
+                        .spawn_blocking(move || crate::export::run_export(targets, &dir, dl.as_ref()))
+                        .await
+                        .unwrap_or_else(|err| crate::export::ExportOutcome {
+                            saved: 0,
+                            failed: 1,
+                            destination: download_dir,
+                            first_error: err.to_string(),
+                        })
+                }
+            };
+            let _ = commands.send(Msg::ExportDone { epoch, outcome });
         });
     }
 

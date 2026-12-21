@@ -45,11 +45,13 @@ import local.arae.flutterplay.ui.common.emptyText
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import local.arae.flutterplay.ui.common.ListTag
 import local.arae.flutterplay.core.ListFilter
+import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.core.PinKindView
 import local.arae.flutterplay.core.PlaylistExportView
 import local.arae.flutterplay.core.PlaylistRow
 import local.arae.flutterplay.core.SongRow
 import local.arae.flutterplay.data.CoreSession
+import local.arae.flutterplay.data.DeviceDownloader
 import local.arae.flutterplay.ui.common.ConfirmDialog
 import local.arae.flutterplay.ui.common.DragHandle
 import local.arae.flutterplay.ui.common.ListLoading
@@ -165,6 +167,7 @@ fun PlaylistDetailScreen(
     val tracksEditable = owned && (playlist?.isTracksEditable == true)
     val core = LocalCore.current
     val context = LocalContext.current
+    val offline by core.offline.collectAsStateWithLifecycle()
     val actions = LocalPlaybackActions.current
     val songs = model.songs
     val state = rememberLazyListState()
@@ -225,7 +228,9 @@ fun PlaylistDetailScreen(
                         owned = owned,
                         isSmart = isSmart,
                         public = playlist.isPublic,
+                        canSaveToDownloads = offline.kind == OfflineKindView.ONLINE,
                         onAddToPlaylist = { actions.pickListPlaylist(ListFilter(playlistId = model.id)) },
+                        onSaveToDownloads = { DeviceDownloader.saveToDownloads(context, core, PinKindView.PLAYLIST, model.id) },
                         onShare = {
                             awaitingExport = true
                             model.exportCode()
@@ -406,7 +411,9 @@ private fun PlaylistMenu(
     owned: Boolean,
     isSmart: Boolean,
     public: Boolean,
+    canSaveToDownloads: Boolean,
     onAddToPlaylist: () -> Unit,
+    onSaveToDownloads: () -> Unit,
     onShare: () -> Unit,
     onEditRules: () -> Unit,
     onRename: () -> Unit,
@@ -423,6 +430,7 @@ private fun PlaylistMenu(
             onDismiss = { expanded = false },
             entries = buildList {
                 add(MenuEntry(stringResource(R.string.song_add_to_playlist), onClick = onAddToPlaylist))
+                add(MenuEntry(stringResource(R.string.action_save_to_downloads), onClick = onSaveToDownloads, enabled = canSaveToDownloads))
                 add(MenuEntry(stringResource(R.string.share_playlist), onClick = onShare))
                 if (owned) {
                     if (isSmart) {

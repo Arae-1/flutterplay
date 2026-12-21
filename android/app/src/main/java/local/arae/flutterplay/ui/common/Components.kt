@@ -43,6 +43,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -57,10 +58,12 @@ import local.arae.flutterplay.core.GroupModeView
 import local.arae.flutterplay.core.GroupRoleView
 import local.arae.flutterplay.data.AppSettings
 import local.arae.flutterplay.data.CoreSession
+import local.arae.flutterplay.data.DeviceDownloader
 import local.arae.flutterplay.data.StreamQuality
 import local.arae.flutterplay.data.pinDimmed
 import local.arae.flutterplay.core.AlbumRow
 import local.arae.flutterplay.core.MarkKind
+import local.arae.flutterplay.core.OfflineKindView
 import local.arae.flutterplay.core.PinKindView
 import local.arae.flutterplay.core.SongRow
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
@@ -428,6 +431,7 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
     var expanded by remember { mutableStateOf(false) }
     var detailsOpen by remember { mutableStateOf(false) }
     val core = LocalCore.current
+    val context = LocalContext.current
     Box(modifier = modifier) {
         IconButton(onClick = { expanded = true }, shapes = IconButtonDefaults.shapes()) {
             Icon(
@@ -471,6 +475,11 @@ fun SongMenu(song: SongRow, onGoToArtist: () -> Unit, modifier: Modifier = Modif
                         selected = pinned,
                         dimmed = pinDimmed(offline.kind, pinned),
                         icon = { Icon(painterResource(R.drawable.ic_check), contentDescription = null) },
+                    ),
+                    MenuEntry(
+                        stringResource(R.string.action_save_to_downloads),
+                        onClick = { DeviceDownloader.saveToDownloads(context, core, PinKindView.SONG, song.id) },
+                        enabled = offline.kind == OfflineKindView.ONLINE,
                     ),
                     MenuEntry(stringResource(R.string.song_details), onClick = { detailsOpen = true }),
                 ) + extraEntries,

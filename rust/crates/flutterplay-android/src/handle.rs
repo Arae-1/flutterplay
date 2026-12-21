@@ -29,7 +29,7 @@ use crate::library::{
 use crate::lyrics::{LyricsView, request_of};
 use crate::notices::notice_of_update;
 use crate::offline::{
-    DownloadsView, OfflineSettingsView, OfflineView, PinKindView, PinRow,
+    DownloadsView, ExportTargetView, OfflineSettingsView, OfflineView, PinKindView, PinRow,
     SongStateRow, StorageMoveFinishedView,
 };
 use crate::playback::{
@@ -777,6 +777,16 @@ impl CoreHandle {
             kind: kind.into(),
             item_id,
         });
+    }
+
+    /// Resolve a song, an album, or a playlist into signed download targets for `MediaStore.Downloads`.
+    pub async fn export_targets(
+        &self,
+        kind: PinKindView,
+        item_id: String,
+    ) -> Result<Vec<ExportTargetView>, LibraryError> {
+        let targets = self.core.export_targets(kind.into(), item_id).await?;
+        Ok(targets.into_iter().map(ExportTargetView::from).collect())
     }
 
     /// Take the pin away. The core deletes the files that no other pin needs. This needs no server.
