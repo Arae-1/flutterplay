@@ -62,6 +62,7 @@ ecm_target_qml_sources(flutterplay_appqml SOURCES
     ${dir}/qml/SongMenu.qml
     ${dir}/qml/AddToPlaylistMenu.qml
     ${dir}/qml/NewPlaylistDialog.qml
+    ${dir}/qml/SmartPlaylistDialog.qml
     ${dir}/qml/AlbumGrid.qml
     ${dir}/qml/AlbumMenu.qml
     ${dir}/qml/AlbumRow.qml

@@ -116,6 +116,10 @@ ListView {
         id: newDialog
     }
 
+    SmartPlaylistDialog {
+        id: smartDialog
+    }
+
     FileDialog {
         id: saveDialog
 
@@ -155,6 +159,9 @@ ListView {
         property string playlistName
         property int songCount: 0
         property bool isPublic: false
+        property bool isSmart: false
+        property string comment
+        property string rulesJson
 
         onPlayRequested: Player.play({playlistId: playlistId})
         onShufflePlayRequested: Player.shufflePlay({playlistId: playlistId})
@@ -187,6 +194,17 @@ ListView {
         }
         QQC2.MenuSeparator {
             visible: !root.sharedOnly
+        }
+        QQC2.MenuItem {
+            objectName: "editSmartPlaylistItem"
+            visible: !root.sharedOnly && menu.isSmart
+            icon.name: "configure"
+            text: i18nc("@action:inmenu", "Edit rules…")
+            enabled: !Backend.offlineMode.offline
+            QQC2.ToolTip.text: i18nc("@info:tooltip", "Not available in offline mode")
+            QQC2.ToolTip.visible: hovered && Backend.offlineMode.offline
+            QQC2.ToolTip.delay: Kirigami.Units.toolTipDelay
+            onTriggered: smartDialog.openEdit(menu.playlistId, menu.playlistName, menu.comment, menu.isPublic, menu.rulesJson)
         }
         QQC2.MenuItem {
             objectName: "renamePlaylistItem"
@@ -235,6 +253,10 @@ ListView {
         required property string coverArtId
         required property int songCount
         required property real durationMs
+        required property bool isSmart
+        required property string comment
+        required property string rulesJson
+        required property bool isTracksEditable
 
         width: root.contentAreaWidth
         highlighted: (ListView.isCurrentItem && root.activeFocus) || (selection.revision >= 0 && selection.isSelected(index))
@@ -252,6 +274,9 @@ ListView {
             menu.playlistName = name;
             menu.songCount = songCount;
             menu.isPublic = isPublic;
+            menu.isSmart = isSmart;
+            menu.comment = comment;
+            menu.rulesJson = rulesJson;
             menu.popup();
         }
 
@@ -266,6 +291,9 @@ ListView {
                 menu.playlistName = delegate.name;
                 menu.songCount = delegate.songCount;
                 menu.isPublic = delegate.isPublic;
+                menu.isSmart = delegate.isSmart;
+                menu.comment = delegate.comment;
+                menu.rulesJson = delegate.rulesJson;
                 menu.popup();
             }
         }
@@ -283,6 +311,22 @@ ListView {
                 Layout.fillWidth: true
                 text: delegate.name
                 elide: Text.ElideRight
+            }
+            QQC2.Label {
+                objectName: "smartPlaylistBadge"
+                visible: delegate.isSmart
+                text: i18nc("@info smart playlist badge", "Smart")
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                color: Kirigami.Theme.highlightColor
+                leftPadding: Kirigami.Units.smallSpacing
+                rightPadding: Kirigami.Units.smallSpacing
+                topPadding: 1
+                bottomPadding: 1
+                background: Rectangle {
+                    radius: Kirigami.Units.cornerRadius
+                    color: Kirigami.Theme.highlightColor
+                    opacity: 0.15
+                }
             }
             QQC2.Label {
                 visible: root.contentAreaWidth >= Kirigami.Units.gridUnit * 18 && ((root.sharedOnly && delegate.owner.length > 0) || (!root.sharedOnly && delegate.isPublic))

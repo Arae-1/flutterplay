@@ -71,7 +71,7 @@ pub const ARTIST_ROLES: [&str; 8] = [
 pub const GENRE_ROLES: [&str; 3] = ["name", "songCount", "albumCount"];
 
 /// The roles of a playlist row, in the order of the properties of the C++ class `Playlist`.
-pub const PLAYLIST_ROLES: [&str; 8] = [
+pub const PLAYLIST_ROLES: [&str; 12] = [
     "id",
     "name",
     "owner",
@@ -80,6 +80,10 @@ pub const PLAYLIST_ROLES: [&str; 8] = [
     "durationMs",
     "updatedAt",
     "coverArtId",
+    "isSmart",
+    "comment",
+    "rulesJson",
+    "isTracksEditable",
 ];
 
 /// All fields of a genre under the names of the C++ class `Genre`.
@@ -104,6 +108,10 @@ pub fn playlist_fields(playlist: &Playlist) -> Vec<(&'static str, FieldValue<'_>
         ("durationMs", Long(playlist.duration_ms)),
         ("updatedAt", Text(&playlist.updated_at)),
         ("coverArtId", Text(&playlist.cover_art_id)),
+        ("isSmart", Bool(playlist.is_smart)),
+        ("comment", Text(&playlist.comment)),
+        ("rulesJson", Text(&playlist.rules_json)),
+        ("isTracksEditable", Bool(playlist.is_tracks_editable())),
     ]
 }
 

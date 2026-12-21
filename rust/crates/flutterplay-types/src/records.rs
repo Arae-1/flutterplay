@@ -180,12 +180,20 @@ pub struct Playlist {
     pub duration_ms: i64,
     pub updated_at: String,
     pub cover_art_id: String,
+    pub is_smart: bool,
+    pub comment: String,
+    pub rules_json: String,
 }
 
 impl Playlist {
     /// True when the user owns the playlist. A playlist without an owner counts as owned.
     pub fn is_owned_by(&self, user_name: &str) -> bool {
         self.owner.is_empty() || self.owner == user_name
+    }
+
+    /// True when the tracks of the playlist can be edited directly. Smart playlists are edited through their rules.
+    pub fn is_tracks_editable(&self) -> bool {
+        !self.is_smart
     }
 }
 

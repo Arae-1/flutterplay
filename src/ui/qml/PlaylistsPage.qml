@@ -29,6 +29,14 @@ Kirigami.Page {
             onTriggered: newPlaylistDialog.openEmpty()
         },
         Kirigami.Action {
+            objectName: "newSmartPlaylistAction"
+            icon.name: "view-filter"
+            text: i18nc("@action:button", "New smart playlist…")
+            enabled: !Backend.offlineMode.offline
+            tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
+            onTriggered: smartPlaylistDialog.openCreate()
+        },
+        Kirigami.Action {
             objectName: "importPlaylistAction"
             icon.name: "document-open"
             text: i18nc("@action:button", "Load code or file…")
@@ -41,6 +49,10 @@ Kirigami.Page {
 
     NewPlaylistDialog {
         id: newPlaylistDialog
+    }
+
+    SmartPlaylistDialog {
+        id: smartPlaylistDialog
     }
 
     QueueImportDialog {

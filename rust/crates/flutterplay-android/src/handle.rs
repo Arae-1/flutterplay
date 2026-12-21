@@ -628,6 +628,40 @@ impl CoreHandle {
         });
     }
 
+    /// Create a Navidrome smart playlist with the given criteria rules JSON.
+    pub fn create_smart_playlist(
+        &self,
+        name: String,
+        comment: String,
+        public: bool,
+        rules_json: String,
+    ) {
+        self.core.send(Command::SmartPlaylistCreate {
+            name,
+            comment,
+            public,
+            rules_json,
+        });
+    }
+
+    /// Update a Navidrome smart playlist's metadata and criteria rules JSON.
+    pub fn update_smart_playlist(
+        &self,
+        id: String,
+        name: String,
+        comment: String,
+        public: bool,
+        rules_json: String,
+    ) {
+        self.core.send(Command::SmartPlaylistUpdate {
+            id,
+            name,
+            comment,
+            public,
+            rules_json,
+        });
+    }
+
     /// Rename a playlist of the user. The core trims the name. An empty name does nothing.
     pub fn playlist_rename(&self, playlist_id: String, name: String) {
         self.core.send(Command::PlaylistRename {

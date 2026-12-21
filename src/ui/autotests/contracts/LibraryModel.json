@@ -127,12 +127,16 @@
             "songCount": 257
         },
         "playlist": {
+            "comment": 265,
             "coverArtId": 263,
             "durationMs": 261,
             "id": 256,
             "isPublic": 259,
+            "isSmart": 264,
+            "isTracksEditable": 267,
             "name": 257,
             "owner": 258,
+            "rulesJson": 266,
             "songCount": 260,
             "updatedAt": 262
         },

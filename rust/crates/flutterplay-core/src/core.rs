@@ -3477,6 +3477,19 @@ impl Actor {
             Command::PlaylistRemoveAt { id, row } => self.playlist_remove_at(id, row),
             Command::PlaylistMove { id, from, to } => self.playlist_move(id, from, to),
             Command::PlaylistDelete { id } => self.playlist_delete(id),
+            Command::SmartPlaylistCreate {
+                name,
+                comment,
+                public,
+                rules_json,
+            } => self.playlist_smart_create(&name, comment, public, rules_json),
+            Command::SmartPlaylistUpdate {
+                id,
+                name,
+                comment,
+                public,
+                rules_json,
+            } => self.playlist_smart_update(id, &name, comment, public, rules_json),
             Command::PlaylistCreateFromQueue { name, public } => {
                 let song_ids = self
                     .controller
@@ -4745,6 +4758,52 @@ impl Actor {
             return;
         };
         self.playlist_spawn(playlist_writes::delete(writer, id));
+    }
+
+    fn playlist_smart_create(
+        &self,
+        name: &str,
+        comment: String,
+        public: bool,
+        rules_json: String,
+    ) {
+        let name = name.trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        let Some(native) = self.server.as_ref().map(|server| Arc::clone(&server.native)) else {
+            return;
+        };
+        let user_name = self.playlist_user_name();
+        self.playlist_spawn(playlist_writes::create_smart_playlist(
+            writer, native, user_name, name, comment, public, rules_json,
+        ));
+    }
+
+    fn playlist_smart_update(
+        &self,
+        id: String,
+        name: &str,
+        comment: String,
+        public: bool,
+        rules_json: String,
+    ) {
+        let name = name.trim().to_owned();
+        if id.is_empty() || name.is_empty() {
+            return;
+        }
+        let Some(writer) = self.playlist_writer() else {
+            return;
+        };
+        let Some(native) = self.server.as_ref().map(|server| Arc::clone(&server.native)) else {
+            return;
+        };
+        self.playlist_spawn(playlist_writes::update_smart_playlist(
+            writer, native, id, name, comment, public, rules_json,
+        ));
     }
 
     fn create_radio_station(&self, name: &str, stream_url: &str, home_page_url: &str) {

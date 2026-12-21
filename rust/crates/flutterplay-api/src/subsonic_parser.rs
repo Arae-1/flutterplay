@@ -204,6 +204,7 @@ pub fn parse_playlist(object: &Object) -> Playlist {
         duration_ms: seconds_to_ms(object, "duration"),
         updated_at: text(object, "changed"),
         cover_art_id: text(object, "coverArt"),
+        ..Playlist::default()
     }
 }
 

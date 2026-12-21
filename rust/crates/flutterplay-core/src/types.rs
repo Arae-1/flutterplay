@@ -598,6 +598,11 @@ pub enum PlaylistEvent {
         id: String,
         name: String,
     },
+    /// A smart playlist's metadata or rules were updated on the server.
+    SmartUpdated {
+        id: String,
+        name: String,
+    },
 }
 
 /// The value of a mark: a time stamp text for a star, a number for a rating.
@@ -1197,6 +1202,21 @@ pub enum Command {
     /// Delete a playlist on the server and in the cache.
     PlaylistDelete {
         id: String,
+    },
+    /// Create a Navidrome smart playlist via the native API.
+    SmartPlaylistCreate {
+        name: String,
+        comment: String,
+        public: bool,
+        rules_json: String,
+    },
+    /// Update a Navidrome smart playlist via the native API.
+    SmartPlaylistUpdate {
+        id: String,
+        name: String,
+        comment: String,
+        public: bool,
+        rules_json: String,
     },
     /// Create a playlist with the songs of the play queue, as `PlaylistCreate` does.
     PlaylistCreateFromQueue {

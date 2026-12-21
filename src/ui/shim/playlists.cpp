@@ -50,6 +50,11 @@ QString playlistRenamedText(const QString &name)
     return i18nc("@info", "Renamed playlist to “%1”.", name);
 }
 
+QString smartPlaylistUpdatedText(const QString &name)
+{
+    return i18nc("@info", "Updated smart playlist “%1”.", name);
+}
+
 QString playlistSharedText()
 {
     return i18nc("@info", "Playlist is now shared.");

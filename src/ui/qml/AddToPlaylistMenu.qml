@@ -13,6 +13,7 @@ QQC2.Menu {
     property string listKind: ""
     property var listIds: []
     readonly property bool isRadio: root.song !== undefined && root.song !== null && root.song.radio === true
+    readonly property var editablePlaylists: Playlists.ownedPlaylists.filter(p => p.isSmart !== true)
 
     objectName: "addToPlaylistMenu"
     title: i18nc("@title:menu", "Add to playlist")
@@ -29,11 +30,11 @@ QQC2.Menu {
     }
 
     QQC2.MenuSeparator {
-        visible: Playlists.ownedCount > 0
+        visible: root.editablePlaylists.length > 0
     }
 
     Repeater {
-        model: Playlists.ownedPlaylists
+        model: root.editablePlaylists
 
         QQC2.MenuItem {
             required property var modelData

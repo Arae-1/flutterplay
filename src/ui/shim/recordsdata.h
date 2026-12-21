@@ -191,6 +191,10 @@ struct Playlist {
     Q_PROPERTY(qint64 durationMs MEMBER durationMs)
     Q_PROPERTY(QString updatedAt MEMBER updatedAt)
     Q_PROPERTY(QString coverArtId MEMBER coverArtId)
+    Q_PROPERTY(bool isSmart MEMBER isSmart)
+    Q_PROPERTY(QString comment MEMBER comment)
+    Q_PROPERTY(QString rulesJson MEMBER rulesJson)
+    Q_PROPERTY(bool isTracksEditable READ isTracksEditable)
 
 public:
     QString id;
@@ -201,6 +205,14 @@ public:
     qint64 durationMs = 0;
     QString updatedAt;
     QString coverArtId;
+    bool isSmart = false;
+    QString comment;
+    QString rulesJson;
+
+    bool isTracksEditable() const
+    {
+        return !isSmart;
+    }
 };
 
 /// An album with its songs, as getAlbum returns it.

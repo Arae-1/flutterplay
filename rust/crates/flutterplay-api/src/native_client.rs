@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use url::Url;
 
 use crate::query::Query;
-use crate::transport::{ApiTransport, BoxFuture, Gate, HttpRequest, HttpResponse, append_path};
+use crate::transport::{
+    ApiTransport, BoxFuture, Gate, HttpRequest, HttpResponse, Method, append_path,
+};
 
 /// The header carries the JWT with the prefix "Bearer " in a request.
 /// An answer carries the refreshed JWT without the prefix. The names of headers have no case.
@@ -142,39 +144,47 @@ impl Inner {
         Ok(url)
     }
 
-    /// Send the request of a list now, with the token that the client holds.
-    fn send_list(&self, request: &NativeListRequest) -> BoxFuture<ApiResult<HttpResponse>> {
-        match self.list_url(request) {
+    /// Build a URL for a relative API path (for example `"api/playlist"`).
+    fn api_url(&self, path: &str) -> ApiResult<Url> {
+        let base = self.base_url()?;
+        Ok(append_path(&base, path.trim_start_matches('/')))
+    }
+
+    /// Build an HTTP request with the current bearer token attached.
+    fn build_request(&self, method: Method, url: Url, body: Option<Vec<u8>>) -> HttpRequest {
+        let request = match method {
+            Method::Get => HttpRequest::get(url, None),
+            Method::Post => HttpRequest::post_json(url, body.unwrap_or_default(), None),
+            Method::Put => HttpRequest::put_json(url, body.unwrap_or_default(), None),
+            Method::Delete => HttpRequest::delete(url, None),
+        };
+        request.with_header(
+            AUTHORIZATION_HEADER,
+            format!("{BEARER_PREFIX}{}", self.token()),
+        )
+    }
+
+    /// Send an authorized request now, with the token that the client holds.
+    fn send_authorized(
+        &self,
+        method: Method,
+        url: &ApiResult<Url>,
+        body: Option<&[u8]>,
+    ) -> BoxFuture<ApiResult<HttpResponse>> {
+        match url {
             Ok(url) => {
-                let request = HttpRequest::get(url, None).with_header(
-                    AUTHORIZATION_HEADER,
-                    format!("{BEARER_PREFIX}{}", self.token()),
-                );
+                let request = self.build_request(method, url.clone(), body.map(|b| b.to_vec()));
                 Box::pin(self.transport.fetch_api(request, Gate::Respect))
             }
-            Err(error) => Box::pin(async move { Err(error) }),
+            Err(error) => {
+                let error = error.clone();
+                Box::pin(async move { Err(error) })
+            }
         }
     }
 
-    /// Read the answer of a list. When the server refuses the token and `may_login_again` is true, log in once and ask again.
-    async fn finish_list(
-        self: Arc<Self>,
-        request: NativeListRequest,
-        mut may_login_again: bool,
-        mut pending: BoxFuture<ApiResult<HttpResponse>>,
-    ) -> ApiResult<NativePage> {
-        let response = loop {
-            match pending.await {
-                Err(error) if error.kind == ErrorKind::Auth && may_login_again => {
-                    self.set_token(String::new());
-                    self.login().await?;
-                    pending = self.send_list(&request);
-                    may_login_again = false;
-                }
-                Err(error) => return Err(error),
-                Ok(response) => break response,
-            }
-        };
+    /// Apply passive token refresh from an answer header.
+    fn refresh_token(&self, response: &HttpResponse) {
         if let Some(refreshed) = response
             .header(AUTHORIZATION_HEADER)
             .filter(|value| !value.is_empty())
@@ -182,29 +192,76 @@ impl Inner {
             let token = refreshed.strip_prefix(BEARER_PREFIX).unwrap_or(refreshed);
             self.set_token(token.trim().to_owned());
         }
-        let items = match serde_json::from_slice::<Value>(&response.body) {
-            Ok(Value::Array(items)) => items,
-            Ok(_) => {
-                return Err(ApiError::new(
-                    ErrorKind::Parse,
-                    "The answer is not a JSON array (no error occurred).",
-                    0,
-                ));
-            }
-            Err(error) => {
-                return Err(ApiError::new(
-                    ErrorKind::Parse,
-                    format!("The answer is not a JSON array ({error})."),
-                    0,
-                ));
+    }
+
+    /// Read the answer of an authorized request. When the server refuses the token and `may_login_again` is true, log in once and ask again.
+    async fn finish_authorized(
+        self: Arc<Self>,
+        method: Method,
+        url: ApiResult<Url>,
+        body: Option<Vec<u8>>,
+        mut may_login_again: bool,
+        mut pending: BoxFuture<ApiResult<HttpResponse>>,
+    ) -> ApiResult<HttpResponse> {
+        let response = loop {
+            match pending.await {
+                Err(error) if error.kind == ErrorKind::Auth && may_login_again => {
+                    self.set_token(String::new());
+                    self.login().await?;
+                    pending = self.send_authorized(method, &url, body.as_deref());
+                    may_login_again = false;
+                }
+                Err(error) => return Err(error),
+                Ok(response) => break response,
             }
         };
-        let total_count = response
-            .header(TOTAL_COUNT_HEADER)
-            .and_then(|value| value.trim().parse::<i32>().ok())
-            .unwrap_or(-1);
-        Ok(NativePage { items, total_count })
+        self.refresh_token(&response);
+        Ok(response)
     }
+
+    /// Execute an authorized request, logging in first if there is no token and re-logging in once on 401.
+    fn execute_authorized(
+        self: &Arc<Self>,
+        method: Method,
+        url: ApiResult<Url>,
+        body: Option<Vec<u8>>,
+    ) -> impl Future<Output = ApiResult<HttpResponse>> + Send + use<> {
+        let inner = Arc::clone(self);
+        // The first request goes out now. The login comes first when the client holds no token.
+        let first: BoxFuture<ApiResult<Option<BoxFuture<ApiResult<HttpResponse>>>>> =
+            if !self.token().is_empty() {
+                let pending = inner.send_authorized(method, &url, body.as_deref());
+                Box::pin(async move { Ok(Some(pending)) })
+            } else {
+                let login = inner.login();
+                Box::pin(async move { login.await.map(|_| None) })
+            };
+        async move {
+            match first.await? {
+                Some(pending) => {
+                    inner
+                        .finish_authorized(method, url, body, true, pending)
+                        .await
+                }
+                None => {
+                    let pending = inner.send_authorized(method, &url, body.as_deref());
+                    inner
+                        .finish_authorized(method, url, body, false, pending)
+                        .await
+                }
+            }
+        }
+    }
+}
+
+fn parse_json_value(response: &HttpResponse) -> ApiResult<Value> {
+    serde_json::from_slice::<Value>(&response.body).map_err(|error| {
+        ApiError::new(
+            ErrorKind::Parse,
+            format!("The answer is not valid JSON ({error})."),
+            0,
+        )
+    })
 }
 
 /// Client for the Navidrome native API.
@@ -262,25 +319,86 @@ impl NativeClient {
         &self,
         request: &NativeListRequest,
     ) -> impl Future<Output = ApiResult<NativePage>> + Send + use<> {
-        let inner = Arc::clone(&self.inner);
-        let request = request.clone();
-        // The first request goes out now. The login comes first when the client holds no token.
-        let first: BoxFuture<ApiResult<Option<BoxFuture<ApiResult<HttpResponse>>>>> =
-            if self.is_logged_in() {
-                let pending = inner.send_list(&request);
-                Box::pin(async move { Ok(Some(pending)) })
-            } else {
-                let login = inner.login();
-                Box::pin(async move { login.await.map(|_| None) })
-            };
+        let url = self.inner.list_url(request);
+        let call = self.inner.execute_authorized(Method::Get, url, None);
         async move {
-            match first.await? {
-                Some(pending) => inner.finish_list(request, true, pending).await,
-                None => {
-                    let pending = inner.send_list(&request);
-                    inner.finish_list(request, false, pending).await
+            let response = call.await?;
+            let items = match serde_json::from_slice::<Value>(&response.body) {
+                Ok(Value::Array(items)) => items,
+                Ok(_) => {
+                    return Err(ApiError::new(
+                        ErrorKind::Parse,
+                        "The answer is not a JSON array (no error occurred).",
+                        0,
+                    ));
                 }
-            }
+                Err(error) => {
+                    return Err(ApiError::new(
+                        ErrorKind::Parse,
+                        format!("The answer is not a JSON array ({error})."),
+                        0,
+                    ));
+                }
+            };
+            let total_count = response
+                .header(TOTAL_COUNT_HEADER)
+                .and_then(|value| value.trim().parse::<i32>().ok())
+                .unwrap_or(-1);
+            Ok(NativePage { items, total_count })
+        }
+    }
+
+    /// Send an authorized `GET` request and parse the JSON response.
+    pub fn get_json(&self, path: &str) -> impl Future<Output = ApiResult<Value>> + Send + use<> {
+        let url = self.inner.api_url(path);
+        let call = self.inner.execute_authorized(Method::Get, url, None);
+        async move {
+            let response = call.await?;
+            parse_json_value(&response)
+        }
+    }
+
+    /// Send an authorized `POST` request with a JSON body and parse the JSON response.
+    pub fn post_json(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> impl Future<Output = ApiResult<Value>> + Send + use<> {
+        let url = self.inner.api_url(path);
+        let encoded = serde_json::to_vec(body).unwrap_or_default();
+        let call = self
+            .inner
+            .execute_authorized(Method::Post, url, Some(encoded));
+        async move {
+            let response = call.await?;
+            parse_json_value(&response)
+        }
+    }
+
+    /// Send an authorized `PUT` request with a JSON body and parse the JSON response.
+    pub fn put_json(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> impl Future<Output = ApiResult<Value>> + Send + use<> {
+        let url = self.inner.api_url(path);
+        let encoded = serde_json::to_vec(body).unwrap_or_default();
+        let call = self
+            .inner
+            .execute_authorized(Method::Put, url, Some(encoded));
+        async move {
+            let response = call.await?;
+            parse_json_value(&response)
+        }
+    }
+
+    /// Send an authorized `DELETE` request.
+    pub fn delete(&self, path: &str) -> impl Future<Output = ApiResult<()>> + Send + use<> {
+        let url = self.inner.api_url(path);
+        let call = self.inner.execute_authorized(Method::Delete, url, None);
+        async move {
+            call.await?;
+            Ok(())
         }
     }
 }

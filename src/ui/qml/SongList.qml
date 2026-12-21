@@ -23,7 +23,7 @@ ListView {
     property sortSpec sort
     // The changes of a playlist need the server.
     // The rows of a playlist show the positions of the playlist only in its own order. In another order a row is not a position.
-    readonly property bool editablePlaylist: playlistId.length > 0 && !Backend.offlineMode.offline && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
+    readonly property bool editablePlaylist: playlistId.length > 0 && !Backend.offlineMode.offline && (Playlists.revision >= 0) && Playlists.isOwned(playlistId) && Playlists.isTracksEditable(playlistId)
         && sort.field === "order" && !sort.descending
 
     /// The list as Player.play() and the other functions of Player take it.

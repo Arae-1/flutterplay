@@ -13,6 +13,7 @@ pub mod htmltext;
 mod json;
 pub mod native_client;
 pub mod native_parser;
+pub mod native_playlists;
 pub mod query;
 pub mod redaction;
 #[cfg(feature = "reqwest-transport")]
@@ -23,6 +24,10 @@ pub mod subsonic_parser;
 pub mod transport;
 
 pub use native_client::{NativeClient, NativeListRequest, NativePage};
+pub use native_playlists::{
+    NativePlaylist, create_smart_playlist, delete_playlist, get_playlist, list_playlists,
+    update_smart_playlist, validate_smart_playlist_rules,
+};
 #[cfg(feature = "reqwest-transport")]
 pub use reqwest_transport::{ConfirmedOrigins, ReqwestTransport, redirect_policy};
 pub use subsonic_client::SubsonicClient;

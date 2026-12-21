@@ -18,6 +18,7 @@ QString playlistSongId(const QVariant &value);
 QString queueCodeErrorText(int code);
 QString playlistCreatedText(const QString &name);
 QString playlistRenamedText(const QString &name);
+QString smartPlaylistUpdatedText(const QString &name);
 QString playlistSharedText();
 QString playlistPrivateText();
 QString playlistDeletedText(const QString &name);

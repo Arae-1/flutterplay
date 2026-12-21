@@ -17,8 +17,7 @@ const ARTIST_COLUMNS: &str = "id, name, sort_name, album_count, cover_art_id, st
 const ALBUM_COLUMNS: &str = "id, name, sort_name, artist_id, artist_name, year, genre, song_count, duration_ms, cover_art_id, created_at, starred_at, rating";
 const SONG_COLUMNS: &str = "id, album_id, album_name, artist_id, artist_name, title, track_no, disc_no, duration_ms, year, genre, suffix, bitrate, size, path, cover_art_id, starred_at, rating, play_count, rg_track_gain, rg_album_gain, rg_track_peak, rg_album_peak, updated_at";
 const GENRE_COLUMNS: &str = "name, song_count, album_count";
-const PLAYLIST_COLUMNS: &str =
-    "id, name, owner, public, song_count, duration_ms, updated_at, cover_art_id";
+const PLAYLIST_COLUMNS: &str = "id, name, owner, public, song_count, duration_ms, updated_at, cover_art_id, is_smart, comment, rules_json";
 
 /// Ids of songs that are ready offline. The file is on disk, and a pin needs the song.
 const READY_SONGS: &str = "(SELECT song_id FROM offline_file WHERE path <> '' AND song_id IN (SELECT song_id FROM offline_pin_member))";
@@ -206,6 +205,7 @@ fn genre_from_row(row: &Row<'_>) -> rusqlite::Result<Genre> {
 
 fn playlist_from_row(row: &Row<'_>) -> rusqlite::Result<Playlist> {
     let public_int: i32 = row.get(3)?;
+    let smart_int: i32 = row.get(8)?;
     Ok(Playlist {
         id: text_col(row, 0)?,
         name: text_col(row, 1)?,
@@ -215,6 +215,9 @@ fn playlist_from_row(row: &Row<'_>) -> rusqlite::Result<Playlist> {
         duration_ms: row.get(5)?,
         updated_at: text_col(row, 6)?,
         cover_art_id: text_col(row, 7)?,
+        is_smart: smart_int != 0,
+        comment: text_col(row, 9)?,
+        rules_json: text_col(row, 10)?,
     })
 }
 
@@ -1014,11 +1017,12 @@ impl LibraryStore {
                 }
             }
             let mut stmt = tx.prepare(
-                "INSERT INTO playlist(id, name, sort_key, owner, public, song_count, duration_ms, updated_at, cover_art_id) \
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+                "INSERT INTO playlist(id, name, sort_key, owner, public, song_count, duration_ms, updated_at, cover_art_id, is_smart, comment, rules_json) \
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
                  ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_key = excluded.sort_key, owner = excluded.owner, \
                  public = excluded.public, song_count = excluded.song_count, duration_ms = excluded.duration_ms, \
-                 updated_at = excluded.updated_at, cover_art_id = excluded.cover_art_id",
+                 updated_at = excluded.updated_at, cover_art_id = excluded.cover_art_id, \
+                 is_smart = excluded.is_smart, comment = excluded.comment, rules_json = excluded.rules_json",
             )?;
             for playlist in playlists {
                 stmt.execute(params![
@@ -1031,6 +1035,9 @@ impl LibraryStore {
                     playlist.duration_ms,
                     playlist.updated_at,
                     playlist.cover_art_id,
+                    if playlist.is_smart { 1i32 } else { 0i32 },
+                    playlist.comment,
+                    playlist.rules_json,
                 ])?;
             }
             Ok(())
@@ -1045,11 +1052,12 @@ impl LibraryStore {
                 Err(err) => return self.fail(err),
             };
             conn.execute(
-                "INSERT INTO playlist(id, name, sort_key, owner, public, song_count, duration_ms, updated_at, cover_art_id) \
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
+                "INSERT INTO playlist(id, name, sort_key, owner, public, song_count, duration_ms, updated_at, cover_art_id, is_smart, comment, rules_json) \
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12) \
                  ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_key = excluded.sort_key, owner = excluded.owner, \
                  public = excluded.public, song_count = excluded.song_count, duration_ms = excluded.duration_ms, \
-                 updated_at = excluded.updated_at, cover_art_id = excluded.cover_art_id",
+                 updated_at = excluded.updated_at, cover_art_id = excluded.cover_art_id, \
+                 is_smart = excluded.is_smart, comment = excluded.comment, rules_json = excluded.rules_json",
                 params![
                     playlist.id,
                     playlist.name,
@@ -1060,6 +1068,9 @@ impl LibraryStore {
                     playlist.duration_ms,
                     playlist.updated_at,
                     playlist.cover_art_id,
+                    if playlist.is_smart { 1i32 } else { 0i32 },
+                    playlist.comment,
+                    playlist.rules_json,
                 ],
             )
             .map(|_| ())

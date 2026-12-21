@@ -47,8 +47,16 @@
             "signature": "createPlaylistWithSong(QString,bool,QVariant)"
         },
         {
+            "returns": "void",
+            "signature": "createSmartPlaylist(QString,QString,bool,QString)"
+        },
+        {
             "returns": "bool",
             "signature": "isOwned(QString)"
+        },
+        {
+            "returns": "bool",
+            "signature": "isTracksEditable(QString)"
         },
         {
             "returns": "void",
@@ -77,6 +85,10 @@
         {
             "returns": "void",
             "signature": "setPublic(QString,bool)"
+        },
+        {
+            "returns": "void",
+            "signature": "updateSmartPlaylist(QString,QString,QString,bool,QString)"
         }
     ],
     "properties": [
@@ -133,6 +145,10 @@
         {
             "returns": "void",
             "signature": "playlistsChanged()"
+        },
+        {
+            "returns": "void",
+            "signature": "smartPlaylistUpdated(QString,QString)"
         }
     ]
 }

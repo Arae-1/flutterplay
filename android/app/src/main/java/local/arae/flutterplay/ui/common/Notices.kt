@@ -37,6 +37,10 @@ fun NoticeView.text(resources: Resources, itemName: String = ""): String = when 
         count.toInt(),
         name.ifEmpty { resources.getString(R.string.notice_the_playlist) },
     )
+    is NoticeView.SmartPlaylistUpdated -> resources.getString(
+        R.string.notice_smart_playlist_updated,
+        name.ifEmpty { resources.getString(R.string.notice_the_playlist) },
+    )
     is NoticeView.SongsSkipped -> resources.getQuantityString(R.plurals.notice_songs_skipped, count.toInt(), count.toInt())
     NoticeView.NoSongCanPlay -> resources.getString(R.string.notice_no_song_can_play)
     NoticeView.OfflineNotPossible -> resources.getString(R.string.notice_offline_not_possible)

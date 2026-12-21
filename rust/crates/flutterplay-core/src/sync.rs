@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The library sync (`librarysync.cpp`). It reads the server and writes the cache, one step after the other.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use flutterplay_api::{NativeClient, NativeListRequest, SubsonicClient, native_parser};
+use flutterplay_api::{
+    NativeClient, NativeListRequest, SubsonicClient, native_parser, native_playlists,
+};
 use flutterplay_store::HomeListStore;
 use flutterplay_types::{ErrorKind, Song};
 use futures_util::StreamExt;
@@ -323,7 +326,20 @@ impl LibrarySync {
     async fn sync_playlists(&self) -> Result<(), CoreError> {
         self.phase(SyncPhase::Playlists);
         self.progress(0, -1);
-        let playlists = self.subsonic.get_playlists().await?;
+        let mut playlists = self.subsonic.get_playlists().await?;
+        if let Ok(native_list) = native_playlists::list_playlists(&self.native).await {
+            let native_by_id: HashMap<String, native_playlists::NativePlaylist> = native_list
+                .into_iter()
+                .map(|item| (item.id.clone(), item))
+                .collect();
+            for playlist in &mut playlists {
+                if let Some(native) = native_by_id.get(&playlist.id) {
+                    playlist.is_smart = native.is_smart();
+                    playlist.comment = native.comment.clone();
+                    playlist.rules_json = native.rules_json();
+                }
+            }
+        }
         let ids: Vec<String> = playlists
             .iter()
             .map(|playlist| playlist.id.clone())

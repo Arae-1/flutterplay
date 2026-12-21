@@ -41,6 +41,8 @@ pub enum NoticeView {
     RatingFailed { reason: FailureReason },
     /// The server stored songs in a playlist. `name` is empty when the cache has no name.
     SongsAdded { name: String, count: u32 },
+    /// A smart playlist was updated on the server.
+    SmartPlaylistUpdated { name: String },
     /// The queue skipped songs that cannot play.
     SongsSkipped { count: u32 },
     /// No song of the request can play.
@@ -106,6 +108,9 @@ pub fn notice_of_update(update: &Update) -> Option<NoticeView> {
                 name: name.clone(),
                 count: u32::try_from(*count).unwrap_or(u32::MAX),
             })
+        }
+        Update::PlaylistDone(PlaylistEvent::SmartUpdated { name, .. }) => {
+            Some(NoticeView::SmartPlaylistUpdated { name: name.clone() })
         }
         Update::MarkFailed(failure) => Some(mark_notice(failure)),
         Update::PinFailed(failure) => {
@@ -240,6 +245,16 @@ mod tests {
             name: "Mix".to_owned(),
         });
         assert_eq!(notice_of_update(&renamed), None);
+        let smart_updated = Update::PlaylistDone(PlaylistEvent::SmartUpdated {
+            id: "sp1".to_owned(),
+            name: "Loved".to_owned(),
+        });
+        assert_eq!(
+            notice_of_update(&smart_updated),
+            Some(NoticeView::SmartPlaylistUpdated {
+                name: "Loved".to_owned(),
+            })
+        );
         assert_eq!(notice_of_update(&Update::PlayEnded), None);
     }
 

@@ -71,6 +71,7 @@ import local.arae.flutterplay.ui.common.moveActions
 import local.arae.flutterplay.ui.common.rememberRowDrag
 import local.arae.flutterplay.ui.common.targetRow
 import local.arae.flutterplay.ui.player.NameDialog
+import local.arae.flutterplay.ui.playlists.SmartPlaylistEditorDialog
 import local.arae.flutterplay.ui.common.reloadOnLibraryChange
 import local.arae.flutterplay.ui.common.rememberSyncing
 
@@ -124,6 +125,9 @@ class PlaylistDetailViewModel(private val core: CoreSession, val id: String) : V
 
     fun rename(name: String) = core.library.playlistRename(id, name)
 
+    fun updateSmart(name: String, comment: String, public: Boolean, rulesJson: String) =
+        core.library.updateSmartPlaylist(id, name, comment, public, rulesJson)
+
     fun setPublic(public: Boolean) = core.library.playlistSetPublic(id, public)
 
     fun delete() = core.library.playlistDelete(id)
@@ -147,7 +151,7 @@ object PlaylistTags {
 }
 
 /** A dialog of the playlist menu. */
-private enum class PlaylistDialog { Rename, Delete }
+private enum class PlaylistDialog { Rename, EditRules, Delete }
 
 @Composable
 fun PlaylistDetailScreen(
@@ -157,6 +161,8 @@ fun PlaylistDetailScreen(
 ) {
     val playlist = model.playlist
     val owned = playlist?.owned == true
+    val isSmart = playlist?.isSmart == true
+    val tracksEditable = owned && (playlist?.isTracksEditable == true)
     val core = LocalCore.current
     val context = LocalContext.current
     val actions = LocalPlaybackActions.current
@@ -202,6 +208,7 @@ fun PlaylistDetailScreen(
                 DetailTitle(
                     title = playlist.name,
                     meta = metaLine(
+                        stringResource(R.string.playlist_smart).takeIf { isSmart },
                         playlist.owner,
                         countText(R.plurals.count_songs, playlist.songCount),
                         minutesText(playlist.durationMs),
@@ -216,12 +223,14 @@ fun PlaylistDetailScreen(
                     PinToggle(PinKindView.PLAYLIST, model.id)
                     PlaylistMenu(
                         owned = owned,
+                        isSmart = isSmart,
                         public = playlist.isPublic,
                         onAddToPlaylist = { actions.pickListPlaylist(ListFilter(playlistId = model.id)) },
                         onShare = {
                             awaitingExport = true
                             model.exportCode()
                         },
+                        onEditRules = { dialog = PlaylistDialog.EditRules },
                         onRename = { dialog = PlaylistDialog.Rename },
                         onSetPublic = model::setPublic,
                         onDelete = { dialog = PlaylistDialog.Delete },
@@ -238,7 +247,7 @@ fun PlaylistDetailScreen(
             val song = songs[index]
             if (song == null) {
                 ListRowPlaceholder()
-            } else if (owned) {
+            } else if (tracksEditable) {
                 OwnedSongRow(
                     model = model,
                     song = song,
@@ -299,8 +308,8 @@ fun PlaylistDetailScreen(
                 batchPin(core, selectedSongIds.map { PinKindView.SONG to it }, pinMap)
                 selection.clear()
             },
-            removeLabel = if (owned) stringResource(R.string.playlist_remove_song) else null,
-            onRemove = if (owned) {
+            removeLabel = if (tracksEditable) stringResource(R.string.playlist_remove_song) else null,
+            onRemove = if (tracksEditable) {
                 {
                     indicesToRemoveDescending(selection.selected).forEach { model.removeAt(it) }
                     selection.clear()
@@ -320,6 +329,19 @@ fun PlaylistDetailScreen(
             onCancel = { dialog = null },
             onConfirm = {
                 model.rename(it)
+                dialog = null
+            },
+        )
+        PlaylistDialog.EditRules -> SmartPlaylistEditorDialog(
+            title = stringResource(R.string.playlist_edit_rules),
+            confirmLabel = stringResource(R.string.action_save),
+            initialName = playlist?.name.orEmpty(),
+            initialComment = playlist?.comment.orEmpty(),
+            initialPublic = playlist?.isPublic == true,
+            initialRulesJson = playlist?.rulesJson.orEmpty(),
+            onDismiss = { dialog = null },
+            onSave = { name, comment, public, rulesJson ->
+                model.updateSmart(name, comment, public, rulesJson)
                 dialog = null
             },
         )
@@ -382,9 +404,11 @@ private val PlaylistRowHeight = RowCoverSize + 16.dp
 @Composable
 private fun PlaylistMenu(
     owned: Boolean,
+    isSmart: Boolean,
     public: Boolean,
     onAddToPlaylist: () -> Unit,
     onShare: () -> Unit,
+    onEditRules: () -> Unit,
     onRename: () -> Unit,
     onSetPublic: (Boolean) -> Unit,
     onDelete: () -> Unit,
@@ -401,6 +425,9 @@ private fun PlaylistMenu(
                 add(MenuEntry(stringResource(R.string.song_add_to_playlist), onClick = onAddToPlaylist))
                 add(MenuEntry(stringResource(R.string.share_playlist), onClick = onShare))
                 if (owned) {
+                    if (isSmart) {
+                        add(MenuEntry(stringResource(R.string.playlist_edit_rules), onClick = onEditRules))
+                    }
                     add(MenuEntry(stringResource(R.string.playlist_rename), onClick = onRename))
                     add(
                         MenuEntry(

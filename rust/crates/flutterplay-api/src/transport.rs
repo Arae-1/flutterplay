@@ -33,6 +33,8 @@ pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 pub enum Method {
     Get,
     Post,
+    Put,
+    Delete,
 }
 
 /// One HTTP request. The transport sends it as it is.
@@ -72,6 +74,20 @@ impl HttpRequest {
     /// A POST request with a JSON body.
     pub fn post_json(url: Url, body: Vec<u8>, timeout: Option<Duration>) -> Self {
         Self::post(url, body, "application/json", timeout)
+    }
+
+    /// A PUT request with a JSON body.
+    pub fn put_json(url: Url, body: Vec<u8>, timeout: Option<Duration>) -> Self {
+        let mut request = Self::post(url, body, "application/json", timeout);
+        request.method = Method::Put;
+        request
+    }
+
+    /// A DELETE request with the standard settings.
+    pub fn delete(url: Url, timeout: Option<Duration>) -> Self {
+        let mut request = Self::get(url, timeout);
+        request.method = Method::Delete;
+        request
     }
 
     /// A POST request with a body in the format application/x-www-form-urlencoded.

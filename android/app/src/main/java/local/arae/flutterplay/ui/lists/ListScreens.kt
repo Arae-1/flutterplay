@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -61,6 +62,7 @@ import local.arae.flutterplay.ui.common.rememberPagedSelection
 import local.arae.flutterplay.ui.common.rememberSelectionState
 import local.arae.flutterplay.ui.player.LocalPlaybackActions
 import local.arae.flutterplay.ui.player.NameDialog
+import local.arae.flutterplay.ui.playlists.SmartPlaylistEditorDialog
 import local.arae.flutterplay.ui.common.ListTag
 import local.arae.flutterplay.core.AlbumRow
 import local.arae.flutterplay.core.ArtistRow
@@ -366,6 +368,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
     val core = LocalCore.current
     val actions = LocalPlaybackActions.current
     var creating by remember { mutableStateOf(false) }
+    var creatingSmart by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -397,6 +400,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                     expanded = menuOpen,
                     onDismiss = { menuOpen = false },
                     entries = listOf(
+                        MenuEntry(stringResource(R.string.playlist_new_smart), onClick = { offlineGate { creatingSmart = true } }),
                         MenuEntry(stringResource(R.string.share_import_playlist), onClick = { importing = true }),
                     ),
                 )
@@ -466,6 +470,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                     title = playlist.name,
                     // The name of the owner shows only for a playlist of another user.
                     subtitle = listOfNotNull(
+                        stringResource(R.string.playlist_smart).takeIf { playlist.isSmart },
                         countText(R.plurals.count_songs, playlist.songCount),
                         playlist.owner.takeIf { !playlist.owned },
                     ).joinToString(SEPARATOR),
@@ -473,8 +478,27 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
                     onClick = selection.onClick(playlist.id) { onPlaylist(playlist.id) },
                     onLongClick = selection.onLongClick(playlist.id),
                     leading = { RowCover(playlist.coverArtId) },
-                    trailing = rememberPinMark(PinKindView.PLAYLIST, playlist.id)?.let { mark ->
-                        { OfflineStateIcon(mark, modifier = Modifier.padding(end = 16.dp)) }
+                    trailing = {
+                        val pinMark = rememberPinMark(PinKindView.PLAYLIST, playlist.id)
+                        if (playlist.isSmart || pinMark != null) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.padding(end = 16.dp),
+                            ) {
+                                if (playlist.isSmart) {
+                                    Icon(
+                                        painterResource(R.drawable.ic_auto_awesome),
+                                        contentDescription = stringResource(R.string.playlist_smart),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                                if (pinMark != null) {
+                                    OfflineStateIcon(pinMark)
+                                }
+                            }
+                        }
                     },
                 )
             }
@@ -503,6 +527,17 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
             },
         )
     }
+    if (creatingSmart) {
+        SmartPlaylistEditorDialog(
+            title = stringResource(R.string.playlist_new_smart),
+            confirmLabel = stringResource(R.string.action_create),
+            onDismiss = { creatingSmart = false },
+            onSave = { name, comment, public, rulesJson ->
+                core.library.createSmartPlaylist(name, comment, public, rulesJson)
+                creatingSmart = false
+            },
+        )
+    }
     if (importing) {
         ShareImportDialog(
             core = core,
@@ -515,6 +550,7 @@ fun PlaylistsScreen(model: LibraryListViewModel<PlaylistRow>, onBack: () -> Unit
 /** The tags of the controls of the Playlists screen. */
 object PlaylistsTags {
     const val New = "playlist-new"
+    const val NewSmart = "playlist-new-smart"
     const val Menu = "playlist-list-menu"
 }
 

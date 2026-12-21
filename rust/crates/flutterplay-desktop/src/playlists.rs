@@ -32,8 +32,8 @@ use flutterplay_types::Playlist;
 use ffi::{
     copy_to_clipboard, file_cannot_be_written_text, playlist_code_copied_text,
     playlist_created_text, playlist_deleted_text, playlist_private_text, playlist_renamed_text,
-    playlist_saved_text, playlist_shared_text, playlist_song_id, song_removed_text,
-    songs_added_text,
+    playlist_saved_text, playlist_shared_text, playlist_song_id, smart_playlist_updated_text,
+    song_removed_text, songs_added_text,
 };
 
 // The texts of a queue code and the path of a file URL are shared with the object QueueSharing. The C++ function has one bridge.
@@ -76,6 +76,8 @@ mod ffi {
         fn playlistCreatedText(name: &QString) -> QString;
         #[rust_name = "playlist_renamed_text"]
         fn playlistRenamedText(name: &QString) -> QString;
+        #[rust_name = "smart_playlist_updated_text"]
+        fn smartPlaylistUpdatedText(name: &QString) -> QString;
         #[rust_name = "playlist_shared_text"]
         fn playlistSharedText() -> QString;
         #[rust_name = "playlist_private_text"]
@@ -115,6 +117,8 @@ mod ffi {
         #[qsignal]
         fn playlist_renamed(self: Pin<&mut Playlists>, id: &QString, name: &QString);
         #[qsignal]
+        fn smart_playlist_updated(self: Pin<&mut Playlists>, id: &QString, name: &QString);
+        #[qsignal]
         fn playlist_deleted(self: Pin<&mut Playlists>, id: &QString);
         #[qsignal]
         fn message(self: Pin<&mut Playlists>, text: &QString);
@@ -132,6 +136,9 @@ mod ffi {
         /// True when the active user owns the playlist with the id.
         #[qinvokable]
         fn is_owned(self: &Playlists, playlist_id: &QString) -> bool;
+        /// True when the tracks of the playlist with the id can be edited directly.
+        #[qinvokable]
+        fn is_tracks_editable(self: &Playlists, playlist_id: &QString) -> bool;
 
         /// Create a playlist that is private and empty (C++ `createPlaylist(QString)`).
         #[qinvokable]
@@ -170,6 +177,23 @@ mod ffi {
         fn create_playlist_from_queue_name(self: Pin<&mut Playlists>, name: &QString);
         #[qinvokable]
         fn create_playlist_from_queue(self: Pin<&mut Playlists>, name: &QString, is_public: bool);
+        #[qinvokable]
+        fn create_smart_playlist(
+            self: Pin<&mut Playlists>,
+            name: &QString,
+            comment: &QString,
+            is_public: bool,
+            rules_json: &QString,
+        );
+        #[qinvokable]
+        fn update_smart_playlist(
+            self: Pin<&mut Playlists>,
+            playlist_id: &QString,
+            name: &QString,
+            comment: &QString,
+            is_public: bool,
+            rules_json: &QString,
+        );
 
         #[qinvokable]
         fn add_song(self: Pin<&mut Playlists>, playlist_id: &QString, song: &QVariant);
@@ -404,6 +428,15 @@ impl Playlists {
                 let text = playlist_deleted_text(&QString::from(name.as_str()));
                 self.as_mut().message(&text);
             }
+            PlaylistEvent::SmartUpdated { id, name } => {
+                let name = name_or_fallback(&name, &self.snapshot_name(&id));
+                let qid = QString::from(id.as_str());
+                let qname = QString::from(name.as_str());
+                self.as_mut().smart_playlist_updated(&qid, &qname);
+                let text = smart_playlist_updated_text(&qname);
+                self.as_mut().message(&text);
+                self.as_mut().reload();
+            }
         }
     }
 
@@ -464,6 +497,13 @@ impl Playlists {
             .is_some_and(|playlist| {
                 flutterplay_desktop_logic::playlists::is_owned(playlist, &state.user_name)
             })
+    }
+
+    fn is_tracks_editable(&self, playlist_id: &QString) -> bool {
+        self.rust()
+            .by_id
+            .get(&playlist_id.to_string())
+            .is_none_or(Playlist::is_tracks_editable)
     }
 
     fn send(&self, command: Command) {
@@ -536,6 +576,47 @@ impl Playlists {
         self.send_write(Command::PlaylistCreateFromQueue {
             name: name.to_string(),
             public: is_public,
+        });
+    }
+
+    fn create_smart_playlist(
+        self: Pin<&mut Self>,
+        name: &QString,
+        comment: &QString,
+        is_public: bool,
+        rules_json: &QString,
+    ) {
+        let name = name.to_string().trim().to_owned();
+        if name.is_empty() {
+            return;
+        }
+        self.send_write(Command::SmartPlaylistCreate {
+            name,
+            comment: comment.to_string(),
+            public: is_public,
+            rules_json: rules_json.to_string(),
+        });
+    }
+
+    fn update_smart_playlist(
+        self: Pin<&mut Self>,
+        playlist_id: &QString,
+        name: &QString,
+        comment: &QString,
+        is_public: bool,
+        rules_json: &QString,
+    ) {
+        let id = playlist_id.to_string();
+        let name = name.to_string().trim().to_owned();
+        if id.is_empty() || name.is_empty() {
+            return;
+        }
+        self.send_write(Command::SmartPlaylistUpdate {
+            id,
+            name,
+            comment: comment.to_string(),
+            public: is_public,
+            rules_json: rules_json.to_string(),
         });
     }
 

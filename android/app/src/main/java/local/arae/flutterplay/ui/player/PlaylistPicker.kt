@@ -51,7 +51,10 @@ fun PlaylistPicker(core: CoreSession, songIds: List<String>, onDismiss: () -> Un
     var playlists by remember { mutableStateOf<List<PlaylistRow>>(emptyList()) }
     var naming by remember { mutableStateOf(false) }
     LaunchedEffect(core) {
-        playlists = runCatching { core.library.playlists(ListFilter(ownPlaylistsOnly = true), 0, PLAYLIST_LIMIT).rows }.getOrDefault(emptyList())
+        playlists = runCatching {
+            core.library.playlists(ListFilter(ownPlaylistsOnly = true), 0, PLAYLIST_LIMIT).rows
+                .filter { !it.isSmart && it.isTracksEditable }
+        }.getOrDefault(emptyList())
     }
     ModalBottomSheet(
         onDismissRequest = onDismiss,

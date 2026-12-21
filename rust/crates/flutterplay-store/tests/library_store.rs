@@ -196,6 +196,9 @@ fn migration_to_version_four_makes_the_next_sync_read_all_songs() {
             "DROP TABLE home_list_state",
             "DROP TABLE artist_info",
             "DROP TABLE play_history",
+            "ALTER TABLE playlist DROP COLUMN is_smart",
+            "ALTER TABLE playlist DROP COLUMN comment",
+            "ALTER TABLE playlist DROP COLUMN rules_json",
             "PRAGMA user_version = 3",
         ] {
             conn.execute(sql, []).expect("downgrade");
@@ -1175,9 +1178,9 @@ fn playable_only_filters_all_entities_and_prune_keeps_pinned_items() {
 }
 
 #[test]
-fn migrates_from_every_prior_version_0_to_13_to_newest() {
+fn migrates_from_every_prior_version_0_to_14_to_newest() {
     let newest = LIBRARY_MIGRATIONS.len();
-    assert_eq!(newest, 13);
+    assert_eq!(newest, 14);
 
     for version in 0..=newest {
         let dir = TempDir::new().expect("tempdir");
@@ -1398,4 +1401,46 @@ fn the_sections_of_three_thousand_songs_match_the_letters_of_the_rows() {
         .expect("page at 80 percent");
     assert_eq!(late.len(), 100);
     assert_eq!(late[0].id, "id2400");
+}
+
+#[test]
+fn smart_playlist_metadata_round_trips_through_migration_0014() {
+    let mut store = LibraryStore::new();
+    store.open_in_memory().expect("open");
+
+    let rules = r#"{"all":[{"is":{"loved":true}}],"limit":50}"#;
+    let smart = Playlist {
+        id: "sp1".to_owned(),
+        name: "Loved".to_owned(),
+        owner: "ann".to_owned(),
+        is_public: true,
+        song_count: 10,
+        duration_ms: 42_000,
+        updated_at: "2026-12-21T10:00:00Z".to_owned(),
+        cover_art_id: String::new(),
+        is_smart: true,
+        comment: "Auto loved".to_owned(),
+        rules_json: rules.to_owned(),
+    };
+
+    store.replace_playlists(&[smart.clone()]).expect("replace");
+    let loaded = store
+        .playlist_by_id("sp1")
+        .expect("query")
+        .expect("playlist exists");
+    assert_eq!(loaded, smart);
+    assert!(!loaded.is_tracks_editable());
+
+    let mut updated = loaded;
+    updated.comment = "Updated comment".to_owned();
+    updated.rules_json = r#"{"any":[{"gt":{"year":2020}}]}"#.to_owned();
+    store.upsert_playlist(&updated).expect("upsert");
+
+    let reloaded = store
+        .playlist_by_id("sp1")
+        .expect("query")
+        .expect("playlist exists");
+    assert_eq!(reloaded.comment, "Updated comment");
+    assert_eq!(reloaded.rules_json, r#"{"any":[{"gt":{"year":2020}}]}"#);
+    assert!(reloaded.is_smart);
 }

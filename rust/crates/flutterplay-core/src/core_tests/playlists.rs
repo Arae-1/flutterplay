@@ -279,3 +279,161 @@ fn a_playlist_of_the_queue_takes_the_songs_of_the_queue() {
         calls[0]
     );
 }
+
+#[test]
+fn smart_playlist_create_update_and_track_mutation_refusal() {
+    let transport = RecordingTransport::ok();
+    transport.route("login", r#"{"token":"tok-1"}"#);
+    let rules = r#"{"all":[{"is":{"loved":true}}]}"#;
+    transport.route(
+        "playlist",
+        &format!(
+            r#"{{"id":"sp1","name":"Loved","comment":"Favs","ownerName":"user","public":true,"songCount":1,"duration":10,"rules":{rules}}}"#
+        ),
+    );
+    let updated_rules = r#"{"any":[{"gt":{"year":2015}}]}"#;
+    transport.route(
+        "sp1",
+        &format!(
+            r#"{{"id":"sp1","name":"Recent Loved","comment":"Updated","ownerName":"user","public":false,"songCount":1,"duration":10,"rules":{updated_rules}}}"#
+        ),
+    );
+    transport.route(
+        "getPlaylist",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlist":{"id":"sp1","name":"Loved","entry":[{"id":"s1","title":"Song 1","duration":10}]}}}"#,
+    );
+
+    let mut harness = Harness::connected(Arc::clone(&transport));
+
+    // Invalid rules fail before sending a network request.
+    harness.core.send(Command::SmartPlaylistCreate {
+        name: "Bad".to_owned(),
+        comment: String::new(),
+        public: false,
+        rules_json: r#"{"all":[]}"#.to_owned(),
+    });
+    harness.until("validation failure", |h| !h.playlist_failures.is_empty());
+    harness.playlist_failures.clear();
+    assert!(transport.requests_of("playlist").is_empty());
+
+    // Valid smart playlist create stores metadata and songs.
+    harness.core.send(Command::SmartPlaylistCreate {
+        name: "Loved".to_owned(),
+        comment: "Favs".to_owned(),
+        public: true,
+        rules_json: rules.to_owned(),
+    });
+    harness.until("smart created", |h| !h.playlist_events.is_empty());
+    assert_eq!(
+        harness.playlist_events[0],
+        crate::PlaylistEvent::Created {
+            id: "sp1".to_owned(),
+            name: "Loved".to_owned(),
+        }
+    );
+    let stored = block_on(harness.core.playlist("sp1".to_owned()))
+        .expect("query")
+        .expect("stored smart playlist");
+    assert!(stored.is_smart);
+    assert_eq!(stored.comment, "Favs");
+    assert_eq!(stored.rules_json, rules);
+
+    // Track mutations on smart playlists are refused without hitting Subsonic updatePlaylist.
+    harness.core.send(Command::PlaylistAddSongs {
+        id: "sp1".to_owned(),
+        song_ids: vec!["s2".to_owned()],
+    });
+    harness.core.send(Command::PlaylistRemoveAt {
+        id: "sp1".to_owned(),
+        row: 0,
+    });
+    harness.core.send(Command::PlaylistMove {
+        id: "sp1".to_owned(),
+        from: 0,
+        to: 1,
+    });
+    harness.until("three refusals", |h| h.playlist_failures.len() == 3);
+    assert!(transport.queries_of("updatePlaylist").is_empty());
+
+    // Valid smart playlist update stores new metadata and emits SmartUpdated.
+    harness.core.send(Command::SmartPlaylistUpdate {
+        id: "sp1".to_owned(),
+        name: "Recent Loved".to_owned(),
+        comment: "Updated".to_owned(),
+        public: false,
+        rules_json: updated_rules.to_owned(),
+    });
+    harness.until("smart updated", |h| h.playlist_events.len() == 2);
+    assert_eq!(
+        harness.playlist_events[1],
+        crate::PlaylistEvent::SmartUpdated {
+            id: "sp1".to_owned(),
+            name: "Recent Loved".to_owned(),
+        }
+    );
+    let stored = block_on(harness.core.playlist("sp1".to_owned()))
+        .expect("query")
+        .expect("stored smart playlist");
+    assert!(stored.is_smart);
+    assert_eq!(stored.comment, "Updated");
+    assert_eq!(stored.rules_json, updated_rules);
+}
+
+#[test]
+fn sync_playlists_merges_native_smart_playlist_metadata() {
+    let transport = RecordingTransport::ok();
+    transport.route(
+        "getScanStatus",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","scanStatus":{"scanning":false,"count":0,"lastScan":"2026-01-01T00:00:00Z"}}}"#,
+    );
+    transport.route(
+        "getArtists",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artists":{"index":[]}}}"#,
+    );
+    transport.route(
+        "getAlbumList2",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","albumList2":{"album":[]}}}"#,
+    );
+    transport.route(
+        "getGenres",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","genres":{"genre":[]}}}"#,
+    );
+    transport.route(
+        "getStarred2",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","starred2":{}}}"#,
+    );
+    transport.route("login", r#"{"token":"tok-1"}"#);
+    transport.route(
+        "getPlaylists",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlists":{"playlist":[{"id":"p1","name":"Normal","owner":"user","public":false,"songCount":0,"duration":0},{"id":"sp1","name":"Smart","owner":"user","public":true,"songCount":0,"duration":0}]}}}"#,
+    );
+    transport.route(
+        "getPlaylist",
+        r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlist":{"id":"sp1","name":"Smart","entry":[]}}}"#,
+    );
+    let rules = r#"{"all":[{"is":{"loved":true}}]}"#;
+    transport.route(
+        "playlist",
+        &format!(
+            r#"[{{"id":"p1","name":"Normal","comment":"","ownerName":"user","public":false}},{{"id":"sp1","name":"Smart","comment":"My rules","ownerName":"user","public":true,"rules":{rules}}}]"#
+        ),
+    );
+    let mut harness = Harness::connected(Arc::clone(&transport));
+    harness.core.send(Command::Refresh { force: true });
+    harness.until("sync done", |h| {
+        block_on(h.core.playlist("sp1".to_owned()))
+            .ok()
+            .flatten()
+            .is_some()
+    });
+    let normal = block_on(harness.core.playlist("p1".to_owned()))
+        .expect("query")
+        .expect("p1");
+    assert!(!normal.is_smart);
+    let smart = block_on(harness.core.playlist("sp1".to_owned()))
+        .expect("query")
+        .expect("sp1");
+    assert!(smart.is_smart);
+    assert_eq!(smart.comment, "My rules");
+    assert_eq!(smart.rules_json, rules);
+}

@@ -589,6 +589,18 @@ pub struct PlaylistRow {
     pub duration_ms: i64,
     pub cover_art_id: String,
     pub section: String,
+    /// True when this is a Navidrome smart playlist driven by criteria rules.
+    #[uniffi(default = false)]
+    pub is_smart: bool,
+    /// Optional comment/description of the playlist.
+    #[uniffi(default = "")]
+    pub comment: String,
+    /// Raw Navidrome criteria rules JSON, or empty when not a smart playlist.
+    #[uniffi(default = "")]
+    pub rules_json: String,
+    /// True when the tracks of the playlist can be added, removed, or reordered directly.
+    #[uniffi(default = true)]
+    pub is_tracks_editable: bool,
 }
 
 impl PlaylistRow {
@@ -604,6 +616,10 @@ impl PlaylistRow {
             duration_ms: playlist.duration_ms,
             cover_art_id: playlist.cover_art_id.clone(),
             section: section_of(&sort_text(&playlist.name)),
+            is_smart: playlist.is_smart,
+            comment: playlist.comment.clone(),
+            rules_json: playlist.rules_json.clone(),
+            is_tracks_editable: playlist.is_tracks_editable(),
         }
     }
 }
@@ -852,9 +868,32 @@ mod tests {
         };
         let own = PlaylistRow::new(&playlist("ann"), "ann");
         assert!(own.owned && own.is_public);
+        assert!(!own.is_smart);
+        assert!(own.is_tracks_editable);
         assert!(!PlaylistRow::new(&playlist("bob"), "ann").owned);
         // A playlist that has no owner in the cache counts as owned, as on the desktop.
         assert!(PlaylistRow::new(&playlist(""), "ann").owned);
+    }
+
+    #[test]
+    fn a_smart_playlist_row_exposes_rules_metadata_and_is_not_track_editable() {
+        let rules = r#"{"all":[{"is":{"loved":true}}]}"#;
+        let playlist = Playlist {
+            id: "sp1".to_owned(),
+            name: "Loved".to_owned(),
+            owner: "ann".to_owned(),
+            is_public: false,
+            is_smart: true,
+            comment: "Favourite tracks".to_owned(),
+            rules_json: rules.to_owned(),
+            ..Playlist::default()
+        };
+        let row = PlaylistRow::new(&playlist, "ann");
+        assert!(row.owned);
+        assert!(row.is_smart);
+        assert!(!row.is_tracks_editable);
+        assert_eq!(row.comment, "Favourite tracks");
+        assert_eq!(row.rules_json, rules);
     }
 
     #[test]

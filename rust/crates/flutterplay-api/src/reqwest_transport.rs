@@ -206,6 +206,8 @@ async fn exchange(
     let mut builder = match request.method {
         Method::Get => client.get(request.url),
         Method::Post => client.post(request.url).body(request.body),
+        Method::Put => client.put(request.url).body(request.body),
+        Method::Delete => client.delete(request.url),
     };
     for (name, value) in &request.headers {
         builder = builder.header(name.as_str(), value.as_str());

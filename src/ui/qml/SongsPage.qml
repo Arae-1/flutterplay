@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import local.arae.flutterplay.app
 
@@ -14,6 +16,8 @@ Kirigami.Page {
     property string revealSongId
     readonly property bool isPlaylist: playlistId.length > 0
     readonly property bool isOwnedPlaylist: isPlaylist && (Playlists.revision >= 0) && Playlists.isOwned(playlistId)
+    readonly property var playlistInfo: isPlaylist && (Playlists.revision >= 0) ? Playlists.playlist(playlistId) : null
+    readonly property bool isSmartPlaylist: playlistInfo !== null && playlistInfo !== undefined && playlistInfo.isSmart === true
     readonly property bool limited: albumId.length > 0 || playlistId.length > 0 || genre.length > 0
     readonly property var songList: ({
             albumId: albumId,
@@ -23,8 +27,45 @@ Kirigami.Page {
 
     title: i18nc("@title", "Songs")
     padding: 0
-    header: SortBar {
-        sortState: songSort
+    header: ColumnLayout {
+        spacing: 0
+
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.leftMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
+            Layout.topMargin: Kirigami.Units.smallSpacing
+            visible: root.isSmartPlaylist
+            spacing: Kirigami.Units.smallSpacing
+
+            QQC2.Label {
+                objectName: "smartPlaylistHeaderBadge"
+                text: i18nc("@info smart playlist badge", "Smart")
+                font.pointSize: Kirigami.Theme.smallFont.pointSize
+                color: Kirigami.Theme.highlightColor
+                leftPadding: Kirigami.Units.smallSpacing
+                rightPadding: Kirigami.Units.smallSpacing
+                topPadding: 1
+                bottomPadding: 1
+                background: Rectangle {
+                    radius: Kirigami.Units.cornerRadius
+                    color: Kirigami.Theme.highlightColor
+                    opacity: 0.15
+                }
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                visible: root.playlistInfo && root.playlistInfo.comment && root.playlistInfo.comment.length > 0
+                text: root.playlistInfo ? root.playlistInfo.comment : ""
+                opacity: 0.7
+                elide: Text.ElideRight
+            }
+        }
+
+        SortBar {
+            Layout.fillWidth: true
+            sortState: songSort
+        }
     }
     // Play, play next, and add are for a list with a limit. The list of all songs is too long for the queue.
     actions: [
@@ -62,6 +103,24 @@ Kirigami.Page {
             onTriggered: Playlists.copyCode(root.playlistId)
         },
         Kirigami.Action {
+            objectName: "editSmartPlaylistAction"
+            visible: root.isOwnedPlaylist && root.isSmartPlaylist
+            icon.name: "configure"
+            text: i18nc("@action:button", "Edit rules…")
+            enabled: !Backend.offlineMode.offline
+            tooltip: Backend.offlineMode.offline ? i18nc("@info:tooltip", "Not available in offline mode") : ""
+            onTriggered: {
+                const info = root.playlistInfo;
+                smartPlaylistDialog.openEdit(
+                    root.playlistId,
+                    info ? info.name : root.title,
+                    info && info.comment ? info.comment : "",
+                    info ? info.isPublic === true : false,
+                    info && info.rulesJson ? info.rulesJson : ""
+                );
+            }
+        },
+        Kirigami.Action {
             objectName: "renamePlaylistAction"
             visible: root.isOwnedPlaylist
             icon.name: "edit-rename"
@@ -97,6 +156,10 @@ Kirigami.Page {
         id: newPlaylistDialog
     }
 
+    SmartPlaylistDialog {
+        id: smartPlaylistDialog
+    }
+
     Kirigami.PromptDialog {
         id: deletePlaylistDialog
 
@@ -121,6 +184,12 @@ Kirigami.Page {
         target: Playlists
 
         function onPlaylistRenamed(id: string, name: string): void {
+            if (id === root.playlistId) {
+                root.title = name;
+            }
+        }
+
+        function onSmartPlaylistUpdated(id: string, name: string): void {
             if (id === root.playlistId) {
                 root.title = name;
             }
